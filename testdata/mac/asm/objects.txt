@@ -153,3 +153,22 @@ d1299d1d80c4f57b810b68658ada232acc08be133177037b165e4ea2bb3bfb15 .lcomm _l,8,2 |
 949be9f2269a949dd639b1ac657d6b0b36d3da1bb6e5d95788ee2e879830c650 .section __TEXT,__const | _c: .quad 1 | .section __DATA,__const | _d: .quad _c | .section __TEXT,__literal8,8byte_literals | L8: .quad 2 | .text | adrp x0, L8@PAGE | ldr d0, [x0, L8@PAGEOFF]
 94be363a31d5cb1049862978869a86f25f00ecacd972442c76faa3a244cce8e0 _f: adrp x0, _g+8@PAGE | add x0, x0, 4+_g@PAGEOFF | add x0, x0, _g+4@PAGEOFF | .data | _d: .long 1 | .long _d@GOT - . | .long _g@GOT - . | _e: .quad _d@GOT, _e@GOT
 973dc78ed5852fccf2551df2e11a86b31dadd22e263b02013297fa6da33bc453 .data | .globl _first | .p2align 3 | _first: .long 21 | .space 36 | _second: .long 2 | .p2align 3 | _distance: .quad _second - _first + 2 | .p2align 2 | _to_got: .long _first@GOT - .
+5254de27e323cd893c3b2871bae5bbeb983c16cc70517f19baadbe87afc5b59d _f: adrp x8, _f.v1@PAGE | ldr w9, [x8, _f.v1@PAGEOFF] | bl _foo.v1 | adrp x8, _x$v3@PAGE | ldr x0, =v2 | ldr x1, = v31 | add.2d v0, v1, v2 | mov.d x8, v0[1] | .zerofill __DATA,__bss,_f.v1,4,2
+d3ab826960c35dab0fcd2a7b7343ae422629c6822129d9e1a63e12db2aead78f _f: adrp x0, Lr@PAGE | ldr x0, [x0, Lr@PAGEOFF] | adrp x1, LR@PAGE | add x1, x1, LR@PAGEOFF | .data | Lr: .quad 1 | LR: .quad 2
+e48a5339516192e29474e595f904217bbcc024094c7175b903ade31efa8fbd6c _f: adrp x0, x0@PAGE | ldr x0, [x0, x0@PAGEOFF] | add x0, x0, sp@PAGEOFF | adrp x1, lr@GOTPAGE | ldr x1, [x1, lr@GOTPAGEOFF] | adrp x0, v0@PAGE | ldr x0, [x0, wzr@PAGEOFF] | ldr x0, [x1, fp@PAGEOFF+8] | adrp x2, d0@TLVPPAGE | ldr x2, [x2, w3@TLVPPAGEOFF] | .data | .quad x0@GOT | .long lr@GOT - .
+edaee0d1fb5bdb68b223cc49261e43b452a6c5c89af775cdadb57929c251d4d6 .globl _w | .weak_definition _w | _w: ret | .globl _s | _s: ret | _l: ret | _g: bl _w | bl _s | bl _l | adr x0, _w | b.eq _w | cbz x0, _s | ldr x0, _s
+417c6322ac53aee4d01248e2a73fb8a361ee86fbd8c1f1df32ab191273e3e7df _f: ldr x0, =_foo+8 | ldr x1, =_foo+8 | ldr x2, =_foo | ldr x3, =_foo | ldr x4, =0x123456789 | ldr x5, =0x123456789 | ldr x6, =_foo-_f | ldr x7, =_foo-_f
+34d2d2830a3ff32d6cfd0a80e33af45c2f471fb5597b0a133375cff9cf3e9413 _f: ldr w0, =_foo | ldr w1, =_foo | ldr w2, =_foo+4 | ldr w3, =_foo+4 | ldr w4, =0x12345678 | ldr w5, =0x12345678
+7d3f229306d75af93eb314bce65507696f0e00127a0d9561d91604150ff0b857 _f: ldr x0, =_a | ldr x1, =0x123456789 | ldr x2, =_a+1 | .ltorg | ldr x0, =_a | ldr x1, =0x123456789 | ldr x2, =_a+1
+1579fb0d7768f6f696c815acd7f2512869a8563fba1af947bbf3b368a67eba06 _f: ret | .set _a, _f | .alt_entry _g | _g: ret | .data | .quad _a - _g
+faac65d7d247baf9593521a41b3ebc73d0e0ef8f2ce90d35e01a8905998b3898 Lhere = . | _f: ret | .data | .long Lhere - _f
+47f2e2e92364320c58e3887b40afdab49d30d706d75961ba1b3384eb395bf005 _f: ret | _a = _f | _g: ret | La = _f | .space _g - _a | .data | .quad _g - _a | .long _g - La | .fill _g - _a, 1, 3 | .subsections_via_symbols
+refused _f: ret | _a = _f | _g: ret | .data | .uleb128 _g - _a
+refused _f: ret | La = _f | .data | .quad La - La
+6b4487637ed0f33d39cedb54aa58b6f26f6a50946c179578b68889a623af785c .macro m | .long $0 | .endm | m 1 2 | m (1 2) | m ( 1 + 2 ) | m 5 - 2 | m 0x1 0
+a6f167ce7515da4af7f2020b47fffbb03d1d6ff4bb2045854eb2b6f8b847a8fb .macro m | .ascii $0 | .long $n | .endm | m "a  b" | m "c", (1, 2), 3
+4c49138c08843689fbfbe07d1cac67a50447a7d2ceb9a5167c71d3c494cc02af .macro m a, b=1 2 | .long \a, \b | .endm | m 3 4 | m (3 4), 5 | m b = 6 7, a = 8
+refused .macro m | $0, $1 | .endm | m mov x0, x1
+refused .macro m a, b | \a, \b | .endm | m mov x0, x1
+refused .set _a, Lx
+refused _a = 1f | bl _a

@@ -45,6 +45,18 @@ odd:
 	return 1;
 }
 
+/* A weak function, of which run_asm.s has the one that counts: a call in
+   assembly reaches that one, as a call in C does. */
+__attribute__((weak)) long weak_pick(void) { return 1; }
+
+static long inline_weak(void)
+{
+	long r;
+	__asm__("bl _weak_pick\n	mov %0, x0" : "=r"(r) : : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11",
+		"x12", "x13", "x14", "x15", "x16", "x17", "x30", "memory", "cc");
+	return r;
+}
+
 int main(void)
 {
 	long first = tls_next(); /* before the second call, whoever compiles */
@@ -61,5 +73,6 @@ int main(void)
 	printf("inline_add %ld %ld\n", inline_add(3, 4), inline_add(-1, 1));
 	printf("inline_global %ld\n", inline_global());
 	printf("inline_jump %d %d\n", inline_jump(6), inline_jump(7));
+	printf("weak_pick %ld %ld\n", weak_pick(), inline_weak());
 	return 0;
 }

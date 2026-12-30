@@ -500,15 +500,31 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 		return word, asmErrorf(0, "the value of '%s' is not an address", s)
 	}
 	// A distance inside a section is the assembler's to set, unless a linker
-	// may move the two apart: to a local label it never does, and to
-	// another one only where the file says that its sections may be cut.
-	if loc, off, ok := s.place(); near && ok && loc.frag.sec == sec &&
-		(s.isLocalName() || !a.mac.subsections || a.atomAt(f.loc, f.seq) == a.atomAt(label.loc, label.seq)) {
-		word, err := relocInsn(word, fix.typ, at, loc.address()+uint64(off+n))
-		if err != nil {
-			return word, asmErrorf(0, "%s", err)
+	// may move the two apart or take another definition of the symbol. With
+	// a local label it does neither. For the rest a file of assembly is as
+	// LLVM has it: every distance in a section is set, and where the file
+	// says that its sections may be cut, those inside what one symbol
+	// begins. In the assembly of a C file only the distance to a symbol of
+	// this file alone is set, as in the C code and as for Linux: a weak
+	// function is to be the one that the linker takes.
+	if loc, off, ok := s.place(); near && ok && loc.frag.sec == sec {
+		fixed := s.isLocalName()
+		switch {
+		case fixed:
+		case !a.mac.file:
+			fixed = s.binding() == elf.STB_LOCAL
+		case a.mac.subsections:
+			fixed = a.atomAt(f.loc, f.seq) == a.atomAt(label.loc, label.seq)
+		default:
+			fixed = true
 		}
-		return word, nil
+		if fixed {
+			word, err := relocInsn(word, fix.typ, at, loc.address()+uint64(off+n))
+			if err != nil {
+				return word, asmErrorf(0, "%s", err)
+			}
+			return word, nil
+		}
 	}
 	table := false // the relocation is to an entry of a table, which has no distance
 	switch fix.typ {
@@ -583,6 +599,19 @@ func (a *assembler) machoNotes() *machoNotes {
 func (a *assembler) finishMac() {
 	for _, e := range a.mac.indirect {
 		a.symbol(e.name).listed = true
+	}
+	// What a symbol is set to is in the table of symbols though nothing else
+	// names it, so that a linker looks for it: LLVM writes it there,
+	// undefined, beside an indirect symbol of the first name, which is not
+	// written here and which no other file sees.
+	for _, s := range a.order {
+		switch b, _ := s.base(); {
+		case b == s || b.kind != asmUndefined:
+		case b.isLocalName():
+			a.report(s.pos, false, "'%s' is set to the label '%s', which is not defined: such a label is of this file only", s, b)
+		default:
+			b.listed = true
+		}
 	}
 	for _, r := range a.mac.regions {
 		switch {
@@ -946,26 +975,57 @@ const asmAppleCPUs = "cyclone apple-a7 apple-a8 apple-a9 apple-a10 apple-a11 app
 
 // bareVectors finds the vector registers of the operands text that are
 // written without what they are vectors of, as v3 and not v3.2d, and returns
-// where each ends.
-func bareVectors(text string) (ends []int) {
-	word := func(c byte) bool { return c == '_' || c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'z' }
-	for i := 0; i+1 < len(text); i++ {
-		if text[i]|0x20 != 'v' || i > 0 && word(text[i-1]) {
+// where each ends. Such a word is a register where it is an operand by itself
+// or one of a list in braces. Anywhere else it is a symbol or a part of one:
+// in a name (_f.v1), in an expression, before "@", behind "=", and where the
+// instruction has a label. label says whether the operand of that number,
+// counted from 0, is one.
+func bareVectors(text string, label func(operand int) bool) (ends []int) {
+	// before is what stands before the word, blanks apart, and inside counts
+	// the brackets that are open; in braces the text is a list of registers.
+	operand, before, inside, list := 0, byte(','), 0, false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if isAsmBlank(c) {
 			continue
 		}
-		j := i + 1
-		for j < len(text) && text[j] >= '0' && text[j] <= '9' {
-			j++
-		}
-		// One of the 32: v0 to v31.
-		switch digits := text[i+1 : j]; {
-		case len(digits) == 0, len(digits) > 2, len(digits) == 2 && (digits[0] == '0' || digits > "31"):
+		if !isAsmWord(c) {
+			switch c {
+			case '{', '}':
+				list = c == '{'
+			case '[':
+				inside++
+			case ']':
+				inside--
+			case ',':
+				if !list && inside == 0 {
+					operand++
+				}
+			}
+			before = c
 			continue
 		}
-		if j < len(text) && (word(text[j]) || text[j] == '.') {
+		start := i
+		for i+1 < len(text) && isAsmWord(text[i+1]) {
+			i++
+		}
+		end, was := i+1, before
+		before = c
+		if n, ok := asmRegNumber(text[start+1 : end]); !ok || n > 31 || text[start]|0x20 != 'v' {
 			continue
 		}
-		ends = append(ends, j)
+		after := byte(',')
+		if rest := strings.TrimLeft(text[end:], " \t"); rest != "" {
+			after = rest[0]
+		}
+		switch {
+		case list:
+			if (was == '{' || was == ',' || was == '-') && (after == '}' || after == ',' || after == '-') {
+				ends = append(ends, end)
+			}
+		case was == ',' && inside == 0 && (after == ',' || after == '[') && !label(operand):
+			ends = append(ends, end)
+		}
 	}
 	return ends
 }
@@ -1010,7 +1070,9 @@ func (a *assembler) vectorsUnsaid(s *asmScanner, at int, name string) (done bool
 		}
 	}
 	rest := s.src[s.pos:]
-	ends := bareVectors(rest)
+	ends := bareVectors(rest, func(operand int) bool {
+		return asmOperandForms()[asmOperandAt{base, operand}]&asmFormLabel != 0
+	})
 	if suffix == "" && len(ends) == 0 {
 		return false, nil
 	}
@@ -1144,6 +1206,7 @@ func (a *assembler) dumpPoolMac() {
 		return
 	}
 	a.sec.sub.pools[0] = nil
+	a.sec.sub.pooled = append(a.sec.sub.pooled, entries...)
 	region := &asmRegion{from: a.loc(), kind: asmRegionKinds[""], pos: a.at}
 	if a.mac.file {
 		a.mac.regions = append(a.mac.regions, region)
@@ -1242,7 +1305,10 @@ func (a *assembler) directiveLOH(s *asmScanner) *asmError {
 // where it is.
 func (a *assembler) zerofill(at int, sec *asmSection, name string, size, log2 int64) *asmError {
 	was, sub, previous := a.sec, a.sec.sub, a.previous
-	defer func() { a.sec, a.sec.sub, a.previous = was, sub, previous }()
+	defer func() {
+		a.sec, a.previous = was, previous
+		a.sec.sub = sub
+	}()
 	a.enter(sec, 0)
 	if name == "" {
 		return nil

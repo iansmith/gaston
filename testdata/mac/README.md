@@ -113,7 +113,18 @@ only assembly asks for.
   says why; and what gaston takes with a warning. Where gaston is stricter
   than clang, the test says so: a build version for another system, `@GOT`
   in a word that no relocation fits, a listed symbol set to one that the file
-  does not define, sections of stubs.
+  does not define, sections of stubs. And where its object file is another
+  than clang's:
+  - A value that is loaded with `ldr Wn, =value` and with `ldr Xn, =value`
+    has an entry of 4 bytes and one of 8 in the literal pool. clang 18 has
+    one entry for both, of the size of the first load, and so loads 8 bytes
+    of an entry of 4. For loads of one size the pool is clang's: one entry
+    for a number or a symbol however often it is loaded, and one for each
+    load of anything else.
+  - A symbol that no directive lists and that is set to one that the file
+    does not define (`.set _a, _f`): clang writes `_a` as an indirect symbol
+    of this file alone, and `_f` undefined. gaston writes `_f`, so that a
+    linker looks for it, and no indirect symbol.
 - `TestMacOSAsmOfCompiler`: clang compiles `asm/compiled.c` to assembly at
   three levels of optimization, and gaston assembles that to clang's object
   file. With the tables for the unwinder (#160), which gaston does not write,
@@ -122,6 +133,12 @@ only assembly asks for.
   options; `-S`.
 - `TestMacOSAsmUnitObject`: `asm/unit.c`, a C file with assembly in it. What
   its object file says is `asm/unit.want`, and it links with `asm/unit_more.s`.
+  A call in assembly to a function that other files see, a weak one among
+  them, is a relocation as a call in C is; one to a function of the file
+  alone is not.
+- `TestMacOSAsmUnitStrings`: the string literals of a C file are in
+  `__TEXT,__cstring` with or without assembly in the file, and what the
+  assembly adds is all that differs.
 - `TestMacOSAsmStatements`: an `asm` statement. X18 is the system's on macOS:
   gaston warns where a statement clobbers it or has an operand in it. clang
   warns of the first only.
@@ -136,7 +153,9 @@ only assembly asks for.
   unwinder's sections.
 - `TestMacOSAsmLinks`, on any host: gaston compiles, assembles and links
   `asm/run_main.c`, `asm/run_asm.s` and `asm/run_cpp.S`, and the program is in
-  order (`checkMacProgram`).
+  order (`checkMacProgram`). The C file has a weak function that the file of
+  assembly defines too: the call in C and the call in an `asm` statement both
+  reach the one of the assembly.
 - `TestMacOSAsmRuns`, on a Mac: that program prints `asm/run.want`, made by
   gaston alone, by `cc`, and with the file of assembly assembled by one and
   the rest by the other.

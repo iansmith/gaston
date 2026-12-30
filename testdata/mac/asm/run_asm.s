@@ -82,6 +82,14 @@ _tls_next:
 	ldp x29, x30, [sp], #16
 	ret
 
+; long weak_pick(void): run_main.c has a weak one, and this is the one that a
+; linker takes.
+	.globl _weak_pick
+	.p2align 2
+_weak_pick:
+	mov x0, #2
+	ret
+
 	.section __TEXT,__cstring,cstring_literals
 Ltext:	.asciz "a string of the assembly"
 

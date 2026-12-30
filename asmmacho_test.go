@@ -232,6 +232,31 @@ func macAsmDump(obj []byte, unwind bool) (lines []string, err error) {
 	return lines, nil
 }
 
+// macAsmOutline is what macAsmDump says of an object file without the sizes,
+// the places and the contents, in order: which sections it has, which symbols
+// with what the table says of each, and which relocations against what.
+func macAsmOutline(t *testing.T, obj []byte) (outline []string) {
+	t.Helper()
+	lines, err := macAsmDump(obj, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range lines {
+		switch f := strings.Fields(line); {
+		case strings.HasPrefix(line, "section "):
+			outline = append(outline, strings.Join(f[:4], " "))
+		case strings.HasPrefix(line, "symbol "):
+			outline = append(outline, strings.Join(f[:6], " "))
+		case strings.HasPrefix(line, "relocation "):
+			outline = append(outline, "relocation "+strings.Join(f[2:], " "))
+		default:
+			outline = append(outline, line)
+		}
+	}
+	sort.Strings(outline)
+	return outline
+}
+
 // ── gaston and clang ────────────────────────────────────────────────────────
 
 // macAsmGaston assembles or compiles a file for macOS with gaston. obj is nil
@@ -512,32 +537,56 @@ func TestMacOSAsmRefused(t *testing.T) {
 }
 
 // TestMacOSAsmSaid: what the assembler takes for macOS and says something
-// of, and what it takes that clang makes more of.
+// of, and what it takes and makes another object file of than clang.
 func TestMacOSAsmSaid(t *testing.T) {
-	for _, tt := range []struct{ text, want string }{
+	for _, tt := range []struct {
+		text, want string
+		has        []string // the undefined symbols and the relocations in the outline of the object file
+	}{
 		// The first declaration of a section counts, with clang too, which
 		// says nothing.
 		{".section __DATA,__mine,regular,no_dead_strip\n.section __DATA,__mine,regular\n.long 1",
-			"warning: section __DATA,__mine keeps the type and the attributes that it began with"},
+			"warning: section __DATA,__mine keeps the type and the attributes that it began with", nil},
 		// Read and checked, and nothing comes of them: the tables for the
 		// unwinder (GAST-160) and the lines for a debugger.
-		{"_f: .cfi_startproc\n stp x29, x30, [sp, #-16]!\n .cfi_def_cfa_offset 16\n .cfi_offset w30, -8\n ret\n .cfi_endproc", ""},
-		{".file 1 \"a.c\"\n.loc 1 2 3\n nop", ""},
-		{".ident \"x\"\n.file \"a.c\"", ""},
+		{"_f: .cfi_startproc\n stp x29, x30, [sp, #-16]!\n .cfi_def_cfa_offset 16\n .cfi_offset w30, -8\n ret\n .cfi_endproc", "", nil},
+		{".file 1 \"a.c\"\n.loc 1 2 3\n nop", "", nil},
+		{".ident \"x\"\n.file \"a.c\"", "", nil},
+		// A symbol that is set to one that the file does not define: clang
+		// writes an indirect symbol of the first name, which no other file
+		// sees, and the second one undefined. gaston writes the second, so
+		// that a linker looks for it.
+		{".set _a, _f", "", []string{"symbol _f type 0x01 desc 0x0000"}},
+		{".set La, _f + 8", "", []string{"symbol _f type 0x01 desc 0x0000"}},
+		{"_a = _b\n_b = _f\n bl _a", "", []string{"symbol _f type 0x01 desc 0x0000", "relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _f"}},
+		// One value that is loaded in 4 bytes and in 8 has an entry of each
+		// size in the pool. clang 18 has one, of the size of the first
+		// load, and loads 8 bytes of an entry of 4.
+		{"_f: ldr w0, =_g\n ldr x1, =_g\n ldr w2, =_g\n ldr x3, =_g", "", []string{"symbol _g type 0x01 desc 0x0000",
+			"relocation UNSIGNED of 2^2 bytes, pcrel 0, extern 1: _g", "relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _g"}},
 	} {
 		got, said := macAsmGaston(t, macAsmFile(t, tt.text))
 		if got == nil || tt.want == "" && said != "" || !strings.Contains(said, tt.want) {
 			t.Errorf("%q: gaston says\n%s\nwant an object file and %q", tt.text, said, tt.want)
 			continue
 		}
-		lines, err := macAsmDump(got, true)
-		if err != nil {
-			t.Errorf("%q: %v", tt.text, err)
-		}
-		for _, line := range lines {
+		outline := macAsmOutline(t, got)
+		for _, line := range outline {
 			if strings.Contains(line, "__eh_frame") || strings.Contains(line, "__compact_unwind") || strings.Contains(line, "__DWARF") {
 				t.Errorf("%q: the object file has: %s", tt.text, line)
 			}
+		}
+		var relocations, undefined []string
+		for _, line := range outline {
+			if strings.HasPrefix(line, "relocation ") {
+				relocations = append(relocations, line)
+			} else if strings.Contains(line, " type 0x01 ") {
+				undefined = append(undefined, line)
+			}
+		}
+		if tt.has != nil && !slices.Equal(slices.Concat(undefined, relocations), tt.has) {
+			t.Errorf("%q: the object file has the undefined symbols and the relocations\n%s\n%s\nwant\n%s", tt.text,
+				strings.Join(undefined, "\n"), strings.Join(relocations, "\n"), strings.Join(tt.has, "\n"))
 		}
 	}
 }
@@ -559,21 +608,30 @@ func TestMacOSAsmDirectiveList(t *testing.T) {
 	}
 }
 
-// TestMacOSAsmBareVectors: the vector registers that are written without what
-// they are of are found as the regular expression finds them that says what
-// one is.
+// TestMacOSAsmBareVectors: a vector register that is written without what it
+// is a vector of is one where it is an operand by itself or one of a list in
+// braces, and nowhere else: not in the name of a symbol, in an expression,
+// before the operator of an address, behind "=", or where the instruction has
+// a label. In the texts "^" is where one ends.
 func TestMacOSAsmBareVectors(t *testing.T) {
-	bare := regexp.MustCompile(`\b[vV]([12]?[0-9]|3[01])\b[^.]`)
-	for _, text := range []string{
-		"", "v", "v0", " v0, v1, #0", "x8, v0[1]", "{ v0, v1 }, [x0]", "v0.2d, v1.2s, #0", "v3, v3.2d, V31", "v32, v07, v100, v1x, xv1, _v1, v1_",
-		"v31.b[0], w0", "x0, lsl #3 ; v9", "v00", "V5 , v29[1]", "v3", "v30,v31", "w0, v1.s[1]", "0v1, (v2)", "v1.", "$v1 %v2",
+	for _, tt := range []struct {
+		text  string
+		label int // the operand that is a label, -1 for none
+	}{
+		{"", -1}, {"v", -1}, {"v0^", -1}, {" v0^, v1^, #0", -1}, {"x8, v0^[1]", -1}, {"{ v0^, v1^ }, [x0]", -1},
+		{"{v0^-v3^}, [x0], #64", -1}, {"{ v0^ }[3], [x0]", -1}, {"v0.2d, v1.2s, #0", -1}, {"v3^, v3.2d, V31^", -1},
+		{"v32, v07, v100, v1x, xv1, _v1, v1_, v00", -1}, {"v31.b[0], w0", -1}, {"V5^ , v29^ [1]", -1}, {"v30^,v31^", -1},
+		{"w0, v1.s[1]", -1}, {"x8, _f.v1@PAGE", -1}, {"x8, [x8, _x$v3@PAGEOFF]", -1}, {"x0, v2@PAGE", -1}, {"x0, =v2", -1},
+		{"x0, = v2", -1}, {"x0, x0, #v2", -1}, {"x0, _a - v2", -1}, {"x0, v2 + 4", -1}, {"x0, (v2)", -1}, {"x0, [x1, v2]", -1},
+		{"x0, -v2", -1}, {"v2", 0}, {"x0, v2", 1}, {"v1^, v2", 1}, {"x0, #1, v2", 2}, {"x0, [x1, #8], v2", 2}, {"{ v0^, v1^ }, v2", 1},
 	} {
 		var want []int
-		for _, m := range bare.FindAllStringIndex(text+" ", -1) {
-			want = append(want, m[1]-1)
+		text := tt.text
+		for i := strings.IndexByte(text, '^'); i >= 0; i = strings.IndexByte(text, '^') {
+			want, text = append(want, i), text[:i]+text[i+1:]
 		}
-		if got := bareVectors(text); !slices.Equal(got, want) {
-			t.Errorf("%q: the vectors end at %v, want %v", text, got, want)
+		if got := bareVectors(text, func(operand int) bool { return operand == tt.label }); !slices.Equal(got, want) {
+			t.Errorf("%q with the label at %d: the vectors end at %v, want %v", text, tt.label, got, want)
 		}
 	}
 }
@@ -708,30 +766,11 @@ func TestMacOSAsmUnitObject(t *testing.T) {
 	if got == nil || said != "" {
 		t.Fatalf("gaston says:\n%s", said)
 	}
-	lines, err := macAsmDump(got, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var have []string
-	for _, line := range lines {
-		// The sizes and the contents are the compiler's business; the rest
-		// is the assembler's.
-		switch f := strings.Fields(line); {
-		case strings.HasPrefix(line, "section "):
-			have = append(have, strings.Join(f[:4], " "))
-		case strings.HasPrefix(line, "symbol "):
-			have = append(have, strings.Join(f[:6], " "))
-		case strings.HasPrefix(line, "relocation "):
-			have = append(have, "relocation "+strings.Join(f[2:], " "))
-		default:
-			have = append(have, line)
-		}
-	}
+	have := macAsmOutline(t, got)
 	want, err := os.ReadFile("testdata/mac/asm/unit.want")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(have)
 	if got := strings.Join(have, "\n") + "\n"; got != string(want) {
 		if os.Getenv("GASTON_UPDATE_MAC_ASM") != "" {
 			if err := os.WriteFile("testdata/mac/asm/unit.want", []byte(got), 0o644); err != nil {
@@ -743,6 +782,37 @@ func TestMacOSAsmUnitObject(t *testing.T) {
 	}
 	// And gaston's linker takes it, with a file of assembly beside it.
 	gastonLinks(t, filepath.Join(t.TempDir(), "prog"), "-nostdlib", "testdata/mac/asm/unit.c", "testdata/mac/asm/unit_more.s")
+}
+
+// TestMacOSAsmUnitStrings: the string literals of a C file are in the section
+// of strings, and the object writer's mark of where they end is no symbol,
+// also where the file has assembly and its object file is the assembler's:
+// with a statement of assembly at file scope it has the sections and the
+// symbols that it has without, and those of the statement.
+func TestMacOSAsmUnitStrings(t *testing.T) {
+	const c = "int puts(const char *);\nstatic const int k[2] = {1, 2};\nint f(void) { puts(\"abc\"); return k[1]; }\n"
+	outline := func(text string) (kept []string) {
+		obj, said := macAsmGaston(t, filepath.Join(tree(t, map[string]string{"a.c": text}), "a.c"))
+		if obj == nil || said != "" {
+			t.Fatalf("gaston says:\n%s", said)
+		}
+		for _, line := range macAsmOutline(t, obj) {
+			if strings.HasPrefix(line, "section ") || strings.HasPrefix(line, "symbol ") {
+				kept = append(kept, line)
+			}
+		}
+		return kept
+	}
+	without := outline(c)
+	if !slices.Contains(without, "section __TEXT,__cstring flags 0x2") {
+		t.Errorf("the C file alone has no section of strings:\n%s", strings.Join(without, "\n"))
+	}
+	with := outline(c + `__asm__(".data\n_q: .long 1\n.text");` + "\n")
+	want := append(slices.Clone(without), "section __DATA,__data flags 0x0", "symbol _q type 0x0e desc 0x0000")
+	sort.Strings(want)
+	if !slices.Equal(with, want) {
+		t.Errorf("with assembly the object file has\n%s\nwant\n%s", strings.Join(with, "\n"), strings.Join(want, "\n"))
+	}
 }
 
 // TestMacOSAsmStatements: what an asm statement may not have for macOS, and
@@ -956,7 +1026,38 @@ func TestMacOSAsmLinks(t *testing.T) {
 		objs = append(objs, obj)
 	}
 	im, data := linkForTest(t, macLinkOptions{}, objs...)
-	checkMacProgram(t, im, data)
+	f := checkMacProgram(t, im, data).file
+
+	// run_main.c has a weak weak_pick and run_asm.s the one that counts. The
+	// call in C and the call in assembly both reach that one: it is the
+	// one that loads 2, and two calls of the program go to it.
+	text := f.Section("__text")
+	if text == nil || f.Symtab == nil {
+		t.Fatal("the program has no __text or no table of symbols")
+	}
+	code, err := text.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	picked := uint64(0)
+	for _, sym := range f.Symtab.Syms {
+		if sym.Name == "_weak_pick" {
+			picked = sym.Value
+		}
+	}
+	if at := picked - text.Addr; picked < text.Addr || at+4 > uint64(len(code)) || binary.LittleEndian.Uint32(code[at:]) != 0xD2800040 {
+		t.Fatalf("_weak_pick is at %#x, which is not the definition of run_asm.s (mov x0, #2)", picked)
+	}
+	calls := 0
+	for at := 0; at+4 <= len(code); at += 4 {
+		word := binary.LittleEndian.Uint32(code[at:])
+		if to := text.Addr + uint64(at) + uint64(int64(int32(word<<6))>>4); word>>26 == 0x25 && to == picked {
+			calls++
+		}
+	}
+	if calls != 2 {
+		t.Errorf("%d calls go to the _weak_pick of run_asm.s, want 2: the one of the C code and the one of its assembly", calls)
+	}
 }
 
 // ── on a Mac ────────────────────────────────────────────────────────────────

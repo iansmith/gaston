@@ -10,3 +10,4 @@ in_c_file 42
 inline_add 7 1
 inline_global 77
 inline_jump 0 1
+weak_pick 2 2

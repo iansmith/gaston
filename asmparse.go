@@ -454,6 +454,12 @@ func (s *asmScanner) operand(forms asmFormSet) (asmOpnd, *asmError) {
 	}
 	raw := s.rawWord()
 	word := strings.ToLower(raw)
+	if s.forMacOS() && s.pos < len(s.src) && s.src[s.pos] == '@' {
+		// A word with an operator of macOS behind it is a symbol, whatever
+		// its name is: x0@PAGEOFF is of a symbol x0.
+		s.pos = op.pos
+		return s.value()
+	}
 	if forms&asmFormLabel == 0 {
 		if reg, ok := s.register(raw); ok {
 			reg.pos = op.pos

@@ -1348,12 +1348,24 @@ func (a *assembler) poolOperand(inst *asmInst) *asmError {
 		// One pool in the order of the loads, as LLVM has it.
 		pool, e.size = &a.sec.sub.pools[0], size
 	}
-	for _, old := range *pool {
-		if old.size != e.size {
-			continue
-		}
-		if e.expr == nil && old.expr == nil && old.bytes == e.bytes || e.expr != nil && old.expr != nil && old.expr.same(e.expr) {
-			e.label = old.label
+	for _, entries := range [2][]asmPoolEntry{a.sec.sub.pooled, *pool} {
+		for _, old := range entries {
+			if old.size != e.size {
+				continue
+			}
+			alike := e.expr != nil && old.expr != nil && old.expr.same(e.expr)
+			if a.mac != nil {
+				// LLVM has one entry for a number and for a symbol however
+				// often it is loaded, also after the pool is written, and an
+				// entry for each load of anything else. It has one entry too
+				// where a value is loaded in 4 bytes and in 8, of the size
+				// of the first load, and so loads 8 bytes of an entry of 4:
+				// that is not followed, and each size has its entry.
+				alike = alike && e.expr.op == "s"
+			}
+			if e.expr == nil && old.expr == nil && old.bytes == e.bytes || alike {
+				e.label = old.label
+			}
 		}
 	}
 	if e.label == nil {

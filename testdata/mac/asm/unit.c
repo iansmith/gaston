@@ -75,4 +75,19 @@ long called(void)
 	return r;
 }
 
-int main(void) { return (int)(add_one(*address()) + choose(0) + called()); }
+/* A weak function, which another file may define anew, and one of this file
+   alone: a call in assembly to the first is the linker's to place, as a call
+   in C is, and one to the second is not. The third name has in it what would
+   be a vector register if it stood alone. */
+__attribute__((weak)) long weak_c(long x) { return x + 1; }
+static long local_c(long x) { return x + 2; }
+
+long calls(long x)
+{
+	long r;
+	__asm__("mov x0, %1\n	bl _weak_c\n	bl _local_c\n	bl _other.v2\n	mov %0, x0" : "=r"(r) : "r"(x) : "x0", "x1", "x2", "x3", "x4",
+		"x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x30", "memory", "cc");
+	return r + local_c(x);
+}
+
+int main(void) { return (int)(add_one(*address()) + choose(0) + called() + calls(1)); }

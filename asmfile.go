@@ -181,9 +181,10 @@ func (f *asmFrag) fixed() bool { return f.known || f.placed }
 func (l asmLoc) address() uint64 { return l.frag.base + l.off }
 
 type asmSub struct {
-	n     int
-	frags []*asmFrag
-	pools [3][]asmPoolEntry // of 4, 8 and 16 bytes
+	n      int
+	frags  []*asmFrag
+	pools  [3][]asmPoolEntry // of 4, 8 and 16 bytes
+	pooled []asmPoolEntry    // for macOS: the entries that the pools before here have
 }
 
 type asmSection struct {
@@ -302,6 +303,12 @@ func (a *assembler) addTail(t *asmTail) {
 	t.pos = a.at
 	if t.kind == asmTailOrg {
 		a.sec.cuts++
+	}
+	if a.mac != nil && t.kind == asmTailSkip && t.expr.op != "" {
+		// LLVM takes the size of .space and .fill as it takes the value that
+		// a symbol is set to: the distance of two labels of a section is a
+		// number there wherever they are (set).
+		t.expr = &asmExpr{op: "s", sym: &asmSym{asm: a, kind: asmExprSym, expr: t.expr, anon: true, called: t.expr.String()}}
 	}
 	if known, _ := t.measure(f); known && f.fixed() {
 		if t.size > maxObjectSize {
@@ -488,6 +495,7 @@ type asmSym struct {
 	directive bool   // a directive set it, and not '='
 	listed    bool   // a directive names it: it is in the table of symbols with or without a reference
 	inReloc   bool   // a relocation names it though its name is a local one
+	fromC     string // of a symbol of the C code: its name for the object writer
 }
 
 func (s *asmSym) String() string {
@@ -659,6 +667,17 @@ func (s *asmSym) settled() bool { return s.asm.final }
 func (s *asmSym) distance(t *asmSym) (d int64, known, same bool) {
 	a, n := s.base()
 	b, m := t.base()
+	if mac := s.asm.mac; mac != nil && mac.inSet == 0 && (a != s || b != t) {
+		// A symbol that is set to a label is a place of its own for LLVM
+		// wherever its value is not asked for in setting another: it is in a
+		// relocation by its name, and at no distance that is a number.
+		switch {
+		case a != s && a.kind == asmLabelSym, b != t && b.kind == asmLabelSym:
+			return 0, false, false
+		case !s.asm.final && (a.kind == asmUndefined || b.kind == asmUndefined):
+			return 0, false, true // which may be a label yet
+		}
+	}
 	if a == b {
 		return n - m, true, true
 	}
@@ -1090,8 +1109,13 @@ func (s *asmSym) object() *relSym {
 }
 
 // objectName is the name of the symbol for the object writer: for macOS the
-// one that it writes as the name in the text (macho.go).
+// one that it writes as the name in the text (macho.go). A symbol of the C
+// code keeps the name that the object writer gave it, by which it knows its
+// own, as the end of the string literals.
 func (s *asmSym) objectName() string {
+	if s.fromC != "" {
+		return s.fromC
+	}
 	if s.asm != nil && s.asm.mac != nil {
 		return nameOfSymbol(s.name)
 	}
@@ -1159,7 +1183,7 @@ func (a *assembler) addTo(l *relLinker) {
 				o.typ = elf.STT_TLS
 			}
 		case asmExprSym:
-			v, state := b.expr.eval()
+			v, state := b.set()
 			if state != asmEvalDone || !v.isNumber() {
 				a.report(asmPos{}, false, "the value of symbol '%s' is not an address or a constant", s.name)
 				continue

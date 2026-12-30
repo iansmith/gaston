@@ -326,7 +326,9 @@ func (u *asmUnit) merge(object []byte) ([]byte, error) {
 			a.order = append(a.order, t)
 		}
 		fromC[t] = true
-		syms[s] = t
+		if syms[s] = t; a.mac != nil {
+			t.fromC = s.name
+		}
 		if s.defined() || s.common() {
 			if t.kind != asmUndefined || t.weakref != nil {
 				a.report(t.pos, false, "symbol '%s' is defined in the C code too", name)

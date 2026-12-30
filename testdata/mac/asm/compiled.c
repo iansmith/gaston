@@ -25,6 +25,9 @@ double fscale(double d) { return d * scale + 2.25; }
 float halves(float *f, int n) { float s = 0; for (int i = 0; i < n; i++) s += f[i] * 0.5f; return s; }
 void widen(long *out, const int *in, int n) { for (int i = 0; i < n; i++) out[i] = in[i]; }
 void bytes(unsigned char *d, const unsigned char *a, const unsigned char *b, int n) { for (int i = 0; i < n; i++) d[i] = a[i] ^ b[i]; }
+/* A variable whose name in the assembly, _numbered.v1, ends as a vector
+   register is written. */
+int numbered(void) { static int v1; return ++v1; }
 int sw(int x)
 {
 	switch (x) {
