@@ -1,0 +1,43 @@
+build version: platform 1, the oldest system 13.0.0, 0 tools
+header flags 0x0
+relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _add_one
+relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _address
+relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _called
+relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _choose
+relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _from_asm
+relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _private_one
+relocation BRANCH26 of 2^2 bytes, pcrel 1, extern 1: _weak_one
+relocation GOT_LOAD_PAGE21 of 2^2 bytes, pcrel 1, extern 1: _elsewhere
+relocation GOT_LOAD_PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: _elsewhere
+relocation PAGE21 of 2^2 bytes, pcrel 1, extern 1: Lconstant
+relocation PAGE21 of 2^2 bytes, pcrel 1, extern 1: _counted
+relocation PAGE21 of 2^2 bytes, pcrel 1, extern 1: _hidden_value
+relocation PAGE21 of 2^2 bytes, pcrel 1, extern 1: _hidden_value
+relocation PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: Lconstant
+relocation PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: _counted
+relocation PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: _hidden_value
+relocation PAGEOFF12 of 2^2 bytes, pcrel 0, extern 1: _hidden_value
+relocation SUBTRACTOR of 2^2 bytes, pcrel 0, extern 1: _table
+relocation UNSIGNED of 2^2 bytes, pcrel 0, extern 1: _from_asm
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _counted
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _elsewhere
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _from_asm
+relocation UNSIGNED of 2^3 bytes, pcrel 0, extern 1: _maybe
+section __DATA,__data flags 0x0
+section __DATA,__mine flags 0x10000000
+section __TEXT,__literal8 flags 0x4
+section __TEXT,__text flags 0x80000400
+symbol Lconstant type 0x0e desc 0x0000
+symbol _add_one type 0x0f desc 0x0000
+symbol _address type 0x0f desc 0x0000
+symbol _called type 0x0f desc 0x0000
+symbol _choose type 0x0f desc 0x0000
+symbol _counted type 0x0f desc 0x0000
+symbol _elsewhere type 0x01 desc 0x0000
+symbol _from_asm type 0x0f desc 0x0000
+symbol _hidden_value type 0x0e desc 0x0000
+symbol _main type 0x0f desc 0x0000
+symbol _maybe type 0x01 desc 0x0040
+symbol _private_one type 0x1f desc 0x0000
+symbol _table type 0x0f desc 0x0020
+symbol _weak_one type 0x0f desc 0x0080

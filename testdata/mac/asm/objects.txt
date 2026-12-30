@@ -1,0 +1,155 @@
+# Assembly for macOS, and what clang 18 makes of it (TestMacOSAsmObjects).
+#
+# A line is the SHA-256 of clang's object file, or "refused", and the text,
+# in which " | " ends a line of assembly. The object file is that of
+#
+#     clang --target=arm64-apple-macos13 -c
+#
+# with the version of the SDK in LC_BUILD_VERSION cleared. gaston's object
+# file is to be the same, byte for byte. To add a line, write it with any
+# first word and run the test with GASTON_UPDATE_MAC_ASM=1 where clang 18 is.
+8b6a0c0274e56e0609b3a3a1290a1d00c10f672cb88b64b1c09a5bbd2c46b9b3 _f: ret
+6ca2b80b79137446ae44c18b6306e263ce0029533299ea47fb5a78f59a357101 .byte 1 |  ret | .inst 0xd65f03c0
+8405d9979748c40119f0ecc5bef095cef2acf4b8ba3f546354db9da886b30513 .subsections_via_symbols | _a: nop | Lx: nop | .p2align 2 | _b: nop | Ly: nop | .data | .long Ly - Lx | .long Ly - _b | .long _b - _a | .long Lx - _a | .long Lz - _b | .text | Lz:
+d8052f1f684d6ed40be4021a6edbc90f927c026c9772c9147e52247fcd05dce5 _f: add x0, x0, _g@TLVPPAGEOFF |  ldr x0, [x0, _g@TLVPPAGEOFF] |  ldr w0, [x0, _g@TLVPPAGEOFF]
+6d5b838fb8d11396d5cf0ef30ef5d596b88504050e96e221ceb2646c5c85e254 _f: adrp x0, _g@PAGE+8 |  add x0, x0, _g@PAGEOFF+8 |  ldrb w0, [x0, _g@PAGEOFF+3] |  ldr q0, [x0, _g@PAGEOFF] |  adrp x0, 8+_g@PAGE
+ea92e02349ddb7a031763358770c5bf7c2b89a49e8e889ccf1078d01bab404f2 _f: ldrb w0, [x0, _g@TLVPPAGEOFF] |  ldrh w0, [x0, _g@GOTPAGEOFF] |  ldr w0, [x0, _g@GOTPAGEOFF] |  ldr q0, [x0, _g@GOTPAGEOFF] |  str x0, [x0, _g@GOTPAGEOFF] |  ldr x1, [x0, _g@GOTPAGEOFF] |  ldrsw x1, [x0, _g@GOTPAGEOFF] |  ldr d1, [x0, _g@TLVPPAGEOFF]
+c119ebea4e3620f3ad87050d7ec3a45d950df37ae902b0d05bd158b4790de159 _f: prfm pldl1keep, [x0, _g@PAGEOFF] |  ldrsw x1, [x0, _g@PAGEOFF] |  ldrsb w1, [x0, _g@PAGEOFF] |  ldrh w1, [x0, _g@PAGEOFF] |  str d1, [x0, _g@PAGEOFF] | strb w1, [x0, _g@PAGEOFF]
+refused _f: ldp x0, x1, [x0, _g@PAGEOFF]
+refused _f: adds x0, x0, _g@PAGEOFF
+refused _f: sub x0, x0, _g@PAGEOFF
+refused _f: add w0, w0, _g@PAGEOFF
+refused _f: cmn x0, _g@PAGEOFF
+refused _f: add x0, x0, _g@PAGEOFF, lsl #12
+72ec59bf6ef5a96edbbad0d78dbdee2a498a8a14c0c7c38d7ddadb6036de1249 _f: bl _g+8 |  b Lx+4 |  b _f+4 | Lx: nop |  bl _g
+refused _f: adrp x0, _g@GOTPAGEOFF
+refused _f: adrp x0, _g@PAGEOFF
+refused _f: add x0, x0, _g@PAGE
+refused _f: ldr x0, [x0, _g@PAGE]
+refused _f: ldr x0, _g@PAGE
+refused _f: mov x0, _g@PAGEOFF
+refused _f: add x0, x0, _g
+refused _f: ldr x0, [x0, _g]
+refused _f: adrp x0, :got:_g
+refused _f: add x0, x0, :lo12:_g
+refused _f: adrp x0, _g
+47993226c2a85f6b03c1190708d1ede02afa538fef556a3ddf4848f4ecf1db2e _f: adrp x0, _g@GOTPAGE |  ldr x0, [x0, _g@GOTPAGEOFF] |  adrp x0, _t@TLVPPAGE |  ldr x0, [x0, _t@TLVPPAGEOFF]
+refused _f: adrp x0, _g@GOTPAGE+8
+refused _f: ldr x0, [x0, _g@GOTPAGEOFF+8]
+1218142444335232279ba01ed2c706310a7314bca8395d1cd51173b2ef177395 _f: adrp x0, Ll@PAGE |  add x0, x0, Ll@PAGEOFF |  nop | Ll: .long 1
+f7782a0bad4a7727c10cedb2141eab85046b89a0e7612dc706dae49933d99c11 .subsections_via_symbols | _f: adrp x0, Ll@PAGE |  add x0, x0, Ll@PAGEOFF |  nop | _h: nop | Ll: .long 1
+276daae1d8c71e5f027ac81103bba5e616b771af2825b42ee362af7925698ab1 _f: adrp x0, Ls@PAGE |  add x0, x0, Ls@PAGEOFF |  ret | .cstring | Ls: .asciz "abc" | Lt: .asciz "d"
+249def869327ed7414c5f19f0d64ff0fc559c39dc5e09451425cb0fd204e05ed _f: adrp x0, Ls@PAGE |  add x0, x0, Ls@PAGEOFF |  ret | .data | _d: .long 1 | Ls: .long 2
+d697d0b20ac8d33602af52138fc3b3320c54f43666f0670a0be941cb4bfc380c _f: adrp x0, Ls@PAGE |  add x0, x0, Ls@PAGEOFF |  ret | .data | .long 1 | Ls: .long 2
+refused _f: adrp x0, Ls@GOTPAGE |  ldr x0, [x0, Ls@GOTPAGEOFF] |  ret | .data | _d: .long 1 | Ls: .long 2
+refused _f: b.eq _g
+refused _f: cbz x0, _g
+refused _f: tbz x0, #1, _g
+refused _f: adr x0, _g
+refused _f: ldr x0, _g
+c8c302e9ccb27d486ec7c163fb84f18f885fc6e407cf7cba4a49ca617e5fd6d7 _f: b.eq Lx |  cbz x0, Lx |  tbnz x0, #3, Lx |  adr x0, Lx |  ldr x0, Lx |  nop | Lx: .quad 1
+refused .subsections_via_symbols | _f: b.eq _h |  nop | _h: ret
+5a8024e3421a70a274f8e30eb31b822a0ef48b3547ad74d480da0b32f2ba5d4b _f: b.eq _h |  nop | _h: ret
+d4a297283921d5cd5b83b2cc8eb2b1c46af621706ea080f9b89a9dcca46e724a .subsections_via_symbols | _f: b _h |  bl _h |  nop | _h: ret
+cf80a24e15b78f801731feff2ec83709e738758ace2c25e834301eb303a2b559 _f: b _h |  bl _h |  nop | _h: ret
+5bbd7293139ed16908ee1c65bfe9d4805dd8da597c401b5485846b361fc7f887 .subsections_via_symbols | _f: b Lh |  bl Lh |  nop | _h: nop | Lh: ret
+refused .subsections_via_symbols | _f: adr x0, _h |  nop | _h: ret
+0e8e6460f3dddaac3c16c978df057a0da86f78ee905a227bc7a32e2c8c586bb8 _f: adr x0, _h |  nop | _h: ret
+refused _f: adr x0, Lx | .data | Lx: .long 1
+eb1bacee4f1df758d059d91e29e725473b87436c0a050e96c7a6c9bf7a9a7486 _f: b Lx | .section __TEXT,__other | Lx: ret
+385e48177d47f44a6cbf2523ebffb9e487be4f9d9bc5641fffe421b41c34b37a _f: b Lx | .section __TEXT,__other,regular,pure_instructions | _x: ret | Lx: ret
+2ca9af0345a572e0b3c97c1f886be9bc76daad27af830765c243620a8050e5e3 .text | _f: ret | .data | _d: .long 1 | .const | _c: .long 2 | .cstring | Ls: .asciz "a" | .literal4 | L4: .long 3 | .literal8 | L8: .quad 4 | .literal16 | L16: .quad 5,6 | .bss | _b: .space 8
+9c70bf54406793958f89d691c5441ed7411e39e779ee3df433e17cd49c322bdd .const_data | _c: .long 1 | .static_data | _s: .long 2 | .static_const | _t: .long 3 | .mod_init_func | .quad _f | .mod_term_func | .quad _f | .constructor | .quad _f | .destructor | .quad _f | .dyld | .quad 0
+6e94af9de52afd081908b5335252eb02e59cec5c1df697027e61eb0ceb71b932 .tdata | _t: .quad 1 | .tlv | _v: .quad 0,0,0 | .thread_init_func | .quad _f | .tbss _tb, 8, 3
+545675ae885801dcae8b520f10cdad283d4df2fe1062535d8de089934870a2b6 .section __TEXT,__text,regular,pure_instructions | _f: ret | .section __DATA,__data | _d: .long 1 | .section __DATA,__mine | _m: .long 2 | .section __TEXT,__cstring,cstring_literals | .asciz "x" | .section __TEXT,__cstring | .asciz "y"
+fd32fb6d6e3fba51ed65fc7a6d7e9657bd5fdb7e9c86006b8e3924832749f331 .section __DATA,__mine,regular,no_dead_strip | _m: .long 2 | .section __TEXT,__lit,4byte_literals | .long 1 | .section __DATA,__z,zerofill | .section __DATA,__objc,regular,no_dead_strip+live_support
+b47215d7352fa3623c01cb02628ec98481302c1cb343e38aa4e4052e5824cbd3 .section __TEXT,__text | _f: ret | .section __TEXT,__stubs,symbol_stubs,pure_instructions,16 | .section __DATA,__nl,non_lazy_symbol_pointers | .indirect_symbol _g | .quad 0 | .indirect_symbol _f | .quad 0
+a8ed562489c314de5031bf3724efe400bacaba3e5cde7ee91705f58dd2ceff15 .section __DATA, __spaced | .long 1
+refused .section __DATA,__averyveryverylongname | .long 1
+6e70a4d4881d75e57d55b9e35654b9f3f5a79adad0282d0b75eafd95a80ba1ed .section __AVERYVERYVERYLONGSEG,__x | .long 1
+refused .section __DATA | .long 1
+refused .section .mine | .long 1
+refused .section __DATA,__x,bogus | .long 1
+refused .section __DATA,__x,regular,bogus | .long 1
+2d431819b5890565147b61414b4c2211d1a65ecefd1dab459229c6e8a7a55a83 .section __TEXT,__stubs,symbol_stubs,pure_instructions | .long 1
+89812e085c1708425d9cb85b9ca5e35c12e0dfd49701df45db4d37a6306df95f .globl _f | _f: ret | .private_extern _p | _p: ret | .weak_definition _w | .globl _w | _w: ret | .weak_reference _r | bl _r | .no_dead_strip _n | _n: ret | .globl _u
+358a17bcc6e1e509ec869344c5ea09538948009e3f79d8f63a8ff2c12cb56cde .weak_definition _w | _w: ret | .weak_def_can_be_hidden _h | .globl _h | _h: ret | .alt_entry _a | _a: ret | .desc _f, 0x10 | _f: ret | .symbol_resolver _s | .globl _s | _s: ret
+e120b52176814a3587af394d079d779ae37f08b90af966a5743f02d6a0cf9387 .private_extern _u | bl _u | .reference _r | .lazy_reference _l | .weak_reference _d | _d: ret
+d1a2b62ae8815c6b7cbcc74b13b83595cb139b9b3420bd5a9d8673e8fa76fd84 .globl _z, _y, _x | _x: ret | _y: ret | _z: ret | _b: ret | _a: ret
+ca305e3c1b7de79f01e5a1769e5ed6b0003d79499937e8065b5bb29c43d353b5 .zerofill __DATA,__bss,_z,16,3 | .zerofill __DATA,__common,_c,8,3 | .globl _c | .zerofill __DATA,__bss | .zerofill __DATA,__bss,_y,4
+f28c391762d56608e25e182edab3476f3846ecf42e88b26c587120b1dcddb3fc .comm _c,16,3 | .comm _d,8 | .lcomm _l,8,2 | .lcomm _m,4
+1fba4971c143f852a702dd941060d378a788be45ac9736e896e538083ee61d1e .comm _c,16,3 | .private_extern _c
+5561adab35c9148e6ad0e2c3ec00a32e6fe7a5775522b12bb5a05cbd9ceef346 .p2align 2 | _f: ret | .p2align 4 | _g: ret | .align 3 | _h: ret | .balign 16 | _i: ret | .p2align 4,0x90 | .p2align 6,,8 | ret
+88b0cfe399a741a3e9babdb5478bdbff8707f573a6d2e0781d4363ca89fd01cb .data | .byte 1 | .p2align 2 | .long 2 | .byte 3 | .align 3 | .quad 4 | .byte 5 | .balign 4 | .byte 6 | .p2align 3,0xff | .byte 7
+dff97e1460d3cfb9e687f65d520d91ee463ad90366bb2551eb7224f8ba927dcb .subsections_via_symbols
+a889b9d51b99ea62efad2e3fecf3cfcc240a0b9758ed19dc6c3baa23e6da62a2 .build_version macos, 14, 0
+49be26453c7aded92b0563d2a989192938d96d4c7899ad2121c2bcf0e58f1ee6 .build_version macos, 13, 1 sdk_version 14, 2
+dc9030fb8011f55db2e200e56aca9e8755efb36dd19593cf45ced86cdb23c290 .build_version macos, 13, 1, 2 sdk_version 14, 2, 1
+refused .build_version macos, 13
+refused .build_version macos
+refused .build_version bogus, 13, 0
+d018d5dedc9df12d9868d24f6a0d33ce4168e5209db6a4ac68f60428784c52b0 .set _a, 5 | _b = 6 | Lc = 7 | .globl _a | .long _a, _b, Lc
+6a2f9bec16e0204076c8d2eb3fb58b7cccc52b83dfa0ce7fdb8cd697c471e465 _f: ret | .set _g, _f | .globl _g | _h = _f + 4 | Li = _f | .quad _g, _h, Li
+cae66f9ac0d7ac5d32f82c379794021c819962482dbd134696b66a33d86e41b4 _f: ret | _g: ret | .set _d, _g - _f | .long _d
+refused .type _f, @function
+refused .size _f, 4
+refused .hidden _f
+refused .weak _f
+refused .local _f
+refused .internal _f
+refused .protected _f
+c7f3534a96ee218ecbf8562f88fc94666da3201f4a4ac04860fc46f3f14486e9 .pushsection __DATA,__data | .long 1 | .popsection | ret | .data | .previous | ret
+refused .subsection 1
+d25451355a5c4705c9e5f14fcabfdfc974001215ee0270f5f2265b99708ffd6c .linker_option "-lfoo" | .linker_option "-framework", "Bar"
+91d76cdccdb5727a182128049f4bea12c295f26e996d75ca18e9935afbe80956 .data_region | .long 1 | .end_data_region
+d40b53909881cd4c7d68d2d09b7d4c902b15243ca3beb4fa629615a4e95c70a7 .data_region jt32 | .long 1 | .end_data_region
+573250664cc7e19cf0e00fd23ddfa9dc500e6c81bbf617ecfee59897da3efced _f: adrp x0, _g@PAGE | Ll: add x0, x0, _g@PAGEOFF | .loh AdrpAdd _f, Ll
+5a9c080f5bd9f496bae6526b8daeb6ea5e127a52f8c2e7ecd719605ddb55f312 .text | L1: ret | l2: ret | _f: ret | lx: ret | .data | Ld: .long 1 | ld: .long 2
+d492213d60c6fc9fb7d9cb8a87a0099f25a8c73747cfd787e71c29020793a495 .data | _a: .quad _g | .long _g | .short _g | .byte _g | .quad _g+8 | .quad _g-8 | .quad _a+4 | .quad La | La: .quad La+3
+81bc49758a938c1c963d7c067e95077364820ece7a14c24c19dae1a51ae3905f .data | _a: .long 1 | _b: .long 2 | .long _b - _a | .quad Lc - _a | .long . - _a | Lc: .long Lc - . | .long _a - _b
+00bf770addc13d7a195020e4cd466f7d8e34aa0931055b884c5cd673aba61fc4 .subsections_via_symbols | .data | _a: .long 1 | _b: .long 2 | .long _b - _a | .quad Lc - _a | .long . - _a | Lc: .long Lc - . | .long _a - _b | .long _e - _a | .long _a - _e | _e: .long _e - Lc
+135aaaec3292a452f5d53e268b8ab9bbc12e30211fd661512cf6ee0e765d524a .text | _f: ret | .data | .long _f - . | .quad _f - . | .long . - _f | .quad _f | .long Lf - _f | .text | Lf: ret
+e24e533ff1d0306dab1b246b4cc3ba69a56f6fdf161796a42242b7ffe856e1b5 .text | _f: ret | Lf: ret | .data | _d: .quad Lf | .quad Lf + 16 | .long Lf | .quad Ld | .quad Ld - 4 |  Ld: .long 0
+3ec84ede75f2a0f6e46c51113ee3a77f1dee8ee52a47513e38160c72c150d003 .text | ret | Lf: ret | .data | .quad Lf | .long Lf | .quad Ld | .long 7 |  Ld: .long 0 | .quad Lf - Ld | .quad Ld - Lf | .long Lf - .
+5beb4d49dcb45e49712fe112092f00d8f58961141a9c4d98547a86854272bb87 _f: adrp x0, _g@PAGE | Ll: add x0, x0, _g@PAGEOFF | .loh AdrpAdd _f, Ll | L1: adrp x0, _g@GOTPAGE | L2: ldr x0, [x0, _g@GOTPAGEOFF] | L3: ldr x0, [x0] | .loh AdrpLdrGotLdr L1, L2, L3 | .data_region | .long 1 | .end_data_region | .data_region jt32 | .long 1 | .end_data_region | .data | .data_region jt8 | .byte 1 | .end_data_region | .linker_option "-lx" | .quad _f | .section __DATA,__nl,non_lazy_symbol_pointers | .indirect_symbol _g | .quad 0
+refused .loh AdrpAdd _f
+refused .loh Bogus _f, _g
+86059be26a5d2853653f1d58971f0f4649bf3034d94ee9cf9a36282d94f6fbcf .loh 1 L1, L2 | L1: nop | L2: nop
+refused .loh AdrpAdd L1, L2, L3
+refused .data_region bogus
+refused .data_region | .long 1
+baef81e4425c5acc1b1d7fea780a84662c1c1df7b2f5b870ed38379a193e5db3 .data_region jt16 | .end_data_region | .loh AdrpAdrp L1, L2 | L1: nop | L2: nop
+a897b628a7d92a37bca009557036bddcdbb013e77f7195ba000c7b73fe7f4bab .macro m | mov x$0, #$1 | .endmacro | m 1, 2 | m 3,4
+refused .macro m a, b | mov x\a, #\b | .endm | m 1, 2 | m 3 4
+9dbdc847e5b94507b6e12dc5b05f9f8c3403b508e949a1c1d3559b46210ee658 .macro m | .long $n | .endm | m | m 1 | m 1,2,3
+3c0b67913805259e6b015b95f73a82265a88965d72d99e8996b6a5d38c5108bf .macro m a, b=5 | .long \a, \b | .endm | m 1 | m 1,2
+93861683d1bdfeafa4e4379fcd76357a5e94351594ed5a973eeb3cc107068137 .macro m | .ascii "$0$$" | .endm | m a
+7a0bfd9b4ae12cf778da5654dc2f628286ff52c46fafd02dba3d52c68266ff48 .rept 3 | nop | .endr | .irp r,1,2 | mov x\r, #0 | .endr
+95e33dee07df62aa0a782bafe3344f2643388431ed1f87403ee8a8ce1d8fa15f .if 1 | nop | .else | ret | .endif | .ifdef _x | ret | .endif | .ifndef _x | nop | .endif
+54e11207f01de58735af616b40e45d126645cb72488b7913208e063b1377b638 .text | .ascii "ab" | .asciz "cd" | .string "ef" | .byte 1,2 | .short 3 | .hword 4 | .2byte 5 | .word 6 | .long 7 | .int 8 | .4byte 9 | .quad 10 | .8byte 11 | .xword 12 | .dword 13
+1a3c19946b6220a602ba9cd8180a7f031762c4f1404dc6afe208965d92f28d9e .data | .float 1.5 | .single 2.5 | .double 3.5 | .fill 3, 2, 0x1234 | .space 5 | .skip 3, 0xff | .zero 2 | .uleb128 300 | .sleb128 -300
+e7779c33804a8ee081cf86b07d9bfe871f9521ae5c1ead2229ff1dc3d4341634 .data | .octa 0x0102030405060708090a0b0c0d0e0f10
+ee17b7060990be2cd2b34c7bb8f11ec40c4a59141cd34c0e0c1ae3722c07a5a9 .data | _a: .space 3 | .org 8 | .byte 1
+12e8bfd8e19c24b7086847ceec2b5d093c588bfa5ef1284147f4604421a2a136 _f: mov x0, #1 | mov w1, #-1 | movz x2, #0x1234, lsl #16 | add x0, x1, x2 | ldr x0, [sp, #8] | stp x29, x30, [sp, #-16]! | ldp x29, x30, [sp], #16 | ret
+5cd790fa107a0ca8b41a4833cfe8f1ca7bd41a2ce560005686368e1ccea8f870 _f: ldr x0, =0x123456789 | ldr x1, =_g | ret
+c24fddea259e2a42988dbd2f7f7a434ce0c4db8f34b301e5318fe936bfc0fb02 _f: nop | 1: b 1b | b 2f | 2: ret | .data | 1: .quad 1b
+f1b0a967f8b3b45684fd1326c818e847fa9fa68657bc76518feb46a403ff41d1 .extern _x | bl _x
+d5a5fea27396b16d928b089403a1786d478b24ff3980f7a65bff760c62a10995 .globl _f | .p2align 2 | _f: mov x16, #1 | svc #0x80 | ret
+ff30679e2519f67e99f5e73cb003618e1cdf8578b6c52dc28093c6f55b3bfb46 .arch armv8.2-a+crypto | aese v0.16b, v1.16b
+b80dc8b0f46017f1733ac0869c4f990f760a5ef51ee233230182cc16ce1848d1 .cpu apple-m1 | nop
+109e974aef6f3993e4942829273ab3fee7cd1e9ddb8ef1a1fe48e50498427de2 .text | _f: ret | .text | _g: ret | .data | .long 1 | .text | ret
+f00cef8f653ec699a25bb1134dda5ae6299b8305d3d38fc6deacb25062ec8ad3 .section __TEXT,__text,regular,pure_instructions | .globl _main | .p2align 2 | _main: sub sp, sp, #16 | str wzr, [sp, #12] | adrp x0, l_.str@PAGE | add x0, x0, l_.str@PAGEOFF | bl _puts | mov w0, #0 | add sp, sp, #16 | ret | .section __TEXT,__cstring,cstring_literals | l_.str: .asciz "hi" | .subsections_via_symbols
+a200d76c549c822f00182b8635d8e26fd31ebe16d25629c28fb213ab168b61f3 .data | .quad _g@GOT | .long _g@GOT - . | .long _g - . | .quad _g - _h | .quad _g - .
+55714f4b4d714a6751aeea5545d551e99640af39657a2a1aaafee3cb85fa42f8 nop %% nop | mov x0, #1 %% ret
+453c7dce45f04ffa620428a8b5eefb1b447587b6ed33447feb17ba6b8803cb9a .text | _f: ret | .set _a, _f | .equ _b, _f | .equiv _c, _f | _d = _f | .set La, _f | .set _e, 5 | .equ _g, 5 | .equiv _h, 5 | .set _k, _f+4 | .quad _k, _a | b _k | adrp x0, _k@PAGE
+347edc0fe55b1555c2dd9c2ba6ef99ce768e84584560f49a07eba138f2ec9640 _f: ldr x0, =0x123456789 | ldr x1, =_g | ldr w2, =0x12345678 | ret | .ltorg | nop | ldr x3, =5 | ldr x3, =0x1234567890 | ldr x4, =0x50000
+2246fc53b195d85a960653d4952dbea53e74019cea0df98cba0922d067fcb3eb sshll.2d v0, v1, #0 | mov.d x8, v0[1] | mov d0, v0[1] | add.4s v0, v1, v2 | ld1.16b { v0, v1 }, [x0] | xtn.8b v0, v1 | umull.2d v0, v1, v2 | dup.4s v0, w1 | ins.s v0[1], w8 | movi.2d v0, #0 | fmov.d x0, v0[1] | addv.4s s0, v0 | cmeq.16b v0, v1, v2 | ext.16b v0, v1, v2, #8 | tbl.16b v0, { v1 }, v2 | st1.d { v0 }[1], [x0] | uaddw.2d v0, v0, v1 | mov.16b v0, v1 | mov.s v0[1], v1[0]
+76db9bb6ffd773469d835f22b53f5a14870c0eeeed8c504b8b1b2b16391ffc6e .globl _f | .weak_definition _f | _f: ret | .data | .globl _v | .weak_definition _v | _v: .long 1
+94cf324edea99036259bedfc352af9abb5d91baebd095437f0834bc82afc4d2b .tbss _t$tlv$init, 4, 2 | .tlv | .globl _t | _t: .quad __tlv_bootstrap | .quad 0 | .quad _t$tlv$init | .text | _f: adrp x0, _t@TLVPPAGE | ldr x0, [x0, _t@TLVPPAGEOFF] | ldr x8, [x0] | blr x8 | ret
+ee38bf1d0ed76b0c32d643623ab7e6209d7baa1d5bf3ab679547df6b4b9b86f4 .section __DATA,__got2,non_lazy_symbol_pointers | .indirect_symbol _puts | .quad 0 | .indirect_symbol _loc | .quad 0 | .data | _loc: .long 1
+d1299d1d80c4f57b810b68658ada232acc08be133177037b165e4ea2bb3bfb15 .lcomm _l,8,2 | .lcomm _m,4 | .comm _c,16,3 | .zerofill __DATA,__bss,_z,32,4 | .globl _z
+861823fe031ad76d8d4de23fcccd764e0d9bce6ed95b83683afcb3076826ee0e _f: ret | .no_dead_strip _f | .alt_entry _g | _g: ret | .desc _h, 0x20 | _h: ret
+82df65a35dfd1618275d1678e7d1cde35fcad82388a5c9b0319fa7ef32dc44b6 .p2align 4 | _f: nop | .p2align 4 | _g: nop | .align 2 | .balign 8 | _h: ret
+949be9f2269a949dd639b1ac657d6b0b36d3da1bb6e5d95788ee2e879830c650 .section __TEXT,__const | _c: .quad 1 | .section __DATA,__const | _d: .quad _c | .section __TEXT,__literal8,8byte_literals | L8: .quad 2 | .text | adrp x0, L8@PAGE | ldr d0, [x0, L8@PAGEOFF]
+94be363a31d5cb1049862978869a86f25f00ecacd972442c76faa3a244cce8e0 _f: adrp x0, _g+8@PAGE | add x0, x0, 4+_g@PAGEOFF | add x0, x0, _g+4@PAGEOFF | .data | _d: .long 1 | .long _d@GOT - . | .long _g@GOT - . | _e: .quad _d@GOT, _e@GOT
+973dc78ed5852fccf2551df2e11a86b31dadd22e263b02013297fa6da33bc453 .data | .globl _first | .p2align 3 | _first: .long 21 | .space 36 | _second: .long 2 | .p2align 3 | _distance: .quad _second - _first + 2 | .p2align 2 | _to_got: .long _first@GOT - .

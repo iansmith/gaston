@@ -1,0 +1,12 @@
+from_file 47
+text_of a string of the assembly
+table_sum 38
+weak_default 17
+half 2.50
+tls_next 11 12
+from_cpp 65
+asm_counter 77
+in_c_file 42
+inline_add 7 1
+inline_global 77
+inline_jump 0 1
