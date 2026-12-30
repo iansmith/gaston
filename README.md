@@ -127,6 +127,57 @@ hello, long double is 16 bytes
 
 The executable is static: it needs no library where it runs.
 
+## A program for a Mac
+
+On a Mac with Apple silicon, a command that names no target makes a program for the Mac, as `cc` does there. The headers and libraries of macOS are Apple's: install Xcode or its command line tools (`xcode-select --install`) for them. Here `gaston` is the `bin/gaston` of the package, or what `go build` made.
+
+```c file=hello.c on=mac
+#include <stdio.h>
+
+int main(void) {
+    printf("hello, long double is %zu bytes\n", sizeof(long double));
+    return 0;
+}
+```
+
+```sh on=mac
+gaston hello.c -o hello
+./hello
+```
+
+```text on=mac
+hello, long double is 8 bytes
+```
+
+gaston compiled, linked and signed that program itself, and it runs on macOS 13 and later. A library, and a program that uses it:
+
+```c file=twice.c on=mac
+int twice(int n) { return 2 * n; }
+```
+
+```c file=uses.c on=mac
+#include <stdio.h>
+
+int twice(int);
+
+int main(void) {
+    printf("twice 21 is %d\n", twice(21));
+    return 0;
+}
+```
+
+```sh on=mac
+gaston -dynamiclib twice.c -install_name @rpath/libtwice.dylib -o libtwice.dylib
+gaston uses.c -L. -ltwice -Wl,-rpath,@loader_path -o uses
+./uses
+```
+
+```text on=mac
+twice 21 is 42
+```
+
+`-bundle` makes a plug-in, and the options of Apple's linker are taken as `cc` takes them. A Linux program is made on a Mac with `-musl`, or by naming the target, `--target=aarch64-linux-musl`; on Linux, `--target=arm64-apple-macos` names the Mac, and needs an SDK of macOS (`-isysroot`). `GASTON_TARGET` in the environment names the target of commands that name none.
+
 ## Where gaston looks for the sysroot
 
 The first of these that is given:

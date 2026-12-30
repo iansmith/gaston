@@ -6,14 +6,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// docBlock is a fenced block of a Markdown page.
+// docBlock is a fenced block of a Markdown page. A block that says "on=mac"
+// after its language is for a Mac, and TestMacOSReadme runs it there.
 type docBlock struct {
 	line       int
 	lang, file string
+	on         string
 	text       string
 }
 
@@ -34,6 +37,8 @@ func docBlocks(t *testing.T, page string) []docBlock {
 					b.lang = f
 				} else if name, ok := strings.CutPrefix(f, "file="); ok {
 					b.file = name
+				} else if where, ok := strings.CutPrefix(f, "on="); ok {
+					b.on = where
 				}
 			}
 		case fence:
@@ -130,6 +135,7 @@ $CC conftest.c -o conftest
 ./conftest
 rm conftest conftest.c
 `, 0o755)
+	blocks = slices.DeleteFunc(blocks, func(b docBlock) bool { return b.on != "" })
 	for _, b := range blocks {
 		if b.file != "" {
 			write(b.file, b.text, 0o644)
@@ -178,5 +184,75 @@ rm conftest conftest.c
 	}
 	if ran < 6 {
 		t.Errorf("only %d blocks of commands were run", ran)
+	}
+}
+
+// TestMacOSReadme runs the commands that README.md has for a Mac, the blocks
+// marked "on=mac", in order and in a directory of their own, with gaston on
+// the PATH as the page writes it, and compares what they print with the
+// page's text blocks. On Linux it checks only that the page has such blocks:
+// the commands make programs for the Mac and run them.
+func TestMacOSReadme(t *testing.T) {
+	var blocks []docBlock
+	for _, b := range docBlocks(t, "README.md") {
+		if b.on == "mac" {
+			blocks = append(blocks, b)
+		} else if b.on != "" {
+			t.Errorf("README.md:%d: a block on=%s is not tried", b.line, b.on)
+		}
+	}
+	commands := 0
+	for _, b := range blocks {
+		switch {
+		case b.lang == "sh":
+			commands++
+		case b.lang == "text":
+		case b.file == "":
+			t.Errorf("README.md:%d: a %s block without file= is not tried", b.line, b.lang)
+		}
+	}
+	if commands == 0 {
+		t.Fatal("README.md has no commands for a Mac (a block ```sh on=mac)")
+	}
+	needMac(t)
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(driverBin(t), filepath.Join(bin, "gaston")); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range blocks {
+		if b.file != "" {
+			if err := os.WriteFile(filepath.Join(dir, b.file), []byte(b.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// The page is about a gaston that was installed, with no variable that
+	// names another target.
+	env := slices.DeleteFunc(os.Environ(), func(e string) bool {
+		return strings.HasPrefix(e, targetVariable+"=") || strings.HasPrefix(e, "PATH=")
+	})
+	env = append(env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out string
+	for _, b := range blocks {
+		switch b.lang {
+		case "sh":
+			cmd := exec.Command("sh", "-ec", b.text)
+			cmd.Dir, cmd.Env = dir, env
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("README.md:%d: %v\n%s\n%s%s", b.line, err, b.text, stdout.String(), stderr.String())
+			}
+			out = stdout.String()
+		case "text":
+			if !strings.HasSuffix(out, b.text) {
+				t.Errorf("README.md:%d: the commands above printed\n%s\nnot\n%s", b.line, out, b.text)
+			}
+		}
 	}
 }
