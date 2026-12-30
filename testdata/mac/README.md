@@ -441,7 +441,7 @@ The tests are in `macdriver_test.go`.
 - `TestMacOSRunClangRuntime`: gaston names the archive that clang names, and
   links an object file of clang's that calls into it.
 - `TestMacOSBuildCMake` and `TestMacOSBuildMeson` configure, build and test a
-  project of three files (`cmake/`, `meson/`) with `CC="gaston
+  project of two C files (`buildsys/`) with `CC="gaston
   --target=arm64-apple-macos"`: a library, a plug-in, an archive and two
   programs. CMake takes gaston for GNU 13.3.0, and Meson finds the linker
   `ld64 1115.7.3`.
@@ -473,7 +473,7 @@ Real packages are built by `cmd/buildsys -macos`
 | `runtime_main.c`, `runtime_other.c`, `runtime.h`, `runtime.want` | What a program has at run time without having written it: 128 bits, `long double`, complex numbers, jumps, atomic operations in four threads, what a compiler asks the C library for. Two files that two compilers may compile, and what the program prints. |
 | `runtime_hooks.c`, `runtime_hooks.want` | A program whose functions report as they start and end (`-finstrument-functions`). |
 | `dyn.h`, `dyn_inner.c`, `dyn_outer.c`, `dyn_outer.exp`, `dyn_plugin.c`, `dyn_main.c`, `dyn.want` | Two libraries, a plug-in and the program that uses them; the list of what one library exports; and what the program prints. |
-| `cmake/`, `meson/` | A project of three files for each of the two build systems: what it asks the compiler, and the kinds of file that it has it link. |
+| `buildsys/` | A project of two C files with its description for each of the two build systems, CMake and Meson: what it asks the compiler, and the kinds of file that it has it link. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
 `clang-macros.txt` is not written by hand. The workflow keeps the list of each

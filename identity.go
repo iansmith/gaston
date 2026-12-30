@@ -85,29 +85,14 @@ func macLinkerBanner() string {
 // taken for: that of Xcode 16.
 const macLinkerLevel = "1115.7.3"
 
-// macSDKDir is the SDK that the command links with.
-func (o *options) macSDKDir() string {
-	if o.target.isysroot != "" {
-		return o.target.isysroot
-	}
-	if macHeaders.dir != "" {
-		return macHeaders.dir
-	}
-	sdk, _ := findMacSDK("")
-	return sdk.dir
-}
-
-// macRuntime is the archive of clang's routines that a link of the command
-// looks in, "" if there is none.
-func (o *options) macRuntime() string {
-	if targetSystem.format != formatMachO {
-		return ""
-	}
-	return macRuntimeArchive(o.macSDKDir())
-}
-
 // answer prints what an option that only asks a question wants.
 func (o *options) answer() {
+	// For macOS the answers are about the SDK that a link would use, and
+	// the toolchain that it belongs to.
+	sdk := ""
+	if targetSystem.format == formatMachO {
+		sdk, _, _ = o.macLinkSDK()
+	}
 	switch o.query {
 	case "dumpversion", "dumpfullversion":
 		fmt.Println(gnuVersion())
@@ -116,12 +101,12 @@ func (o *options) answer() {
 	case "print-libgcc-file-name":
 		// For macOS the archive of clang's routines, which a program of
 		// clang's object files is linked with; "" where there is none.
-		fmt.Println(o.macRuntime())
+		fmt.Println(macRuntimeArchive(sdk))
 	case "print-search-dirs":
 		// libtool reads the line of the libraries, to know where the
 		// linker looks without being told.
 		if targetSystem.format == formatMachO {
-			fmt.Printf("programs: =\nlibraries: =%s\n", strings.Join(macSystemLibDirs(o.macSDKDir()), ":"))
+			fmt.Printf("programs: =\nlibraries: =%s\n", strings.Join(macSystemLibDirs(sdk), ":"))
 		}
 	case "print-multi-os-directory", "print-multi-directory":
 		fmt.Println(".") // there is one set of libraries
@@ -130,18 +115,18 @@ func (o *options) answer() {
 	default:
 		// As GCC does, the bare name when there is no file to point at.
 		what, name, _ := strings.Cut(o.query, "=")
-		if what == "print-prog-name" && targetSystem.format == formatMachO {
-			if tool := macTool(o.macSDKDir(), name); tool != "" {
+		if what == "print-prog-name" {
+			if tool := macTool(sdk, name); tool != "" {
 				name = tool
 			}
 		}
 		if what == "print-file-name" {
 			dirs := o.libPaths
 			if targetSystem.format == formatMachO {
-				if rt := o.macRuntime(); rt != "" {
+				if rt := macRuntimeArchive(sdk); rt != "" {
 					dirs = append(dirs, filepath.Dir(rt))
 				}
-				dirs = append(dirs, macSystemLibDirs(o.macSDKDir())...)
+				dirs = append(dirs, macSystemLibDirs(sdk)...)
 			} else if dir, _ := findSysroot(o.sysroot); o.musl && dir != "" {
 				dirs = append(dirs, filepath.Join(dir, muslsrc.SysrootLib))
 			} else if r := findRuntime(o.sysroot); !o.musl && r.archive != "" {

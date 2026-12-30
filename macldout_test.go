@@ -1326,13 +1326,26 @@ func TestMacOSLinkErrors(t *testing.T) {
 // after those that say the target and the SDK of the tests.
 func macCommandIn(t *testing.T, dir string) func(args ...string) ran {
 	t.Helper()
-	bin := driverBin(t)
+	return macCommandFor(t, dir, macTarget, macLinkSDKPath(t))
+}
+
+// macLinkSDKPath is the SDK of the tests for the programs that the linker
+// writes, by its whole path.
+func macLinkSDKPath(t *testing.T) string {
+	t.Helper()
 	sdk, err := filepath.Abs(macLinkSDK)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sdk
+}
+
+// macCommandFor is macCommandIn for a target and an SDK.
+func macCommandFor(t *testing.T, dir, target, sdk string) func(args ...string) ran {
+	t.Helper()
+	bin := driverBin(t)
 	return func(args ...string) ran {
-		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", sdk}, args...)...)
+		return runIn(t, dir, bin, append([]string{target, "-nostdinc", "-isysroot", sdk}, args...)...)
 	}
 }
 

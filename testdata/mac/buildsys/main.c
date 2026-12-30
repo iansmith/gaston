@@ -1,4 +1,5 @@
-/* The program of the project for CMake (CMakeLists.txt). */
+/* The program of the project that CMake and Meson build (CMakeLists.txt,
+   meson.build). */
 #include <string.h>
 
 void greet(const char *from, int a, int b);

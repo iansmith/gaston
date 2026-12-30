@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"strconv"
@@ -237,8 +236,9 @@ type targetOptions struct {
 	// Where the headers of macOS are (sdk.go).
 	isysroot   string   // -isysroot
 	frameworks []string // -F, -iframework
-	sdkArg     string   // the last of those options, for a message
-	cpuArg     string   // -mcpu=apple-m1: a processor that only Macs have
+	// sdkArg is the last option that is for macOS only, for a message:
+	// one of those, of the linker's (macldrive.go), or -mcpu=apple-m1.
+	sdkArg string
 }
 
 // targetOption takes the options that choose the target. take returns the
@@ -275,8 +275,8 @@ func (o *options) chooseTarget() error {
 	targetSystem, macosMin, macHeaders = linuxSystem, macosOldest, macSDK{}
 	t := &o.target
 	if !t.wasGiven {
-		if arg := cmp.Or(t.sdkArg, t.cpuArg); arg != "" {
-			return fmt.Errorf("%s: only with the target for macOS, --target=%s", arg, macosTargetName)
+		if t.sdkArg != "" {
+			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
 		}
 		return nil
 	}
@@ -300,8 +300,6 @@ func (o *options) chooseTarget() error {
 			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.minArg, macosTargetName)
 		case t.sdkArg != "":
 			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
-		case t.cpuArg != "":
-			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.cpuArg, macosTargetName)
 		}
 		return nil
 	}

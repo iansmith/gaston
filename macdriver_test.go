@@ -11,7 +11,6 @@ package main
 
 import (
 	"bytes"
-	"debug/macho"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,19 +22,12 @@ import (
 
 // macAnyVersion is the target without a version, as a build names it: the
 // options of the command say the version then.
-const macAnyVersion = "--target=arm64-apple-macos"
+const macAnyVersion = "--target=" + macosTargetName
 
 // macBuildCommandIn is macCommandIn for the target without a version.
 func macBuildCommandIn(t *testing.T, dir string) func(args ...string) ran {
 	t.Helper()
-	bin := driverBin(t)
-	sdk, err := filepath.Abs(macLinkSDK)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return func(args ...string) ran {
-		return runIn(t, dir, bin, append([]string{macAnyVersion, "-nostdinc", "-isysroot", sdk}, args...)...)
-	}
+	return macCommandFor(t, dir, macAnyVersion, macLinkSDKPath(t))
 }
 
 // TestMacOSDriverOptions: the rule of TestDriverOptions for the target for
@@ -243,7 +235,7 @@ func mesonAppleLinker(version, verbose ran) (string, string) {
 func TestMacOSProbes(t *testing.T) {
 	dir := tree(t, map[string]string{"a.c": "int main(void) { return 0; }\n", "v.c": "__GNUC__.__GNUC_MINOR__.__GNUC_PATCHLEVEL__ __VERSION__\n"})
 	run := macBuildCommandIn(t, dir)
-	sdk, _ := filepath.Abs(macLinkSDK)
+	sdk := macLinkSDKPath(t)
 
 	// What the compiler is: one that takes GCC's options (Meson, by the
 	// name of GCC's publisher; the configure of zlib, by "gcc" in -v), for
@@ -311,24 +303,29 @@ func TestMacOSProbes(t *testing.T) {
 	}
 }
 
-// macSymbolNames are the names in the symbol table of the file at path.
-func macSymbolNames(t *testing.T, path string) []string {
+// macSymbolNames are the names in the symbol table of a file that the linker
+// wrote.
+func macSymbolNames(t *testing.T, p *macProgram) []string {
+	t.Helper()
+	syms, err := machoSymtab(p.file, p.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range syms {
+		names = append(names, s.Name)
+	}
+	return names
+}
+
+// macProgramAt reads the file at path, which the linker wrote.
+func macProgramAt(t *testing.T, path string) *macProgram {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := macho.NewFile(bytes.NewReader(data))
-	if err != nil {
-		t.Fatalf("%s: %v", path, err)
-	}
-	var names []string
-	if f.Symtab != nil {
-		for _, s := range f.Symtab.Syms {
-			names = append(names, s.Name)
-		}
-	}
-	return names
+	return readMacProgram(t, data)
 }
 
 // TestMacOSForceLoad: -force_load and -all_load take the members of an
@@ -360,7 +357,7 @@ func TestMacOSForceLoad(t *testing.T) {
 		{"-dynamiclib -Wl,-force_load,libm.a -Wl,-force_load,libo.a", true, true},
 	} {
 		ranClean(t, run(append(strings.Fields(tt.args), "-o", "out")...))
-		names := macSymbolNames(t, filepath.Join(dir, "out"))
+		names := macSymbolNames(t, macProgramAt(t, filepath.Join(dir, "out")))
 		if got := slices.Contains(names, "_unused_member"); got != tt.unused {
 			t.Errorf("%s: that the file has _unused_member is %v", tt.args, got)
 		}
@@ -389,14 +386,11 @@ func TestMacOSForceLoad(t *testing.T) {
 func TestMacOSRuntimeArchive(t *testing.T) {
 	dir := tree(t, map[string]string{
 		"rt.c":    "int only_in_runtime(void) { return 7; }\nint printf(const char *f, ...) { return -1; }\n",
+		"extra.c": "int runtime_extra(void) { return 9; }\n",
 		"main.c":  "int only_in_runtime(void);\nint printf(const char *, ...);\nint main(void) { return printf(\"%d\\n\", only_in_runtime()); }\n",
 		"plain.c": "int main(void) { return 0; }\n",
 	})
-	bin := driverBin(t)
-	sdk, err := filepath.Abs(macLinkSDK)
-	if err != nil {
-		t.Fatal(err)
-	}
+	sdk := macLinkSDKPath(t)
 	// The command line tools: <tools>/SDKs/MacOSX.sdk, a link to the
 	// directory of a version, and <tools>/usr/lib/clang/<version>.
 	tools := filepath.Join(dir, "tools")
@@ -411,11 +405,9 @@ func TestMacOSRuntimeArchive(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(archive), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	run := func(args ...string) ran {
-		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", filepath.Join(tools, "SDKs/MacOSX.sdk")}, args...)...)
-	}
-	ranClean(t, run("-c", "rt.c", "main.c"))
-	ranClean(t, run("-ar", "-o", archive, "rt.o"))
+	run := macCommandFor(t, dir, macTarget, filepath.Join(tools, "SDKs/MacOSX.sdk"))
+	ranClean(t, run("-c", "rt.c", "extra.c", "main.c"))
+	ranClean(t, run("-ar", "-o", archive, "rt.o", "extra.o"))
 	real, err := filepath.EvalSymlinks(archive)
 	if err != nil {
 		t.Fatal(err)
@@ -446,16 +438,18 @@ func TestMacOSRuntimeArchive(t *testing.T) {
 	// The program finds the function there, and printf in the library of
 	// the system, which comes first.
 	ranClean(t, run("main.o", "-o", "prog"))
-	names := macSymbolNames(t, filepath.Join(dir, "prog"))
-	if !slices.Contains(names, "_only_in_runtime") {
+	p := macProgramAt(t, filepath.Join(dir, "prog"))
+	if names := macSymbolNames(t, p); !slices.Contains(names, "_only_in_runtime") {
 		t.Errorf("the program has no _only_in_runtime: %v", names)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "prog"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p := readMacProgram(t, data); !slices.Equal(p.libs, []string{"/usr/lib/libSystem.B.dylib"}) {
+	if !slices.Equal(p.libs, []string{"/usr/lib/libSystem.B.dylib"}) {
 		t.Errorf("the program names the libraries %v", p.libs)
+	}
+	// -all_load is about the archives of the command, and not about this
+	// one: only the member that is needed is taken.
+	ranClean(t, run("main.o", "-all_load", "-o", "all"))
+	if names := macSymbolNames(t, macProgramAt(t, filepath.Join(dir, "all"))); !slices.Contains(names, "_only_in_runtime") || slices.Contains(names, "_runtime_extra") {
+		t.Errorf("with -all_load the program has of clang's archive: %v", names)
 	}
 	// As with cc, a command that names its libraries itself does not get it.
 	for _, opt := range []string{"-nostdlib", "-nodefaultlibs"} {
@@ -480,9 +474,7 @@ func TestMacOSRuntimeArchive(t *testing.T) {
 	if err := os.CopyFS(filepath.Join(xcodeSDK, "usr/lib"), os.DirFS(filepath.Join(sdk, "usr/lib"))); err != nil {
 		t.Fatal(err)
 	}
-	xcode := func(args ...string) ran {
-		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", xcodeSDK}, args...)...)
-	}
+	xcode := macCommandFor(t, dir, macTarget, xcodeSDK)
 	// The directory of the test may itself be behind a link, as on a Mac.
 	if real, err = filepath.EvalSymlinks(xcodeArchive); err != nil {
 		t.Fatal(err)
@@ -720,11 +712,11 @@ func TestMacOSAppleTools(t *testing.T) {
 	}
 }
 
-// buildSystemProject copies a project of testdata/mac to a directory of its
-// own, with a directory beside it to build in.
-func buildSystemProject(t *testing.T, name string) (src, build string) {
+// buildSystemProject copies the project of testdata/mac/buildsys to a
+// directory of its own, with a directory beside it to build in.
+func buildSystemProject(t *testing.T) (src, build string) {
 	t.Helper()
-	from, err := filepath.Abs(filepath.Join("testdata/mac", name))
+	from, err := filepath.Abs("testdata/mac/buildsys")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -750,34 +742,15 @@ func buildSystemRuns(t *testing.T, dir string, name string, args ...string) stri
 	return string(out)
 }
 
-// buildSystemWant is what the program of the two projects prints.
-const buildSystemWant = "greetings from a library, 3 + 4 = 7\n"
-
-// TestMacOSBuildCMake: a project of three files configures and builds with
-// CMake and gaston as its compiler: a library, a plug-in, and a program that
-// uses the first, which CMake's own test runs.
-func TestMacOSBuildCMake(t *testing.T) {
-	cmake := needTool(t, "cmake")
-	src, build := buildSystemProject(t, "cmake")
-	said := buildSystemRuns(t, src, cmake, "-S", src, "-B", build, "-DCMAKE_BUILD_TYPE=Release")
-	t.Logf("cmake:\n%s", said)
-	if !strings.Contains(said, "The C compiler identification is GNU 13.3.0") {
-		t.Errorf("CMake does not take gaston for a compiler with GCC's options")
+// builtProject looks at what a build system made of the project in build:
+// the program prints what it is to print, and the three kinds of file are
+// those kinds.
+func builtProject(t *testing.T, build string) {
+	t.Helper()
+	const want = "greetings from a library, 3 + 4 = 7\n"
+	if got := runProgram(t, filepath.Join(build, "hello")); got != want {
+		t.Errorf("the program prints %q, want %q", got, want)
 	}
-	for _, want := range []string{"HAVE_STDIO_H:INTERNAL=1", "HAVE_STRLCPY:INTERNAL=1", "HAVE_NO_SUCH_FUNCTION:INTERNAL=\n", "SIZEOF_LONG:INTERNAL=8"} {
-		cache, err := os.ReadFile(filepath.Join(build, "CMakeCache.txt"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(cache), want) {
-			t.Errorf("CMakeCache.txt has no %q", want)
-		}
-	}
-	t.Logf("build:\n%s", buildSystemRuns(t, src, cmake, "--build", build, "--verbose"))
-	if got := runProgram(t, filepath.Join(build, "hello")); got != buildSystemWant {
-		t.Errorf("the program prints %q, want %q", got, buildSystemWant)
-	}
-	t.Logf("ctest:\n%s", buildSystemRuns(t, build, needTool(t, "ctest"), "--output-on-failure"))
 	for file, kind := range map[string]string{"libgreet.dylib": "DYLIB", "plugin.so": "BUNDLE", "hello": "EXECUTE"} {
 		if r := runIn(t, build, "otool", "-hv", file); !strings.Contains(r.stdout, kind) {
 			t.Errorf("otool -hv %s has no %s:\n%s%s", file, kind, r.stdout, r.stderr)
@@ -785,12 +758,37 @@ func TestMacOSBuildCMake(t *testing.T) {
 	}
 }
 
+// TestMacOSBuildCMake: a project of three files configures and builds with
+// CMake and gaston as its compiler: a library, a plug-in, and a program that
+// uses the first, which CMake's own test runs.
+func TestMacOSBuildCMake(t *testing.T) {
+	cmake := needTool(t, "cmake")
+	src, build := buildSystemProject(t)
+	said := buildSystemRuns(t, src, cmake, "-S", src, "-B", build, "-DCMAKE_BUILD_TYPE=Release")
+	t.Logf("cmake:\n%s", said)
+	if !strings.Contains(said, "The C compiler identification is GNU 13.3.0") {
+		t.Errorf("CMake does not take gaston for a compiler with GCC's options")
+	}
+	cache, err := os.ReadFile(filepath.Join(build, "CMakeCache.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"HAVE_STDIO_H:INTERNAL=1", "HAVE_STRLCPY:INTERNAL=1", "HAVE_NO_SUCH_FUNCTION:INTERNAL=\n", "SIZEOF_LONG:INTERNAL=8"} {
+		if !strings.Contains(string(cache), want) {
+			t.Errorf("CMakeCache.txt has no %q", want)
+		}
+	}
+	t.Logf("build:\n%s", buildSystemRuns(t, src, cmake, "--build", build, "--verbose"))
+	t.Logf("ctest:\n%s", buildSystemRuns(t, build, needTool(t, "ctest"), "--output-on-failure"))
+	builtProject(t, build)
+}
+
 // TestMacOSBuildMeson: the same with Meson, which finds out what the linker
 // is before it writes a command.
 func TestMacOSBuildMeson(t *testing.T) {
 	meson := needTool(t, "meson")
 	needTool(t, "ninja")
-	src, build := buildSystemProject(t, "meson")
+	src, build := buildSystemProject(t)
 	said := buildSystemRuns(t, src, meson, "setup", build, src)
 	t.Logf("meson setup:\n%s", said)
 	if !regexp.MustCompile(`C linker for the host machine: .* ld64 ` + regexp.QuoteMeta(macLinkerLevel)).MatchString(said) {
@@ -802,13 +800,6 @@ func TestMacOSBuildMeson(t *testing.T) {
 		}
 	}
 	t.Logf("meson compile:\n%s", buildSystemRuns(t, src, meson, "compile", "-C", build, "-v"))
-	if got := runProgram(t, filepath.Join(build, "hello")); got != buildSystemWant {
-		t.Errorf("the program prints %q, want %q", got, buildSystemWant)
-	}
 	t.Logf("meson test:\n%s", buildSystemRuns(t, src, meson, "test", "-C", build))
-	for file, kind := range map[string]string{"libgreet.dylib": "DYLIB", "plugin.so": "BUNDLE", "hello": "EXECUTE"} {
-		if r := runIn(t, build, "otool", "-hv", file); !strings.Contains(r.stdout, kind) {
-			t.Errorf("otool -hv %s has no %s:\n%s%s", file, kind, r.stdout, r.stderr)
-		}
-	}
+	builtProject(t, build)
 }

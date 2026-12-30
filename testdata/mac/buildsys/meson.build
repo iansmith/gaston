@@ -1,6 +1,7 @@
-# A project of three files for TestMacOSBuildMeson (macdriver_test.go): what
-# Meson asks a compiler on a Mac, and the three kinds of file that it has it
-# link there.
+# The project of greet.c and main.c for Meson, for TestMacOSBuildMeson
+# (macdriver_test.go): what Meson asks a compiler on a Mac, and the three
+# kinds of file that it has it link there. CMakeLists.txt is the same for
+# CMake.
 project('hello', 'c', version: '1.2.3')
 
 cc = meson.get_compiler('c')

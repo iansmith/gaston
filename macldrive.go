@@ -366,14 +366,28 @@ func (o *options) macLinkPlan() (macLinkOptions, error) {
 	return opts.settled()
 }
 
-// macLinksWithoutInputs reports whether the command is a link for macOS whose
-// files are named in options of the linker and nowhere else.
-func (o *options) macLinksWithoutInputs() bool {
-	if targetSystem.format != formatMachO {
-		return false
+// noInputs reports whether the command names no file. For macOS the files of
+// a link may all come by options of the linker: libtool makes a library of
+// nothing but the archives of other directories, each after -force_load.
+func (o *options) noInputs() bool {
+	return len(o.inputs) == 0 && !slices.ContainsFunc(o.macPlan.inputs, func(in macInput) bool { return in.file != "" })
+}
+
+// macLinkSDK is the SDK that a link of the command looks for the libraries
+// of the system in, where -syslibroot names none: that of the headers; else
+// what -isysroot names, since -nostdinc keeps the headers of an SDK away and
+// not its libraries; else the one that is found.
+func (o *options) macLinkSDK() (dir string, version osVersion, err error) {
+	switch dir := o.target.isysroot; {
+	case macHeaders.dir != "":
+		return macHeaders.dir, macHeaders.version, nil
+	case dir != "" && isDir(dir):
+		return dir, sdkVersion(dir), nil
+	case dir != "":
+		return "", osVersion{}, fmt.Errorf("-isysroot %s: there is no such directory", dir)
 	}
-	opts, err := o.macLinkPlan()
-	return err == nil && slices.ContainsFunc(opts.inputs, func(in macInput) bool { return in.all })
+	sdk, err := findMacSDK("")
+	return sdk.dir, sdk.version, err
 }
 
 // macLibraryVersion reads a version of a library, as -current_version takes
@@ -405,35 +419,20 @@ func macLibraryVersion(text string) (uint32, error) {
 // compiled are the object files that the command made itself, by the name of
 // the input that each is of.
 func (o *options) linkMacOS(outFile string, compiled map[string][]byte) error {
-	opts, err := o.macLinkPlan()
-	if err != nil {
-		return err
-	}
+	opts := o.macPlan // as parseArgs read it
 	if o.relocatable {
 		return fmt.Errorf("--target=%s: -r: an object file is not made from others for macOS", macosTargetName)
 	}
 	opts.warn = func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "gaston: warning: linker: %s\n", fmt.Sprintf(format, args...))
 	}
-	// -nostdinc keeps the headers of the SDK away, and not its libraries.
-	// What -isysroot names is where the libraries are, whether or not it has
-	// headers too.
-	switch dir := o.target.isysroot; {
-	case opts.sysroot != "":
-	case dir != "" && isDir(dir):
-		opts.sysroot, opts.sdk = dir, sdkVersion(dir)
-	case dir != "":
-		return fmt.Errorf("-isysroot %s: there is no such directory", dir)
-	default:
-		sdk, err := findMacSDK("")
-		if err != nil {
+	if opts.sysroot == "" {
+		var err error
+		if opts.sysroot, opts.sdk, err = o.macLinkSDK(); err != nil {
 			return err
 		}
-		opts.sysroot, opts.sdk = sdk.dir, sdk.version
 	}
-	if !opts.noSystem {
-		opts.runtime = macRuntimeArchive(opts.sysroot)
-	}
+	opts.runtime = !opts.noSystem // as with cc
 	for i := range opts.inputs {
 		if data, ok := compiled[opts.inputs[i].file]; ok && opts.inputs[i].file != "" {
 			opts.inputs[i].data = data

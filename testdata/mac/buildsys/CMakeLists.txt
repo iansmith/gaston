@@ -1,6 +1,6 @@
-# A project of three files for TestMacOSBuildCMake (macdriver_test.go): what
-# CMake asks a compiler on a Mac, and the three kinds of file that it has it
-# link there.
+# The project of greet.c and main.c for CMake, for TestMacOSBuildCMake
+# (macdriver_test.go): what CMake asks a compiler on a Mac, and the three
+# kinds of file that it has it link there. meson.build is the same for Meson.
 cmake_minimum_required(VERSION 3.16)
 project(hello C)
 

@@ -165,13 +165,13 @@ func main() {
 			// Meson needs "GNU" here to know that the options are GNU ld's.
 			fmt.Printf("gaston built-in linker, version %s; takes options of GNU ld and is not GNU ld\n", version())
 		}
-		if len(opts.inputs) == 0 {
+		if opts.noInputs() {
 			return
 		}
 	}
 	if opts.verbose {
 		fmt.Fprint(os.Stderr, verboseBanner(opts.musl))
-		if len(opts.inputs) == 0 {
+		if opts.noInputs() {
 			return
 		}
 	}
@@ -556,10 +556,7 @@ func main() {
 	// Accepts a mix of .c/.cm source files, .o object files, and .a archives.
 	// Source files are compiled to in-memory objects; everything is linked
 	// into a single ELF executable.
-	// For macOS the files of a link may all come by options of the linker:
-	// libtool makes a library of nothing but the archives of other
-	// directories, each after -force_load.
-	if len(opts.inputs) == 0 && !opts.macLinksWithoutInputs() {
+	if opts.noInputs() {
 		usage(os.Stderr)
 		os.Exit(1)
 	}

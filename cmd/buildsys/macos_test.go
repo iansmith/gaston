@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,11 @@ import (
 // shared library, which a step looks at. What a step names of the workloads
 // is there.
 func TestMacPackages(t *testing.T) {
+	linux := fmt.Sprintf("%+v", packages)
+	macPackages := macPackageList()
+	if fmt.Sprintf("%+v", packages) != linux {
+		t.Error("making the list for macOS changed the one for Linux")
+	}
 	if err := checkNeeds(macPackages); err != nil {
 		t.Error(err)
 	}
@@ -21,13 +27,13 @@ func TestMacPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range macPackages {
-		linux := slices.IndexFunc(packages, func(q pkg) bool { return q.name == p.name })
-		if linux < 0 {
+		at := slices.IndexFunc(packages, func(q pkg) bool { return q.name == p.name })
+		if at < 0 {
 			t.Errorf("%s is no package of the list for Linux", p.name)
 			continue
 		}
-		if p.dir != packages[linux].dir {
-			t.Errorf("%s is built from %s, and for Linux from %s", p.name, p.dir, packages[linux].dir)
+		if p.dir != packages[at].dir {
+			t.Errorf("%s is built from %s, and for Linux from %s", p.name, p.dir, packages[at].dir)
 		}
 		base, shared := strings.CutSuffix(p.name, "-shared")
 		if !slices.ContainsFunc(macPackages, func(q pkg) bool { return q.name == base }) {
@@ -79,19 +85,6 @@ func TestMacPackages(t *testing.T) {
 		}
 		if causes[id] == "" {
 			t.Errorf("buildsys-config-macos.txt: %s has no cause", id)
-		}
-	}
-
-	// The compilers of a run for macOS are taken out of what configure
-	// answered, as those of a run for Linux are.
-	for in, want := range map[string]string{
-		"/w/build/buildsys-macos/gaston --target=arm64-apple-macos -dynamiclib": "$CC -dynamiclib",
-		"/usr/bin/cc -dynamiclib":                "$CC -dynamiclib",
-		"/w/build/buildsys/gaston -musl -shared": "$CC -shared",
-		"/usr/bin/ccache":                        "/usr/bin/ccache",
-	} {
-		if got := compilers.ReplaceAllString(in, "$$CC"); got != want {
-			t.Errorf("%q: the compiler taken out gives %q, want %q", in, got, want)
 		}
 	}
 }

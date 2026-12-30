@@ -257,7 +257,7 @@ func (o *options) machineOption(arg, rest string) error {
 		if _, apple := appleCPUs[parts[0]]; apple && name != "arch" {
 			// A processor of Macs, which clang has a name for and gcc
 			// has not: for macOS only (chooseTarget).
-			o.target.cpuArg = arg
+			o.target.sdkArg = arg
 		} else if !slices.Contains(strings.Fields(list), parts[0]) {
 			return fmt.Errorf("unknown value '%s' for '-m%s'", value, name)
 		}

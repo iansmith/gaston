@@ -52,13 +52,14 @@ type macLinkOptions struct {
 	// the entry of the program, and those of -u. A member of an archive
 	// that defines one is taken for it.
 	roots []string
-	// allLoad is -all_load: every member of every archive is taken, and
-	// not only those that define what is missing.
+	// allLoad is -all_load: every member of every archive that the command
+	// or an object file names is taken, and not only those that define
+	// what is missing.
 	allLoad bool
-	// runtime is the archive of the compiler's own routines, which the
-	// cc of a Mac links every program with (libclang_rt.osx.a); "" where
-	// there is none. It is looked in last, for what nothing else defines.
-	runtime string
+	// runtime is that the link looks last, for what nothing else defines,
+	// in the archive of the compiler's own routines, which the cc of a Mac
+	// links every program with (libclang_rt.osx.a, macRuntimeArchive).
+	runtime bool
 
 	// What is written (macldout.go).
 	kind        macOutputKind
@@ -264,6 +265,7 @@ func macResolve(opts macLinkOptions) (*macLink, error) {
 		r.search = append(r.search, macSearch{lib: lib})
 	}
 	for _, in := range opts.inputs {
+		in.all = in.all || opts.allLoad
 		if err := r.addInput(in, false); err != nil {
 			return nil, err
 		}
@@ -299,6 +301,7 @@ func (r *macResolver) addAsked(obj *macObject) error {
 		default:
 			continue
 		}
+		in.all = r.opts.allLoad
 		if err := r.addInput(in, true); err != nil {
 			return err
 		}
@@ -342,7 +345,7 @@ func (r *macResolver) addInput(in macInput, optional bool) error {
 			return err
 		}
 		r.search = append(r.search, macSearch{archive: ar})
-		if in.all || r.opts.allLoad {
+		if in.all {
 			return r.takeAll(ar)
 		}
 	case "tbd", "dylib":
@@ -388,15 +391,21 @@ func (r *macResolver) takeAll(ar *macArchive) error {
 		if m.used {
 			continue
 		}
-		m.used = true
-		if err := r.addObject(m.obj); err != nil {
-			return err
-		}
-		if err := r.addAsked(m.obj); err != nil {
+		if err := r.take(m); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// take adds a member of an archive to the link, with the libraries that it
+// asks for.
+func (r *macResolver) take(m *macMember) error {
+	m.used = true
+	if err := r.addObject(m.obj); err != nil {
+		return err
+	}
+	return r.addAsked(m.obj)
 }
 
 // notFound is the error of a library that no directory has. Where there is no
@@ -721,11 +730,7 @@ func (r *macResolver) settle() error {
 					if tentative && !macDefinesData(m.obj, g.name) {
 						continue
 					}
-					m.used = true
-					if err := r.addObject(m.obj); err != nil {
-						return err
-					}
-					if err := r.addAsked(m.obj); err != nil {
+					if err := r.take(m); err != nil {
 						return err
 					}
 					again = true
@@ -754,13 +759,16 @@ func (r *macResolver) resolve() error {
 		return err
 	}
 	// The compiler's own routines, for what is still missing: object
-	// files of clang call them, and gaston's do not.
-	if r.opts.runtime != "" && slices.ContainsFunc(r.link.names, r.missing) {
-		if err := r.addInput(macInput{file: r.opts.runtime}, true); err != nil {
-			return err
-		}
-		if err := r.settle(); err != nil {
-			return err
+	// files of clang call them, and gaston's do not, so most links never
+	// look for the archive.
+	if r.opts.runtime && slices.ContainsFunc(r.link.names, r.missing) {
+		if archive := macRuntimeArchive(r.opts.sysroot); archive != "" {
+			if err := r.addInput(macInput{file: archive}, true); err != nil {
+				return err
+			}
+			if err := r.settle(); err != nil {
+				return err
+			}
 		}
 	}
 

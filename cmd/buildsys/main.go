@@ -197,6 +197,7 @@ echo "$s" | grep -q " GLOBAL DEFAULT  *[0-9]* $2\(@@.*\)*\$" && echo "shared lib
 
 // byDefault leaves out the option that a package without shared libraries has.
 func byDefault(p pkg) pkg {
+	p.steps = slices.Clone(p.steps)
 	for i, s := range p.steps {
 		p.steps[i].argv = slices.DeleteFunc(slices.Clone(s.argv), func(a string) bool { return a == "--disable-shared" })
 	}
@@ -205,7 +206,12 @@ func byDefault(p pkg) pkg {
 
 // withLibrary adds the look at a library as the last step.
 func withLibrary(p pkg, file, symbol string) pkg {
-	p.steps = append(p.steps, step{name: "library", argv: sharedLibrary(file, symbol), wants: "shared library\n"})
+	return withStep(p, step{name: "library", argv: sharedLibrary(file, symbol), wants: "shared library\n"})
+}
+
+// withStep adds a last step.
+func withStep(p pkg, s step) pkg {
+	p.steps = append(slices.Clone(p.steps), s)
 	return p
 }
 
@@ -377,12 +383,18 @@ func main() {
 		cc      = flag.String("cc", "", "build with this compiler, not with gaston: the reference")
 		out     = flag.String("o", "", "results file (default results.txt in the directory of the builds)")
 		timeout = flag.Duration("timeout", 20*time.Minute, "time limit for one package, all its steps")
-		refresh = flag.Bool("refresh", false, "with -cc: write the reference's configure answers to "+configRefs)
+		refresh = flag.Bool("refresh", false, "with -cc: write the reference's configure answers, to "+configRefs+" or with -macos to the directory of the builds")
 		only    = flag.Bool("configure", false, "stop after each package's configure, to compare what it answered")
 		nobuild = flag.Bool("nobuild", false, "build nothing: compare the configure answers of the builds there are")
-		costly  = flag.Bool("expensive", false, "run the tests, too, that GNU packages skip as expensive, and all of Guile's bootstrap, which "+baseline+" has as skipped; use it with -run and a longer -timeout")
-		macos   = flag.Bool("macos", false, "on a Mac: build for macOS, with CC=\"gaston "+macTarget+"\", the packages that are ported to it; the reference (-cc) is the cc of the Mac, and its answers are not tracked")
+		costly  = flag.Bool("expensive", false, "run the tests, too, that GNU packages skip as expensive, and all of Guile's bootstrap, which the baseline has as skipped; use it with -run and a longer -timeout")
 	)
+	flag.BoolFunc("macos", "on a Mac: build for macOS, with CC=\"gaston "+macTarget+"\", the packages that are ported to it; the reference (-cc) is the cc of the Mac, and its answers are not tracked", func(value string) error {
+		if on, err := strconv.ParseBool(value); err != nil || !on {
+			return err
+		}
+		forMacOS()
+		return nil
+	})
 	flag.Usage = func() {
 		var names []string
 		for _, p := range packages {
@@ -392,10 +404,6 @@ func main() {
 			"Builds %s with CC=\"gaston %s\" and compares with\n%s.\n"+
 			"The host needs %s; not makeinfo.\n\n", strings.Join(names, ", "), target, baseline, strings.Join(hostTools, ", "))
 		flag.PrintDefaults()
-	}
-	// Before the usage is asked for, which names the packages.
-	if slices.ContainsFunc(os.Args[1:], func(a string) bool { return a == "-macos" || a == "--macos" }) {
-		forMacOS()
 	}
 	flag.Parse()
 	if *refresh && *cc == "" {
@@ -454,7 +462,7 @@ func main() {
 	if *cc == "" && !*nobuild {
 		gaston := filepath.Join(cfg.dir, "gaston")
 		mustRun(root, "go", "build", "-o", gaston, ".")
-		if *macos {
+		if target == macTarget {
 			// The libraries are those of the SDK of the Mac.
 		} else if *sysroot == "" {
 			// Where gaston looks for it: beside itself.

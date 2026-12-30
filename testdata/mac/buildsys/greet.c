@@ -1,4 +1,5 @@
-/* The library of the project for Meson (meson.build). */
+/* The library of the project that CMake and Meson build (CMakeLists.txt,
+   meson.build). */
 #include <stdio.h>
 
 int greet_sum(int a, int b) { return a + b; }
