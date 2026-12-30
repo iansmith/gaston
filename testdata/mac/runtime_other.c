@@ -41,7 +41,7 @@ void jump_back(jmp_buf where, int depth, int with)
 {
 	volatile int here = depth; /* a frame that the jump leaves */
 	if (here < 0)
-		return;
+		return; /* never: without a way back gcc warns of endless calls */
 	if (here == 0)
 		longjmp(where, with);
 	jump_back(where, here - 1, with);
@@ -72,7 +72,7 @@ void other_round(int round)
 		seen = was;
 	}
 	while (__sync_lock_test_and_set(&shared_lock, 1))
-		;
+		sched_yield();
 	guarded += 2;
 	__sync_lock_release(&shared_lock);
 }

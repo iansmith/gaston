@@ -197,7 +197,10 @@ program's, the linker's or the system library's (`libSystem`).
   clang `-O0` and clang `-O2`, linked by the `cc` of the Mac and by gaston.
   clang is given no option that keeps it from the library, so its object
   files call `libSystem` where gaston's have instructions or code of their
-  own.
+  own. For what `libSystem` has not, as the quotient of complex numbers,
+  clang has an archive of its own (`libclang_rt.osx.a`), which the `cc` of a
+  Mac links every program with. gaston's object files need nothing of it;
+  where one of clang's does, gaston's linker is given the archive by name.
 - `TestMacOSRunHooks`, on a Mac: `runtime_hooks.c` with
   `-finstrument-functions` prints `runtime_hooks.want`.
 
@@ -374,5 +377,8 @@ These come with the tickets that make something for them to test.
   declarations their availability at once (`API_AVAILABLE_BEGIN`), is not
   read: a function that came with a later macOS is then referred to as any
   other. Nor is the spelling in brackets, `[[clang::weak_import]]`.
+- gaston's driver does not look for clang's own archive
+  (`libclang_rt.osx.a`), so an object file of clang's that needs it links
+  with gaston only when the archive is named (#157).
 - A mode of `cmd/conformance` for this target, with clang as the reference and
   a baseline of its own (#159).

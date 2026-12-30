@@ -218,8 +218,9 @@ func runPairings(t *testing.T, srcs []string, wantFile string) {
 	runPairingsOf(t, []abiCC{abiClangMachO("-O0"), abiGastonMachO(t), abiClangMachO("-O2")}, srcs, wantFile)
 }
 
-// runPairingsOf is runPairings with the compilers ccs.
-func runPairingsOf(t *testing.T, ccs []abiCC, srcs []string, wantFile string) {
+// runPairingsOf is runPairings with the compilers ccs, and with more for both
+// linkers after the two files.
+func runPairingsOf(t *testing.T, ccs []abiCC, srcs []string, wantFile string, more ...string) {
 	t.Helper()
 	want, err := os.ReadFile(wantFile)
 	if err != nil {
@@ -239,12 +240,35 @@ func runPairingsOf(t *testing.T, ccs []abiCC, srcs []string, wantFile string) {
 	for i, first := range ccs {
 		for j, second := range ccs {
 			t.Run(first.name+"_with_"+second.name, func(t *testing.T) {
-				for _, prog := range linkedBothWays(t, t.TempDir(), objs[i][0], objs[j][1]) {
-					if got := runProgram(t, prog); got != string(want) {
-						t.Errorf("%s: not what %s has: %s", filepath.Base(prog), filepath.Base(wantFile), firstDifference(got, string(want)))
-					}
-				}
+				printsWhenLinked(t, string(want), append([]string{objs[i][0], objs[j][1]}, more...)...)
 			})
+		}
+	}
+}
+
+// runEach runs a program of one file on a Mac: compiled by each of ccs, and
+// linked both ways with more after it, it prints want.
+func runEach(t *testing.T, ccs []abiCC, src, want string, more ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, cc := range ccs {
+		t.Run(cc.name, func(t *testing.T) {
+			obj := filepath.Join(dir, cc.name+".o")
+			if err := cc.compile(src, obj); err != nil {
+				t.Fatal(err)
+			}
+			printsWhenLinked(t, want, append([]string{obj}, more...)...)
+		})
+	}
+}
+
+// printsWhenLinked links the files, with the options among them, by the cc
+// of the Mac and by gaston: both programs print want.
+func printsWhenLinked(t *testing.T, want string, args ...string) {
+	t.Helper()
+	for _, prog := range linkedBothWays(t, t.TempDir(), args...) {
+		if got := runProgram(t, prog); got != want {
+			t.Errorf("%s: not what is wanted: %s", filepath.Base(prog), firstDifference(got, want))
 		}
 	}
 }

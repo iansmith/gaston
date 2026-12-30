@@ -328,10 +328,10 @@ func withLSEInit(prims []muslPrim) []muslPrim {
 	return out
 }
 
-// emitAtomicCall emits the operation op on size bytes: the call of its
+// emitAtomicOp emits the operation op on size bytes: the call of its
 // helper, or the instruction itself for a system whose processors all have
 // it.
-func (g *elfGen) emitAtomicCall(op string, size int) {
+func (g *elfGen) emitAtomicOp(op string, size int) {
 	if targetSystem.inlineAtomics {
 		g.cb.emit(encLSEOp(op, size))
 		return

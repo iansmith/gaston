@@ -8,6 +8,7 @@
 int printf(const char *, ...);
 int pthread_create(void **, const void *, void *(*)(void *), void *);
 int pthread_join(void *, void **);
+int sched_yield(void);
 
 /* More than the jmp_buf of any system that runs this. */
 typedef long jmp_buf[64];

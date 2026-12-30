@@ -377,7 +377,6 @@ type Node struct {
 	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
 	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
 	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
-	CNames        map[string]bool         // KindProgram only: the names in AsmLabels whose label is a C name, not a symbol's (nameLibraryBuiltins)
 	Align         int       // non-zero for _Alignas(N): required alignment in bytes
 	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers
 	ElemPointee   *CType    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType

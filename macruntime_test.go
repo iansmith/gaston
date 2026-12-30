@@ -16,44 +16,51 @@ package main
 // clang's.
 
 import (
+	"bytes"
 	"debug/macho"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
 // macRuntimeNames is the inventory: the symbols that gaston refers to in an
-// object file for macOS without the program having written the name, each
-// with whose it is. A function of the C library that the program calls as
+// object file for macOS without the program having written the name, and
+// whose each is. A function of the C library that the program calls as
 // __builtin_ is not here: it is that function, by the name that a plain call
 // of it has (memcpy is _memcpy).
-var macRuntimeNames = map[string]string{
-	"__tlv_bootstrap":           "libSystem (dyld): what the descriptor of a thread-local variable calls the first time (GAST-150)",
-	"___cxa_atexit":             "libSystem: registers the destructors of a file (GAST-151)",
-	"___dso_handle":             "the linker: says which image registers them",
-	"___clear_cache":            "libSystem (compiler-rt): __builtin___clear_cache, as clang has it",
-	"___cyg_profile_func_enter": "the program: the hook of -finstrument-functions",
-	"___cyg_profile_func_exit":  "the program: the hook of -finstrument-functions",
+var macRuntimeNames = map[string]bool{
+	// libSystem (dyld): what the descriptor of a thread-local variable calls
+	// the first time (GAST-150).
+	"__tlv_bootstrap": true,
+	// libSystem: registers the destructors of a file (GAST-151); and the
+	// linker: says which image registers them.
+	"___cxa_atexit": true,
+	"___dso_handle": true,
+	// libSystem (compiler-rt): __builtin___clear_cache, as clang has it.
+	"___clear_cache": true,
+	// The program: the hooks of -finstrument-functions.
+	"___cyg_profile_func_enter": true,
+	"___cyg_profile_func_exit":  true,
 }
 
 // notOnMacOS is what the linker for Linux supplies and no library of macOS
-// has: no object file for macOS may refer to one.
-func notOnMacOS() map[string]bool {
-	names := map[string]bool{"_" + lseFlagName: true, "___aarch64_sync_cache_range": true}
+// has: no object file for macOS may refer to one. Of the two names of the
+// routine that clears the instruction cache, libSystem has the first.
+var notOnMacOS = sync.OnceValue(func() map[string]bool {
+	names := map[string]bool{"_" + lseFlagName: true, "_" + cacheNames[1]: true}
 	for _, prims := range [][]muslPrim{lsePrims, quadPrims()} {
 		for _, p := range prims {
-			names["_"+p.name] = true
-			for _, a := range p.aliases {
-				names["_"+a] = true
+			for _, name := range p.symbols() {
+				names["_"+name] = true
 			}
 		}
 	}
 	return names
-}
+})
 
 // machoUndefined is the symbols that the object file refers to and does not
 // define, in order.
@@ -74,12 +81,11 @@ func machoUndefined(f *macho.File) []string {
 // that the source src has ("_memcpy" for memcpy and for __builtin_memcpy).
 func checkRuntimeNames(t *testing.T, names []string, src string) {
 	t.Helper()
-	never := notOnMacOS()
 	for _, name := range names {
 		switch {
-		case never[name]:
+		case notOnMacOS()[name]:
 			t.Errorf("%s: the linker for Linux has it, macOS has not", name)
-		case macRuntimeNames[name] != "":
+		case macRuntimeNames[name]:
 		case !strings.Contains(src, strings.TrimPrefix(name, "_")):
 			t.Errorf("%s: the program did not write it, and the inventory (macRuntimeNames) has not got it", name)
 		}
@@ -241,6 +247,18 @@ void *f(void *to, const void *from, unsigned long n) { memcpy(to, from, 8); retu
 int memcpy(int) __asm("_other");
 void *f(void *to, const void *from, unsigned long n) { memcpy(8); return __builtin_memcpy(to, from, n); }
 `},
+	// One symbol is one thing, by its name of C, by a label that spells the
+	// symbol, and by the name of the built-in function.
+	{name: "a function of the library that the program has", src: `
+void *memcpy(void *to, const void *from, unsigned long n) { return to; }
+void *copy(void *, const void *, unsigned long) __asm("_memcpy");
+void *f(void *to, const void *from, unsigned long n) { copy(to, from, 8); return __builtin_memcpy(to, from, n); }
+`},
+	{name: "a variable by its name and by a label", src: `
+extern int there __asm("_here");
+int here = 1;
+int f(void) { return there; }
+`},
 }
 
 // TestMacOSRuntimeNames: what an object file for macOS refers to for each of
@@ -276,11 +294,10 @@ func TestMacOSRuntimeNames(t *testing.T) {
 // that Linux has, compiled for macOS, where a long double is a double: no file
 // refers to the arithmetic of 16 bytes. They include no header.
 func TestMacOSRuntimeLongDouble(t *testing.T) {
-	bin := driverBin(t)
 	// Not for macOS: the largest and smallest values of 16 bytes, in constant
 	// expressions.
 	skip := map[string]bool{"testdata/quad/constants.c": true}
-	var srcs []string
+	srcs := []string{"testdata/roundbuiltin.c", "testdata/int_fp_call_arg.c", "testdata/float_global_init.c", "testdata/longdouble_size.c"}
 	for _, pattern := range []string{"testdata/quad/*.c", "testdata/complex/*.c"} {
 		found, err := filepath.Glob(pattern)
 		if err != nil {
@@ -288,33 +305,28 @@ func TestMacOSRuntimeLongDouble(t *testing.T) {
 		}
 		srcs = append(srcs, found...)
 	}
-	srcs = append(srcs, "testdata/roundbuiltin.c", "testdata/int_fp_call_arg.c", "testdata/float_global_init.c", "testdata/longdouble_size.c")
-	dir, compiled := t.TempDir(), 0
+	compiled := 0
 	for _, src := range srcs {
 		text, err := os.ReadFile(src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if skip[src] || strings.Contains(string(text), "#include") || !strings.Contains(string(text), "long double") {
+		if skip[src] || bytes.Contains(text, []byte("#include")) || !bytes.Contains(text, []byte("long double")) {
 			continue
 		}
-		obj := filepath.Join(dir, "out.o")
-		if out, err := exec.Command(bin, macTarget, "-c", "-w", "-o", obj, src).CombinedOutput(); err != nil {
-			t.Errorf("%s: %v\n%s", src, err, firstLines(string(out), 6))
-			continue
-		}
-		f, err := macho.Open(obj)
-		if err != nil {
-			t.Fatal(err)
-		}
-		never := notOnMacOS()
-		for _, name := range machoUndefined(f) {
-			if never[name] {
-				t.Errorf("%s refers to %s, which the linker for Linux has and macOS has not", src, name)
-			}
-		}
-		f.Close()
 		compiled++
+		t.Run(src, func(t *testing.T) {
+			abs, err := filepath.Abs(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, _ := machoObject(t, t.TempDir(), "-w", abs)
+			for _, name := range machoUndefined(f) {
+				if notOnMacOS()[name] {
+					t.Errorf("it refers to %s, which the linker for Linux has and macOS has not", name)
+				}
+			}
+		})
 	}
 	if compiled < 10 {
 		t.Errorf("%d files were compiled: the tests of long double are %d files and more", compiled, 10)
@@ -331,51 +343,50 @@ var macRuntimeSources = []string{"testdata/mac/runtime_main.c", "testdata/mac/ru
 // code calls of the library is what it calls for any program.
 func runtimeClang(opt string, more ...string) abiCC {
 	return abiCC{"clang" + opt, func(src, obj string) error {
-		args := append([]string{macTarget, "-c", opt, "-w", "-o", obj, src}, more...)
-		if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("clang %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-		return nil
+		return clangRuns(append([]string{macTarget, "-c", opt, "-w", "-o", obj, src}, more...)...)
 	}}
+}
+
+// clangRuntimeArchive is the archive that clang links every program with
+// after the libraries: what its code calls and libSystem has not, as the
+// quotient of complex numbers. The cc of the Mac adds it by itself; gaston
+// is told (GAST-157 has the driver). It is "" where clang names none.
+func clangRuntimeArchive(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("clang", macTarget, "-print-libgcc-file-name").Output()
+	if err != nil {
+		t.Fatalf("clang -print-libgcc-file-name: %v", err)
+	}
+	path := strings.TrimSpace(string(out))
+	if _, err := os.Stat(path); err != nil {
+		t.Logf("clang names %s, which is not there", path)
+		return ""
+	}
+	return path
 }
 
 // TestMacOSRunRuntime: the program on a Mac, in every pairing of gaston's
 // object files with clang's, linked by the cc of the Mac and by gaston. What
 // gaston has instructions or code of its own for, clang calls libSystem for,
-// and both print the same.
+// or its own archive, and both print the same.
 func TestMacOSRunRuntime(t *testing.T) {
 	needMac(t)
-	runPairingsOf(t, []abiCC{runtimeClang("-O0"), abiGastonMachO(t), runtimeClang("-O2")}, macRuntimeSources, "testdata/mac/runtime.want")
+	var more []string
+	if archive := clangRuntimeArchive(t); archive != "" {
+		more = append(more, archive)
+	}
+	runPairingsOf(t, []abiCC{runtimeClang("-O0"), abiGastonMachO(t), runtimeClang("-O2")}, macRuntimeSources, "testdata/mac/runtime.want", more...)
 }
 
 // TestMacOSRunHooks: -finstrument-functions on a Mac. The hooks are the
 // program's, so nothing of a library is needed for them.
 func TestMacOSRunHooks(t *testing.T) {
 	needMac(t)
-	const src, option = "testdata/mac/runtime_hooks.c", "-finstrument-functions"
+	const option = "-finstrument-functions"
 	want, err := os.ReadFile("testdata/mac/runtime_hooks.want")
 	if err != nil {
 		t.Fatal(err)
 	}
-	gaston := abiCC{"gaston", func(src, obj string) error {
-		out, err := exec.Command(driverBin(t), macTarget, "-c", "-w", option, "-o", obj, src).CombinedOutput()
-		if err != nil || len(out) > 0 {
-			return fmt.Errorf("gaston: %v\n%s", err, out)
-		}
-		return nil
-	}}
-	for _, cc := range []abiCC{runtimeClang("-O0", option), gaston, runtimeClang("-O2", option)} {
-		t.Run(cc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			obj := filepath.Join(dir, "hooks.o")
-			if err := cc.compile(src, obj); err != nil {
-				t.Fatal(err)
-			}
-			for _, prog := range linkedBothWays(t, dir, obj) {
-				if got := runProgram(t, prog); got != string(want) {
-					t.Errorf("%s: not what runtime_hooks.want has: %s", filepath.Base(prog), firstDifference(got, string(want)))
-				}
-			}
-		})
-	}
+	runEach(t, []abiCC{runtimeClang("-O0", option), abiGastonMachO(t, option), runtimeClang("-O2", option)},
+		"testdata/mac/runtime_hooks.c", string(want))
 }

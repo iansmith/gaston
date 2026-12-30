@@ -147,6 +147,19 @@ type machoPart struct {
 // fopen is declared with __asm("_fopen").
 const verbatimSymbol = "\x01"
 
+// nameOfSymbol is the name that the symbol sym of an object file has for the
+// object writer: what machoName makes sym of. The symbol of a C name is that
+// name, so that a function is the same one by its name and by an asm label
+// that spells its symbol ("_memcpy" is memcpy); any other symbol is itself,
+// marked.
+func nameOfSymbol(sym string) string {
+	name, ok := strings.CutPrefix(sym, targetSystem.symbolPrefix)
+	if !ok || name == "" || machoName(name) != sym {
+		return verbatimSymbol + sym
+	}
+	return name
+}
+
 // machoName is the name that a symbol of the object writer has in Mach-O.
 func machoName(name string) string {
 	switch {

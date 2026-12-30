@@ -374,11 +374,12 @@ func machoLinker() string {
 	return ""
 }
 
-// abiGastonMachO is gaston's driver writing an object file of macOS.
-func abiGastonMachO(t *testing.T) abiCC {
+// abiGastonMachO is gaston's driver writing an object file of macOS, with the
+// options opts.
+func abiGastonMachO(t *testing.T, opts ...string) abiCC {
 	bin := driverBin(t)
 	return abiCC{"gaston", func(src, obj string) error {
-		out, err := exec.Command(bin, macTarget, "-c", "-w", "-DGASTON", "-o", obj, src).CombinedOutput()
+		out, err := exec.Command(bin, append([]string{macTarget, "-c", "-w", "-DGASTON", "-o", obj, src}, opts...)...).CombinedOutput()
 		if err != nil || len(out) > 0 {
 			return fmt.Errorf("gaston: %v\n%s", err, out)
 		}
@@ -392,17 +393,21 @@ func abiClangMachO(opt string, defines ...string) abiCC {
 	return abiCC{"clang" + opt, func(src, obj string) error {
 		// -fno-common: Apple's clang has tentative definitions where
 		// LLVM's and gaston define the variable.
-		args := []string{"--target=arm64-apple-macos13", "-c", opt, "-w", "-fno-builtin", "-fno-common", "-fcx-limited-range", "-fwrapv",
+		args := []string{macTarget, "-c", opt, "-w", "-fno-builtin", "-fno-common", "-fcx-limited-range", "-fwrapv",
 			"-Wno-implicit-int", "-Wno-implicit-function-declaration", "-Wno-int-conversion"}
 		for _, d := range defines {
 			args = append(args, "-D"+d)
 		}
-		out, err := exec.Command("clang", append(args, "-o", obj, src)...).CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("clang: %v\n%s", err, out)
-		}
-		return nil
+		return clangRuns(append(args, "-o", obj, src)...)
 	}}
+}
+
+// clangRuns runs clang, and has what it says if it fails.
+func clangRuns(args ...string) error {
+	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("clang %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return nil
 }
 
 // machoObjects compiles each source with its compiler, and the output helpers

@@ -54,9 +54,8 @@ func llvmToolOrNone(name string) string {
 func clangMachO(t *testing.T, src, obj string, args ...string) {
 	t.Helper()
 	llvmTool(t, "clang")
-	args = append([]string{"--target=arm64-apple-macos13", "-c", "-w", "-o", obj, src}, args...)
-	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
-		t.Fatalf("clang %s: %v\n%s", strings.Join(args, " "), err, out)
+	if err := clangRuns(append([]string{macTarget, "-c", "-w", "-o", obj, src}, args...)...); err != nil {
+		t.Fatal(err)
 	}
 }
 

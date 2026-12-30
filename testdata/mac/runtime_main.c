@@ -161,7 +161,7 @@ static void main_round(int round)
 		wide_seen = shared_wide;
 	while (!__sync_bool_compare_and_swap(&shared_wide, wide_seen, wide_seen + 1));
 	while (__atomic_exchange_n(&shared_lock, 1, 5))
-		;
+		sched_yield();
 	guarded -= 1;
 	__atomic_store_n(&shared_lock, 0, 5);
 }
