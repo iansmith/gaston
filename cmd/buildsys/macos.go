@@ -105,6 +105,22 @@ func macPython() pkg {
 	return p
 }
 
+// macCurl is a curl of the list for Linux without the tests that curl marks
+// as dependent on time: with three builds at once on the three processors of
+// a Mac of the workflow, the one there is (2600) fails now and then,
+// whatever the compiler.
+func macCurl(name string) pkg {
+	p := ported(name)
+	p.steps = slices.Clone(p.steps)
+	for i, s := range p.steps {
+		if s.name == "check" {
+			last := len(s.argv) - 1
+			p.steps[i].argv = append(slices.Clone(s.argv[:last]), s.argv[last]+" !timing-dependent")
+		}
+	}
+	return p
+}
+
 // macPackageList is the packages for macOS, made of the list for Linux.
 func macPackageList() []pkg {
 	// libpng with the zlib of the system, which the SDK has the header and
@@ -136,8 +152,8 @@ func macPackageList() []pkg {
 		withStep(withoutStep(ported("xz-shared"), "library"), macLibrary("src/liblzma/.libs/liblzma.5.dylib", "lzma_easy_encoder")),
 		ported("sqlite"),
 		sqliteShared,
-		ported("curl"),
-		withStep(withoutStep(ported("curl-shared"), "library"), macLibrary("lib/.libs/libcurl.4.dylib", "curl_easy_init")),
+		macCurl("curl"),
+		withStep(withoutStep(macCurl("curl-shared"), "library"), macLibrary("lib/.libs/libcurl.4.dylib", "curl_easy_init")),
 		// With the assembly that each has for arm64 on macOS.
 		macInstalled("gmp", "libgmp.10.dylib", "__gmpn_mul_1"),
 		macLibffi(),

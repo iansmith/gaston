@@ -53,9 +53,14 @@ my $warn = $clang ? "-W -Wall" : "-W -Wall -Wno-psabi";
 my $libs = $mac ? "-Wno-unused-command-line-argument -Wl,-search_paths_first -lffi" : "-lffi -lpthread";
 my $limit = $mac ? "perl -e 'alarm 120; exec \@ARGV'" : "timeout 120";
 
+# go.exp runs its directory where <ffi.h> has closures for Go, which it has
+# not for a system that keeps the register of their static chain for itself.
+my $go = `echo '#include <ffi.h>\n#ifndef FFI_GO_CLOSURES\n#error none\n#endif' | $cc -E -I$dir/include -I$dir - 2>&1 >/dev/null` eq "";
+
 sub run {
 	my ($n, $file, $options) = @_;
 	return "SKIP" if $file =~ /\.cc$/;
+	return "SKIP" if $file =~ m{^libffi\.go/} && !$go;
 	open my $f, "<", "$suite/$file" or die "$file: $!";
 	my $text = do { local $/; <$f> };
 	my $want = "";
