@@ -4,7 +4,7 @@
 // macResolve is the first half of a link: from what a command names, to the
 // object files that the program is made of, the libraries that it will name,
 // and for every symbol that files share the one place that defines it. The
-// second half, which lays the program out and writes it, is GAST-154.
+// second half lays the program out and writes it (macldout.go).
 //
 // The rules are those of the linker of a Mac, where they differ from GNU's:
 //
@@ -48,11 +48,27 @@ type macLinkOptions struct {
 	// dynamicLookup is "-undefined dynamic_lookup": a symbol that nothing
 	// defines is looked for in every library when the program runs.
 	dynamicLookup bool
+	// roots are symbols that the link needs though no file refers to them:
+	// the entry of the program, and those of -u. A member of an archive
+	// that defines one is taken for it.
+	roots []string
+
+	// What is written (macldout.go).
+	output      string    // the file; its name is the name that the signature gives the program
+	entry       string    // the symbol where the program starts, "_main" if ""
+	minOS, sdk  osVersion // of LC_BUILD_VERSION; sdk is minOS where none is known
+	strip       bool      // -s: no symbols but those that the program finds in libraries
+	discardAll  bool      // -x: no symbols that one file has for itself
+	noSignature bool      // -no_adhoc_codesign
+	stackSize   uint64    // -stack_size, 0 for the system's
+	rpaths      []string  // -rpath
+	headerPad   uint64    // -headerpad: room after the load commands for more of them
 }
 
 // macInput is one thing that a link names, in the order of the command.
 type macInput struct {
 	file      string // a path: an object file, an archive, a library or a .tbd file
+	data      []byte // of file, where the command made it itself (a source file that it compiled)
 	lib       string // -lx: "x"
 	framework string // -framework X: "X"
 	weak      bool   // -weak-lx, -weak_framework: the program runs without the library
@@ -70,6 +86,9 @@ type macLink struct {
 	// globals says where each symbol is that files share.
 	globals map[string]*macGlobal
 	names   []string // of globals, in the order in which they were first seen
+	// weakLibs are the libraries that the program is to run without: the
+	// command linked them weakly.
+	weakLibs map[*macLibrary]bool
 }
 
 // macGlobal is a symbol that files share, and the one place that it is at.
@@ -139,6 +158,13 @@ type macResolver struct {
 func macResolve(opts macLinkOptions) (*macLink, error) {
 	r := &macResolver{opts: opts, link: &macLink{globals: map[string]*macGlobal{}},
 		loaded: map[string]*macLibrary{}, named: map[string]bool{}, weakLibs: map[*macLibrary]bool{}}
+	r.link.weakLibs = r.weakLibs
+	// The command refers to these as a file would.
+	command := &macObject{path: "the command"}
+	for _, name := range opts.roots {
+		g := r.global(name)
+		g.refs, g.allWeak = append(g.refs, command), false
+	}
 	for _, in := range opts.inputs {
 		if err := r.addInput(in, false); err != nil {
 			return nil, err
@@ -204,9 +230,12 @@ func (r *macResolver) addInput(in macInput, optional bool) error {
 			return r.notFound("framework", "-framework "+in.framework, r.frameworkDirs())
 		}
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("linker: %w", err)
+	data := in.data
+	if data == nil {
+		var err error
+		if data, err = os.ReadFile(path); err != nil {
+			return fmt.Errorf("linker: %w", err)
+		}
 	}
 	switch kind := macFileKind(path, data); kind {
 	case "archive":

@@ -289,7 +289,12 @@ next:
 	if err := assemblerOptions(o.assemblerArgs); err != nil {
 		return nil, err
 	}
-	if err := o.linkerOptions(o.linkerArgs); err != nil {
+	if targetSystem.format == formatMachO {
+		// The linker of a Mac has options of its own (macldrive.go).
+		if _, err := o.macLinkPlan(); err != nil {
+			return nil, err
+		}
+	} else if err := o.linkerOptions(o.linkerArgs); err != nil {
 		return nil, err
 	}
 	if err := o.linkKind(); err != nil {

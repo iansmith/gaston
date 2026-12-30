@@ -66,8 +66,10 @@ fail instead.
 
 ## Object files, and programs on a Mac
 
-gaston writes the object files of macOS (#149, `macho.go`) and links nothing
-yet, so a program is linked by the `cc` of the Mac: `macho_test.go`.
+gaston writes the object files of macOS (#149, `macho.go`). In the tests of
+`macho_test.go` a program is linked by the `cc` of the Mac, as it was before
+gaston had a linker for macOS; "The programs that the linker writes" below has
+the same programs linked by gaston.
 
 - On Linux, `TestMacOSObjectFile` reads `object.c`'s object file with Go's
   `debug/macho` and compares its sections, symbols and relocations with a
@@ -113,8 +115,9 @@ every feature, because the headers keep only that branch up
 ## What the linker reads
 
 gaston's linker for macOS reads its inputs and finds every symbol (#153,
-`macld*.go`); it writes no program yet (#154). `macld_test.go` has its tests,
-and `testdata/mac/ld` their files.
+`macldobj.go`, `macldar.go`, `macldtbd.go`, `maclddylib.go`,
+`macldresolve.go`). `macld_test.go` has the tests of that half, and
+`testdata/mac/ld` their files.
 
 - On Linux the inputs are made by gaston, by clang and by LLVM's tools for
   Mach-O (`apt-get install clang lld llvm`): object files, archives in each
@@ -138,6 +141,72 @@ and `testdata/mac/ld` their files.
       rm -r testdata/mac/ld/apple
       gh run download <run> -n apple-inputs -D testdata/mac/ld/apple
 
+## The programs that the linker writes
+
+The second half of the linker lays a program out, sets its references, and
+signs it (#154, #155; `macldout.go`, `macldfixup.go`, `macldsyms.go`,
+`macldsign.go`, and `macldrive.go` for the options). `macldout_test.go` has
+its tests.
+
+No Linux runs what it writes, so on Linux the tests read it.
+
+- `checkMacProgram` is a checker of the tests' own. It reads the program with
+  Go's `debug/macho` and by itself, and takes nothing from the linker but
+  where each section went: the segments and sections; every word that dyld is
+  to set, by following the chains; every reference of every object file, by
+  decoding the instruction or the word that the program has there now (a
+  call to a library must reach a stub whose entry of the table dyld sets to
+  that symbol); the symbol table, the indirect symbols, the exports and the
+  starts of the functions; and the signature, whose digests it takes again.
+- LLVM's tools read the program too (`llvm-otool`, `llvm-objdump --macho`),
+  and LLVM's linker links the same files: `TestMacOSLinkPrograms` requires
+  that both programs take the same symbols from the same libraries in the
+  same sections, and have the same symbols.
+- The programs: `hello.c`; programs of two files, of gaston and of clang; and
+  `ld/link_*`, which clang compiles and which has one of each thing that a
+  linker has to get right: addresses in data, of the program and of a
+  library; thread-local variables, of this file, of another, with and
+  without a first value; a constructor; tentative definitions; a weak
+  definition and a weak reference; a hidden symbol; an archive; a distance
+  between symbols and a distance to the table of addresses, in assembly.
+  gaston does not compile `link_main.c` itself yet (#150, #151).
+- `ld/linksdk` is a second SDK of the tests' own, with the symbols of
+  `libSystem` that these programs need.
+- `TestMacOSLinkSameBytes` links object files that the repository keeps
+  (`ld/apple`), so that nothing of the host is in the program, and compares
+  its digest with one that is written in the test: the same bytes on arm64
+  and on AMD64, on Linux and on a Mac.
+- `TestMacOSLinkOptions`, `TestMacOSLinkErrors`, `TestMacOSLinkCommand`: what
+  the options change, what is refused, and the command from sources to a
+  program.
+
+That the checker sees a mistake was tried by making nine in the linker, one at
+a time (an address off by a few bytes in a stub, in a chain, in a distance, in
+the place of a thread-local variable, ...): each failed at least 8 tests.
+
+On a Mac the programs run.
+
+- `TestMacOSLinkRuns` is M2 of #144: `gaston hello.c -o hello` with no tool of
+  Apple's, and the program prints its lines. Apple's tools read it (`otool`,
+  `nm`, `size`, `dyld_info`), and `codesign --verify` takes its signature,
+  which `codesign -d` shows as ad hoc and signed by the linker. After `strip`
+  it runs.
+- What the system makes of the signature is asked beside the same program
+  linked by `cc`: with one byte of a string changed, and linked with no
+  signature at all (`-Wl,-no_adhoc_codesign`). `codesign --verify` must
+  refuse all four, and the system must do with gaston's what it does with
+  `cc`'s. Whether it runs them is not asked, because it is not the same
+  everywhere: the Mac of the CI has System Integrity Protection off (the test
+  logs `csrutil status`), and runs all four. So the CI shows that the
+  signature is right, and does not show that the system needs it. A Mac as
+  Apple ships it is expected to refuse all four, and no run of these tests
+  has been on one yet.
+- `TestMacOSLinkRunsFeatures`: `ld/link_*`, compiled by the clang of the Mac,
+  prints the same linked by gaston as linked by `cc`.
+- `TestMacOSLinkRunsInterop`, `TestMacOSLinkRunsRandom`,
+  `TestMacOSLinkRunsTypes`: the tests named `TestMacOSRun...` again, with
+  gaston's linker where those have `cc`.
+
 ## The files
 
 | File | What it is |
@@ -153,6 +222,8 @@ and `testdata/mac/ld` their files.
 | `ld/lib_*.c` | Two libraries, of which one hands the other on. |
 | `ld/res_main.c`, `ld/sdk_uses.c` | Programs whose symbols are found in `ld/sdk`, and in the SDK of a Mac. |
 | `ld/sdk/` | The tests' own SDK: `.tbd` files only. |
+| `ld/link_main.c`, `ld/link_other.c`, `ld/link_asm.s`, `ld/link_member.c`, `ld/link_unused.c` | A program with one of each thing that the linker has to get right when it writes a program; it prints what it finds. clang compiles it. |
+| `ld/linksdk/` | A second SDK of the tests' own, for the programs that the linker writes. |
 | `ld/apple/` | Archives, object files and libraries that Apple's tools made on a Mac. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 
@@ -168,7 +239,9 @@ list that has grown old is noticed there.
 
 These come with the tickets that make something for them to test.
 
-- Tests of the structure of programs with `debug/macho` (#154), and what
-  Apple's tools say of them: `dyld_info`, `codesign --verify`.
+- Tables for the unwinder (#160), libraries and plug-ins as what the linker
+  writes (#156), and thread-local variables and constructors in what gaston
+  compiles (#150, #151): the linker takes those two from clang's object
+  files today.
 - A mode of `cmd/conformance` for this target, with clang as the reference and
   a baseline of its own (#159).

@@ -1,6 +1,6 @@
 # gaston
 
-**gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. **It makes programs for Linux on 64-bit ARM (AArch64, arm64) only**, whichever machine it runs on: arm64 Linux, x86-64 Linux or a Mac with Apple silicon. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
+**gaston is a C compiler that works like gcc.** It takes gcc's command-line options, understands the GNU extensions to C, and aims to give the same warnings and errors as GCC 13, so that most programs build with it by setting `CC`. **It makes programs for Linux on 64-bit ARM (AArch64, arm64)**, whichever machine it runs on: arm64 Linux, x86-64 Linux or a Mac with Apple silicon. Programs for macOS on Apple silicon are a second target, which is at an early stage and has to be asked for. It is not GCC, and is not connected with the GNU project or the Free Software Foundation.
 
 gaston is written by a person working with an AI. See the [AI disclosure](AI_DISCLOSURE.md).
 
@@ -31,8 +31,8 @@ This is the state of version 1.2, of 29 December 2026: what gaston does, what it
 - **It knows the GNU extensions that programs use**: statement expressions, nested functions, `typeof`, case ranges, vector types, `__int128`, the attributes and the `__builtin_` functions. What the sources of musl and of its tests use beyond plain C89, and every attribute that GCC 13 knows for AArch64, has a row in [a table](cmd/constructs/constructs.md) that is checked against those sources: of its 174 rows, 76 are implemented, 89 are accepted and change nothing, and 9 are errors.
 - **It assembles.** `asm` statements, `asm` at file scope and `.s` and `.S` files are assembled by gaston itself, with the instructions of NEON and of the cryptography extensions. OpenSSL, GMP and Mbed TLS are built with their assembly, and the intrinsics of `<arm_neon.h>` and `<arm_acle.h>` are there.
 - **It links.** Static executables, and with `-musl` also shared libraries, position-independent executables and programs that `dlopen`. `-r` links objects into one object. What it links has a symbol table, so `nm`, `objdump` and valgrind name the functions.
-- **It runs on AMD64 Linux and on macOS on Apple silicon too**, as a cross compiler, and writes the same bytes there. What it writes is still a program for arm64 Linux, which neither of those machines runs by itself.
-- **Programs for macOS are being worked on and cannot be made yet** ([#144](https://github.com/iansmith/gaston/issues/144)). `--target=arm64-apple-macos` chooses that target, with the types and predefined macros of macOS on Apple silicon; for now a file is only preprocessed and checked with it (`-E`, `-fsyntax-only`, `-M`), and any command that needs code is an error that says so.
+- **It runs on AMD64 Linux and on macOS on Apple silicon too**, as a cross compiler, and writes the same bytes there. What it writes is a program for arm64 Linux unless the command says otherwise, and neither of those machines runs that by itself.
+- **Programs for macOS can be made, and it is early** ([#144](https://github.com/iansmith/gaston/issues/144)). `gaston --target=arm64-apple-macos hello.c -o hello` compiles for macOS on Apple silicon and links with gaston's own linker, which signs the program as macOS requires; no tool of Apple's takes part. Apple's SDK has to be there for its headers and for the list of what the system's libraries have, so in practice this is done on a Mac with Xcode or the command line tools. The tests run such programs on a Mac of GitHub's: a hello, programs that call between gaston's code and clang's, and a program with one of each thing that a linker has to get right. Not there yet, each an error that names its ticket: thread-local variables ([#150](https://github.com/iansmith/gaston/issues/150)), constructors and sections that the program names ([#151](https://github.com/iansmith/gaston/issues/151)), `-S` and the rest of the assembler for macOS ([#158](https://github.com/iansmith/gaston/issues/158)), and libraries as what the linker writes ([#156](https://github.com/iansmith/gaston/issues/156)). There are no tables for the unwinder and no debug information ([#160](https://github.com/iansmith/gaston/issues/160)), and the test programs listed below have not been built for this target ([#159](https://github.com/iansmith/gaston/issues/159)). Linux stays the target when the command names none, on a Mac too.
 
 ### What it compiles and tests correctly
 
@@ -101,7 +101,7 @@ Then unpack it and compile something:
     gaston-v1.2.0-linux-arm64/bin/gaston -musl hello.c -o hello
     ./hello
 
-On a Mac, `hello` is a Linux program: copy it to an arm64 Linux machine, or run it in a Linux container or virtual machine. If macOS refuses to start `bin/gaston` from a package that a browser downloaded, run `xattr -dr com.apple.quarantine` on the unpacked directory.
+On a Mac, `hello` is a Linux program: copy it to an arm64 Linux machine, or run it in a Linux container or virtual machine. (A program for the Mac itself needs `--target=arm64-apple-macos`, and is [at an early stage](#what-the-compiler-does).) If macOS refuses to start `bin/gaston` from a package that a browser downloaded, run `xattr -dr com.apple.quarantine` on the unpacked directory.
 
 Use `-musl` for Linux programs. [What it does without](#without--musl) is described above.
 
