@@ -320,6 +320,7 @@ type declAttr struct {
 	mark   int      // inside parentheses or behind a "*": the last "*" or "(" before it, counted by lexer.marks (attrplace.go)
 	behind bool     // in a declarator, right behind that token
 	copy   bool     // it is here through a copy attribute
+	inner  bool     // it is inside the parentheses of a declarator: of a parameter, as far as macOS's own go
 	mac    attrKind // what it says for macOS besides, or 0 (macosKind)
 	args   string   // as written, for __builtin_has_attribute, and
 	on     *Node    // the declaration it is of (hasattr.go)
@@ -760,7 +761,7 @@ func (l *lexer) place(a declAttr, at attrPlace) (tok, val int) {
 	case a.kind == attrVisibility && at.pointer:
 		l.warn(visibilityOfType)
 	case at.pointer, at.inner && (at.behind || a.kind != attrMode && a.kind != attrPacked):
-		a.mark, a.behind = l.marks, at.behind
+		a.mark, a.behind, a.inner = l.marks, at.behind, at.inner
 		l.frame.attrs = append(l.frame.attrs, a)
 	case a.kind == attrMode && at.onEnum:
 		return ATTR_MODE, a.num | enumMode
@@ -1144,7 +1145,7 @@ func (l *lexer) applyAttrs(nodes []*Node) []*Node {
 		if a.kind == 0 {
 			for _, n := range targets {
 				l.say(n, a)
-				if a.mac != 0 && a.mark == 0 { // not of a parameter
+				if a.mac != 0 && !a.inner { // not of a parameter
 					l.applyMacOS(n, a.mac)
 				}
 			}
@@ -1518,7 +1519,15 @@ func introducedLater(arg string) bool {
 // object file of macOS. Only a function or an object of the file has such a
 // symbol; on anything else the attribute says nothing.
 func (l *lexer) applyMacOS(n *Node, says attrKind) {
-	if len(l.frames) > 0 && !n.IsExtern || n.Kind != KindVarDecl && n.Kind != KindFunDecl || n.Name == "" {
+	switch inner := len(l.frames) > 0; {
+	case n.Kind != KindVarDecl && n.Kind != KindFunDecl || n.Name == "":
+		return
+	case inner && says == attrKept && n.Kind == KindVarDecl && n.IsStatic && !l.frame.structBody:
+		// A static variable of a function: the code generator gives its
+		// symbol a name, and marks it there.
+		n.Kept = true
+		return
+	case inner && !n.IsExtern:
 		return // a member, a parameter, a variable of a function
 	}
 	s := l.symbolAttrs(n.Name)

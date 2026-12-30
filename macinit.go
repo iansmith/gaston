@@ -85,12 +85,13 @@ func (g *irGen) genDestructors() {
 	prog := parseOwnSource(decls.String()+funcs.String(), "<destructors>", "the functions that register the destructors")
 
 	// That __dso_handle is of this program or library, and the section of
-	// the functions.
+	// the functions: said of what this source brings, and not of a symbol
+	// that the program declares itself.
 	if g.prog.SymAttrs == nil {
 		g.prog.SymAttrs = map[string]*SymbolAttrs{}
 	}
 	for sym, a := range prog.SymAttrs {
-		if g.prog.SymAttrs[sym] == nil && standIns[sym] == "" {
+		if g.prog.SymAttrs[sym] == nil && standIns[sym] == "" && g.globals[sym] == nil && !g.funcNames[sym] {
 			g.prog.SymAttrs[sym] = a
 		}
 	}

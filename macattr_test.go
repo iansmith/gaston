@@ -35,18 +35,23 @@ var macAttrSources = []string{"testdata/mac/attr_main.c", "testdata/mac/attr_oth
 var ownLabel = regexp.MustCompile(`^(ltmp\d+|l_.*)$`)
 
 // attrSymbols says of each symbol of the program what "nm -m" says of it,
-// with whether a linker is to keep it.
+// with whether a linker is to keep it. A static variable of a function is
+// under the name that gaston gives it (clangStatic).
 func attrSymbols(f *macho.File) map[string]string {
 	kinds := machoKinds(f)
 	for _, s := range f.Symtab.Syms {
-		switch {
-		case ownLabel.MatchString(s.Name):
-			delete(kinds, s.Name)
-		case s.Type&0x0e == 0 && s.Value != 0:
-			kinds[s.Name] = strings.Replace(kinds[s.Name], "(undefined)", "(common)", 1)
-		case s.Desc&machoNoDeadStrip != 0:
-			kinds[s.Name] += " [no dead strip]"
+		kind := kinds[s.Name]
+		delete(kinds, s.Name)
+		if ownLabel.MatchString(s.Name) {
+			continue
 		}
+		if s.Type&0x0e == 0 && s.Value != 0 {
+			kind = strings.Replace(kind, "(undefined)", "(common)", 1)
+		}
+		if s.Desc&machoNoDeadStrip != 0 {
+			kind += " [no dead strip]"
+		}
+		kinds[clangStatic.ReplaceAllString(s.Name, "___static_${1}_$2")] = kind
 	}
 	return kinds
 }
@@ -251,20 +256,36 @@ func TestMacOSSectionNames(t *testing.T) {
 	for _, tt := range []struct {
 		spec, seg, name string
 		flags           uint32
+		zero            bool // what is put there has no value
 	}{
-		{"__DATA,__mine", "__DATA", "__mine", 0},
-		{" __DATA , __mine ", "__DATA", "__mine", 0},
-		{"__DATA,__mine,regular,no_dead_strip", "__DATA", "__mine", 0x10000000},
-		{"__DATA,__mine,regular,no_dead_strip+live_support", "__DATA", "__mine", 0x18000000},
-		{"__DATA,__mine,,no_dead_strip", "__DATA", "__mine", 0}, // attributes of no type say nothing
-		{"__DATA,__mine,regular,", "__DATA", "__mine", 0},
-		{"__DATA,__mine,cstring_literals", "__DATA", "__mine", machoSecCStrings},
-		{"__DATA_1234567890123,__mine", "__DATA_123456789", "__mine", 0}, // a segment that is too long is cut
-		{"__DATA,__1234567890123x", "__DATA", "__1234567890123x", 0},
-		{"__DATA,__data", "__DATA", "__data", 0}, // one that the compiler has too
+		{spec: "__DATA,__mine", seg: "__DATA", name: "__mine"},
+		{spec: " __DATA , __mine ", seg: "__DATA", name: "__mine"},
+		{spec: "__DATA,__mine,regular,no_dead_strip", seg: "__DATA", name: "__mine", flags: 0x10000000},
+		{spec: "__DATA,__mine,regular,no_dead_strip+live_support", seg: "__DATA", name: "__mine", flags: 0x18000000},
+		{spec: "__DATA,__mine,,no_dead_strip", seg: "__DATA", name: "__mine"}, // attributes of no type say nothing
+		{spec: "__DATA,__mine,regular,", seg: "__DATA", name: "__mine"},
+		{spec: "__DATA,__mine,cstring_literals", seg: "__DATA", name: "__mine", flags: machoSecCStrings},
+		{spec: "__DATA_1234567890123,__mine", seg: "__DATA_123456789", name: "__mine"}, // a segment that is too long is cut
+		{spec: "__DATA,__1234567890123x", seg: "__DATA", name: "__1234567890123x"},
+		{spec: "__DATA,__mine,zerofill", seg: "__DATA", name: "__mine", flags: machoSecZerofill, zero: true},
+		// The sections that a compiler for macOS has itself are of their
+		// types without the program saying so, and what the program puts
+		// there is with what the compiler does.
+		{spec: "__DATA,__data", seg: "__DATA", name: "__data"},
+		{spec: "__DATA,__bss", seg: "__DATA", name: "__bss", flags: machoSecZerofill, zero: true},
+		{spec: "__TEXT,__cstring", seg: "__TEXT", name: "__cstring", flags: machoSecCStrings},
+		{spec: "__DATA,__mod_init_func", seg: "__DATA", name: "__mod_init_func", flags: machoSecModInit},
+		{spec: "__DATA,__mod_term_func", seg: "__DATA", name: "__mod_term_func", flags: machoSecModTerm},
 	} {
 		t.Run(tt.spec, func(t *testing.T) {
-			dir := tree(t, map[string]string{"a.c": fmt.Sprintf("int v __attribute__((section(%q))) = 1;\nint plain = 2;\n", tt.spec)})
+			value := " = 1"
+			if tt.zero {
+				value = ""
+			}
+			// With one of each thing that the compiler has a section for.
+			src := fmt.Sprintf("int v __attribute__((section(%q)))%s;\nint plain = 2;\nstatic int zeroed;\nconst char *text = \"text\";\n"+
+				"__attribute__((constructor)) static void start(void) { zeroed = 1; }\n", tt.spec, value)
+			dir := tree(t, map[string]string{"a.c": src})
 			f, _ := machoObject(t, dir, "a.c")
 			find := func(f *macho.File) string {
 				for _, s := range f.Symtab.Syms {
@@ -313,8 +334,12 @@ func TestMacOSSectionNames(t *testing.T) {
 		{`int f(void) { return 1; } int g(void) __attribute__((alias("f")));`, "aliases are not supported on darwin", false},
 		{`int v = 1; extern int w __attribute__((alias("v")));`, "aliases are not supported on darwin", false},
 		// Sections that hold no bytes of the file, or that a linker fills.
-		{`int v __attribute__((section("__DATA,__x,zerofill")));`, "gaston puts nothing of a program into a section of the type 'zerofill'", true},
-		{`int v __attribute__((section("__DATA,__x,thread_local_regular"))) = 1;`, "gaston puts nothing of a program into a section of the type 'thread_local_regular'", true},
+		{`int v __attribute__((section("__DATA,__x,thread_local_regular"))) = 1;`, "gaston puts nothing of a program into __DATA,__x, a section of the type 'thread_local_regular'", true},
+		{`int v __attribute__((section("__DATA,__thread_vars"))) = 1;`, "gaston puts nothing of a program into __DATA,__thread_vars, a section of the type 'thread_local_variables'", true},
+		{`int v __attribute__((section("__DATA,__la_symbol_ptr"))) = 1;`, "gaston puts nothing of a program into __DATA,__la_symbol_ptr, a section of the type 'lazy_symbol_pointers'", true},
+		// clang's words, which it has when it writes the file.
+		{`int v __attribute__((section("__DATA,__x,zerofill"))) = 1;`, "virtual section '__x' cannot have non-zero initializers", true},
+		{`int v __attribute__((section("__DATA,__bss"))) = 1;`, "virtual section '__bss' cannot have non-zero initializers", true},
 		{`int v __attribute__((section("__DATA,__x"))) = 1; int w __attribute__((section("__DATA,__x,cstring_literals"))) = 2;`, "section __DATA,__x is of two types", true},
 		// What gaston has for no system: clang takes both for macOS.
 		{`static int r(void) { return 1; } int g(void) __attribute__((ifunc("r")));`, "attribute 'ifunc' is not supported", true},
@@ -328,6 +353,12 @@ func TestMacOSSectionNames(t *testing.T) {
 			}
 			if fileExists(filepath.Join(dir, "a.o")) {
 				t.Errorf("%s\na.o was written", tt.src)
+			}
+			if hasClang && strings.HasPrefix(tt.want, "virtual section") {
+				out, err := exec.Command("clang", macTarget, "-c", "-o", filepath.Join(dir, "clang.o"), filepath.Join(dir, "a.c")).CombinedOutput()
+				if err == nil || !strings.Contains(string(out), "error: "+tt.want) {
+					t.Errorf("%s\nclang: %v, and it says %q; the test has %q for its words", tt.src, err, out, tt.want)
+				}
 			}
 			if !hasClang || tt.gastonOnly {
 				return
@@ -398,6 +429,39 @@ extern int (*pointer)(int p __attribute__((weak_import)));
 int f(void) { late_t x = B; struct s s = {x}; int local __attribute__((weak_import)) = 2; return s.a + var + callee(local) + pointer(3); }`,
 			want: map[string]string{"_callee": "(undefined) external", "_var": "(undefined) external", "_pointer": "(undefined) external",
 				"_f": "(__TEXT,__text) external"}},
+		{name: "behind the star of a declarator", src: `
+static int target = 1;
+extern int * __attribute__((availability(macos, introduced=99.0))) later;
+int * __attribute__((retain)) kept = &target;
+int of_a_parameter(int *p __attribute__((weak_import)));
+extern int (*pointer)(int p __attribute__((weak_import)));
+int f(void) { return *later + of_a_parameter(kept) + pointer(1); }`,
+			want: map[string]string{
+				"_target": "(__DATA,__data) non-external", "_later": "(undefined) weak external",
+				"_kept": "(__DATA,__data) external [no dead strip]", "_of_a_parameter": "(undefined) external",
+				"_pointer": "(undefined) external", "_f": "(__TEXT,__text) external",
+			}},
+		{name: "kept, of a function", src: `
+int f(void) {
+	static char id[] __attribute__((used, section("__DATA,__ids"))) = "abc";
+	static int number __attribute__((retain)) = 2;
+	static int plain = 3;
+	return plain;
+}`,
+			want: map[string]string{
+				"___static_f_id": "(__DATA,__ids) non-external [no dead strip]", "___static_f_number": "(__DATA,__data) non-external [no dead strip]",
+				"___static_f_plain": "(__DATA,__data) non-external", "_f": "(__TEXT,__text) external",
+			}},
+		{name: "kept, and tentative", args: "-fcommon", src: "int tentative __attribute__((used));\n",
+			want: map[string]string{"_tentative": "(common) external [no dead strip]"}},
+		{name: "by hand, where the constructors are", src: `
+static void by_hand(void) {}
+__attribute__((used, section("__DATA,__mod_init_func"))) static void (*listed)(void) = by_hand;
+__attribute__((constructor)) static void by_attribute(void) {}`,
+			want: map[string]string{
+				"_by_hand": "(__TEXT,__text) non-external", "_listed": "(__DATA,__mod_init_func) non-external [no dead strip]",
+				"_by_attribute": "(__TEXT,__text) non-external",
+			}},
 		{name: "kept", src: `
 __attribute__((used)) static int used_number = 5;
 __attribute__((used)) static int used_function(void) { return 1; }

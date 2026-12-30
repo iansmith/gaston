@@ -135,8 +135,10 @@ linker keeps, tentative definitions.
 - `TestMacOSAttrOrder`: priorities, and a function inside another one.
 - `TestMacOSSectionNames`: the names that clang takes, read as it reads them,
   and those that it refuses, refused in its words; clang is asked for both.
-  What gaston refuses and clang takes is listed there: a section of a type
-  that holds no bytes of the file, `ifunc`, and `weakref`.
+  A section that a compiler for macOS has itself, as `__DATA,__mod_init_func`
+  or `__DATA,__bss`, is of its type without the program saying so. What
+  gaston refuses and clang takes is listed there: a section of a type that a
+  linker fills or that thread-local variables have, `ifunc`, and `weakref`.
 - `TestMacOSAttrSymbols`: what each attribute and option makes of a symbol,
   beside clang. Two differences are said there: clang puts what a file
   defines without a value into `__DATA,__common`, gaston into `__DATA,__bss`,
@@ -316,5 +318,9 @@ These come with the tickets that make something for them to test.
 
 - Tables for the unwinder (#160), and libraries and plug-ins as what the
   linker writes (#156).
+- `#pragma clang attribute push`, by which Apple's headers give many
+  declarations their availability at once (`API_AVAILABLE_BEGIN`), is not
+  read: a function that came with a later macOS is then referred to as any
+  other. Nor is the spelling in brackets, `[[clang::weak_import]]`.
 - A mode of `cmd/conformance` for this target, with clang as the reference and
   a baseline of its own (#159).

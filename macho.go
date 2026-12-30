@@ -62,6 +62,7 @@ const (
 	machoSecCStrings = 0x2
 	machoSecCode     = 0x80000400 // S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
 	machoSecHasCode  = 0x400      // S_ATTR_SOME_INSTRUCTIONS
+	machoSecPure     = 0x80000000 // S_ATTR_PURE_INSTRUCTIONS
 
 	machoSecLazyPointers = 0x7
 	machoSecInterposing  = 0xd
@@ -209,8 +210,24 @@ var (
 		"thread_local_zerofill": machoSecTLVZerofill, "thread_local_variables": machoSecTLVVariables,
 		"thread_local_variable_pointers": machoSecTLVPointers, "thread_local_init_function_pointers": machoSecTLVInit,
 	}
+	// machoStandardSections are the sections that have a type or attributes
+	// without the program writing them: the ones that a compiler for macOS
+	// makes itself, which clang has before it reads the first name. A
+	// constructor that the program lists by hand in __DATA,__mod_init_func is
+	// one that the system runs.
+	machoStandardSections = map[string]uint32{
+		"__TEXT,__text": machoSecPure, "__TEXT,__cstring": machoSecCStrings, "__TEXT,__literal4": machoSecLiteral4,
+		"__TEXT,__literal8": machoSecLiteral8, "__TEXT,__literal16": machoSecLiteral16,
+		"__TEXT,__textcoal_nt": machoSecPure | machoSecCoalesced, "__TEXT,__const_coal": machoSecCoalesced,
+		"__DATA,__datacoal_nt": machoSecCoalesced, "__DATA,__common": machoSecZerofill, "__DATA,__bss": machoSecZerofill,
+		"__DATA,__mod_init_func": machoSecModInit, "__DATA,__mod_term_func": machoSecModTerm,
+		"__DATA,__thread_data": machoSecTLVRegular, "__DATA,__thread_bss": machoSecTLVZerofill,
+		"__DATA,__thread_vars": machoSecTLVVariables, "__DATA,__thread_init": machoSecTLVInit,
+		"__DATA,__thread_ptr": machoSecTLVPointers, "__DATA,__la_symbol_ptr": machoSecLazyPointers,
+		"__DATA,__nl_symbol_ptr": machoSecNonLazyPointers,
+	}
 	machoSectionAttrs = map[string]uint32{
-		"pure_instructions": 0x80000000, "no_toc": 0x40000000, "strip_static_syms": 0x20000000,
+		"pure_instructions": machoSecPure, "no_toc": 0x40000000, "strip_static_syms": 0x20000000,
 		"no_dead_strip": machoSecAttrNoDeadStip, "live_support": 0x08000000, "self_modifying_code": 0x04000000,
 		"debug": machoSecAttrDebug,
 	}
@@ -243,7 +260,10 @@ func machoSectionNamed(spec string) (*machoSection, error) {
 	}
 	sec := &machoSection{seg: seg[:min(len(seg), machoSecNameLen)], name: name}
 	if typ == "" {
-		return sec, nil
+		// Nothing after the name counts then. One of the system's own
+		// sections is of its type all the same.
+		sec.flags = machoStandardSections[sec.seg+","+name]
+		return sec, machoOwnSection(sec)
 	}
 	kind, ok := machoSectionTypes[typ]
 	if !ok {
@@ -265,12 +285,24 @@ func machoSectionNamed(spec string) (*machoSection, error) {
 	case stub != "" && kind != machoSecSymbolStubs:
 		return nil, errors.New(says + "cannot have a stub size specified because it does not have type 'symbol_stubs'")
 	}
-	switch kind {
-	case machoSecRegular, machoSecCStrings, machoSecLiteral4, machoSecLiteral8, machoSecLiteral16, machoSecLiteralPtrs,
-		machoSecModInit, machoSecModTerm, machoSecCoalesced, machoSecInterposing:
-		return sec, nil
+	return sec, machoOwnSection(sec)
+}
+
+// machoOwnSection is an error for a section of a type that gaston puts
+// nothing of a program into: the ones that a linker fills, and those of
+// thread-local variables, which have their descriptors made for them
+// (machoThreadVars).
+func machoOwnSection(sec *machoSection) error {
+	switch kind := sec.flags & machoSecTypeMask; kind {
+	case machoSecNonLazyPointers, machoSecLazyPointers, machoSecSymbolStubs,
+		machoSecTLVRegular, machoSecTLVZerofill, machoSecTLVVariables, machoSecTLVPointers, machoSecTLVInit:
+		for name, k := range machoSectionTypes {
+			if k == kind {
+				return fmt.Errorf("gaston puts nothing of a program into %s,%s, a section of the type '%s'", sec.seg, sec.name, name)
+			}
+		}
 	}
-	return nil, fmt.Errorf("gaston puts nothing of a program into a section of the type '%s'", typ)
+	return nil
 }
 
 // machoFromELF writes the object file obj, which the object writer made for
@@ -357,13 +389,21 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 			continue
 		}
 		var data []byte
-		if !machoZeroType(sec.flags) {
+		if s.Type != elf.SHT_NOBITS {
 			if data, err = s.Data(); err != nil {
 				return nil, fmt.Errorf("the object file for macOS: section %s: %w", s.Name, err)
 			}
 			if data == nil {
 				data = []byte{} // of no size, and in the file all the same
 			}
+		}
+		if machoZeroType(sec.flags) {
+			// A section of zeroes that the program names: what it puts
+			// there has no value, or the words are clang's.
+			if slices.ContainsFunc(data, func(b byte) bool { return b != 0 }) {
+				return nil, fmt.Errorf("virtual section '%s' cannot have non-zero initializers", sec.name)
+			}
+			data = nil
 		}
 		from := uint64(0)
 		if s.Name == stdRodata && cstringEnd > 0 {
@@ -424,6 +464,9 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs) ([]byte, error) {
 			m.desc = uint16(bits.TrailingZeros64(max(s.Value, 1))) << 8
 			m.value = s.Size
 			m.used = true
+			if a := attrs[s.Name]; a != nil && a.Kept {
+				m.desc |= machoNoDeadStrip
+			}
 		case elf.SHN_ABS:
 			m.typ |= machoNAbs
 			m.value = s.Value

@@ -437,6 +437,13 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 				}
 				g.locals[child.Name] = localInfo{isArray: child.Type == TypeIntArray, isStatic: true}
 				g.addGlobal(child, mangledName)
+				if child.Kept {
+					// For the object file of macOS: the linker keeps it.
+					if g.prog.SymAttrs == nil {
+						g.prog.SymAttrs = map[string]*SymbolAttrs{}
+					}
+					g.prog.SymAttrs[mangledName] = &SymbolAttrs{Kept: true}
+				}
 				return
 			}
 			ct := typeOf(child)
