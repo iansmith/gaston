@@ -275,7 +275,7 @@ func readConfigBaseline(path string) (lines, causes map[string]string, err error
 
 func formatDifferences(found []difference, causes map[string]string) string {
 	var b strings.Builder
-	b.WriteString("# Where configure answers gaston -musl otherwise than the reference compiler:\n" +
+	b.WriteString("# Where configure answers gaston " + target + " otherwise than the reference compiler:\n" +
 		"# package, kind, name, gaston's answer, the reference's (- for none), cause.\n" +
 		"# Written by cmd/buildsys.\n")
 	for _, d := range found {

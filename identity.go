@@ -130,6 +130,11 @@ func (o *options) answer() {
 	default:
 		// As GCC does, the bare name when there is no file to point at.
 		what, name, _ := strings.Cut(o.query, "=")
+		if what == "print-prog-name" && targetSystem.format == formatMachO {
+			if tool := macTool(o.macSDKDir(), name); tool != "" {
+				name = tool
+			}
+		}
 		if what == "print-file-name" {
 			dirs := o.libPaths
 			if targetSystem.format == formatMachO {

@@ -110,7 +110,7 @@ func TestMacOSDriverOptions(t *testing.T) {
 		{"-flat_namespace -undefined suppress", warns, true},
 		{"-Wl,-flat_namespace", warns, true},
 		{"-undefined suppress", refused, false},
-		{"-undefined frob", refused, true},
+		{"-undefined frob", refused, false}, // Apple's linker warns, and links
 		// The options of a build for Linux.
 		{"-Wl,-soname,liba.so.1", refused, true},
 		{"-Wl,--version-script=a.map", refused, true},
@@ -425,6 +425,24 @@ func TestMacOSRuntimeArchive(t *testing.T) {
 			t.Errorf("%s: status %d, printed %q, want %s", q, r.status, r.stdout, real)
 		}
 	}
+	// Apple's tools are in the toolchain too: the one that is there is
+	// named with its path, as clang names it, and any other by its name.
+	realTools, err := filepath.EvalSymlinks(tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ld := filepath.Join(realTools, "usr/bin/ld")
+	if err := os.MkdirAll(filepath.Dir(ld), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ld, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{"-print-prog-name=ld": ld, "-print-prog-name=nm": "nm", "-print-prog-name=../bin/ld": "../bin/ld"} {
+		if r := run(q); r.status != 0 || strings.TrimSpace(r.stdout) != want {
+			t.Errorf("%s: status %d, printed %q, want %s", q, r.status, r.stdout, want)
+		}
+	}
 	// The program finds the function there, and printf in the library of
 	// the system, which comes first.
 	ranClean(t, run("main.o", "-o", "prog"))
@@ -465,8 +483,12 @@ func TestMacOSRuntimeArchive(t *testing.T) {
 	xcode := func(args ...string) ran {
 		return runIn(t, dir, bin, append([]string{macTarget, "-nostdinc", "-isysroot", xcodeSDK}, args...)...)
 	}
-	if r := xcode("-print-libgcc-file-name"); strings.TrimSpace(r.stdout) != xcodeArchive {
-		t.Errorf("with the SDK of Xcode -print-libgcc-file-name prints %q, want %s", r.stdout, xcodeArchive)
+	// The directory of the test may itself be behind a link, as on a Mac.
+	if real, err = filepath.EvalSymlinks(xcodeArchive); err != nil {
+		t.Fatal(err)
+	}
+	if r := xcode("-print-libgcc-file-name"); strings.TrimSpace(r.stdout) != real {
+		t.Errorf("with the SDK of Xcode -print-libgcc-file-name prints %q, want %s", r.stdout, real)
 	}
 	ranClean(t, xcode("plain.c", "-o", "plain"))
 	if r := xcode("main.o", "-o", "bad"); r.status == 0 || !strings.Contains(r.stderr, "libclang_rt.osx.a") {
@@ -510,6 +532,17 @@ func TestMacOSRunClangRuntime(t *testing.T) {
 	b, _ := filepath.EvalSymlinks(want)
 	if got.status != 0 || a != b || a == "" {
 		t.Errorf("-print-libgcc-file-name: status %d, %q; clang names %q", got.status, got.stdout, want)
+	}
+	// And the linker that libtool is to use by itself is the one that
+	// clang names.
+	for _, tool := range []string{"ld", "no-such-tool"} {
+		mine := runIn(t, dir, bin, macTarget, "-print-prog-name="+tool)
+		theirs := clangOnMac(t, dir, "-print-prog-name="+tool)
+		a, _ := filepath.EvalSymlinks(strings.TrimSpace(mine.stdout))
+		b, _ := filepath.EvalSymlinks(strings.TrimSpace(theirs.stdout))
+		if mine.status != 0 || a != b || tool == "ld" && !filepath.IsAbs(a) {
+			t.Errorf("-print-prog-name=%s: status %d, %q; clang names %q", tool, mine.status, mine.stdout, theirs.stdout)
+		}
 	}
 	if r := clangOnMac(t, dir, "-O0", "-c", "q.c"); r.status != 0 {
 		t.Fatalf("clang: %s", r.stderr)

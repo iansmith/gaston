@@ -47,6 +47,41 @@ func TestMacPackages(t *testing.T) {
 			}
 		}
 	}
+	// The two baselines name these packages, and say why what is in them
+	// is as it is.
+	classes, comments, err := readBaseline(filepath.Join(root, "third-party/programs/buildsys-macos.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	isPackage := func(name string) bool {
+		return slices.ContainsFunc(macPackages, func(p pkg) bool { return p.name == name })
+	}
+	for key, class := range classes {
+		if name, _, _ := strings.Cut(key, " "); !isPackage(name) {
+			t.Errorf("buildsys-macos.txt: %s is of no package for macOS", key)
+		}
+		if class == failed && comments[key] == "" {
+			t.Errorf("buildsys-macos.txt: %s fails, and the line does not say why", key)
+		}
+	}
+	for _, p := range macPackages {
+		if classes[p.name+" configure"] != pass {
+			t.Errorf("buildsys-macos.txt: the configure of %s does not pass", p.name)
+		}
+	}
+	lines, causes, err := readConfigBaseline(filepath.Join(root, "third-party/programs/buildsys-config-macos.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range lines {
+		if name, _, _ := strings.Cut(id, " "); !isPackage(name) {
+			t.Errorf("buildsys-config-macos.txt: %s is of no package for macOS", id)
+		}
+		if causes[id] == "" {
+			t.Errorf("buildsys-config-macos.txt: %s has no cause", id)
+		}
+	}
+
 	// The compilers of a run for macOS are taken out of what configure
 	// answered, as those of a run for Linux are.
 	for in, want := range map[string]string{
