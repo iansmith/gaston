@@ -182,15 +182,110 @@ func TestMacOSTargetOptions(t *testing.T) {
 		f.Close()
 	}
 
-	// --version says which target, and that the one for macOS is not finished.
+	// --version says which target.
 	if r := runIn(t, dir, bin, "--version"); !strings.Contains(r.stdout, "(C compiler for AArch64 Linux)\nTarget: aarch64-linux-gnu\n") {
 		t.Errorf("--version:\n%s", r.stdout)
 	}
 	r := runIn(t, dir, bin, mac, "--version")
-	for _, want := range []string{"macOS", "not finished", "Target: arm64-apple-darwin22\n"} {
+	for _, want := range []string{"(C compiler for arm64 macOS)\n", "Target: arm64-apple-darwin22\n"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("%s --version has no %q:\n%s", mac, want, r.stdout)
 		}
+	}
+}
+
+// TestMacOSDefaultTarget: the target of a command that names none (GAST-161).
+// It is what $GASTON_TARGET names, and without that the system gaston runs
+// on if it is a Mac, where the last part of the test runs: "gaston hello.c"
+// makes a program of the Mac there, as the cc of the Mac does. -musl asks for
+// Linux whatever the default is.
+func TestMacOSDefaultTarget(t *testing.T) {
+	bin := driverBin(t)
+	dir := tree(t, map[string]string{"a.c": "int main(void) { return 0; }\n"})
+	hello, err := filepath.Abs("testdata/mac/hello.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// run is runIn with the variable set to that, or not set for "".
+	run := func(variable string, args ...string) ran {
+		t.Helper()
+		cmd := exec.Command(bin, args...)
+		cmd.Dir = dir
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, targetVariable+"=") })
+		cmd.Env = append(cmd.Env, "LC_ALL=C")
+		if variable != "" {
+			cmd.Env = append(cmd.Env, targetVariable+"="+variable)
+		}
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
+			t.Fatal(err)
+		}
+		return ran{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
+	}
+	const mac = "arm64-apple-macos"
+	for _, tt := range []struct {
+		variable, args string
+		status         int
+		stdout         string // all of it, if not ""
+		stderr         string // a part of it; "" is that nothing is said
+	}{
+		{mac, "-dumpmachine", 0, "arm64-apple-darwin22\n", ""},
+		{mac + "14.2", "-dumpmachine", 0, "arm64-apple-darwin23\n", ""},
+		{"aarch64-linux-gnu", "-dumpmachine", 0, "aarch64-linux-gnu\n", ""},
+		{"aarch64-linux-musl", "-dumpmachine", 0, "aarch64-linux-musl\n", ""},
+		// What the command says comes first.
+		{mac, "--target=aarch64-linux-gnu -dumpmachine", 0, "aarch64-linux-gnu\n", ""},
+		{mac, "--target=" + mac + "15 -dumpmachine", 0, "arm64-apple-darwin24\n", ""},
+		{"aarch64-linux-gnu", "--target=" + mac + " -dumpmachine", 0, "arm64-apple-darwin22\n", ""},
+		{mac, "-musl -dumpmachine", 0, "aarch64-linux-musl\n", ""},
+		// The options of macOS go with the default as with the name.
+		{mac, "-mmacos-version-min=15.0 -arch arm64 -dumpmachine", 0, "arm64-apple-darwin24\n", ""},
+		{mac + "15", "-mmacos-version-min=14.1 -fsyntax-only a.c", 0, "", "-mmacos-version-min=14.1 ignored: the target 'arm64-apple-macos15' names the version"},
+		{"aarch64-linux-gnu", "-arch arm64 -dumpmachine", 1, "", "-arch arm64: only with the target for macOS"},
+		{mac, "-musl -arch arm64 -dumpmachine", 1, "", "-arch arm64: only with the target for macOS"},
+		// And what macOS has not is refused as with the name.
+		{mac, "-static a.c", 1, "", "-static: macOS has no static executables"},
+		{mac, "-nostdlib a.c -o prog", 0, "", ""},
+		{mac, "-c a.c -o mac.o", 0, "", ""},
+		{mac, "--target=aarch64-linux-gnu -c a.c -o linux.o", 0, "", ""},
+		// A name that is no target is the variable's mistake.
+		{"x86_64-linux-gnu", "-dumpmachine", 1, "", "GASTON_TARGET: target 'x86_64-linux-gnu': gaston makes code for arm64 only"},
+		{"macos", "-c a.c", 1, "", "GASTON_TARGET: unknown target 'macos'"},
+	} {
+		r := run(tt.variable, strings.Fields(tt.args)...)
+		if r.status != tt.status || tt.stdout != "" && r.stdout != tt.stdout ||
+			(tt.stderr == "") != (r.stderr == "") || !strings.Contains(r.stderr, tt.stderr) {
+			t.Errorf("%s=%s gaston %s: status %d, stdout %q, stderr %q", targetVariable, tt.variable, tt.args, r.status, r.stdout, r.stderr)
+		}
+	}
+	for name, want := range map[string]string{"mac.o": "\xcf\xfa\xed\xfe", "prog": "\xcf\xfa\xed\xfe", "linux.o": "\x7fELF"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !strings.HasPrefix(string(data), want) {
+			t.Errorf("%s does not start with %q (%v)", name, want, err)
+		}
+	}
+	// Without the variable the target is Linux here and anywhere but on a
+	// Mac.
+	if !checkMac() {
+		if r := run("", "-dumpmachine"); r.stdout != "aarch64-linux-gnu\n" {
+			t.Errorf("gaston -dumpmachine: %q %q", r.stdout, r.stderr)
+		}
+	}
+
+	needMac(t)
+	if r := run("", "-dumpmachine"); r.stdout != "arm64-apple-darwin22\n" {
+		t.Errorf("on a Mac, gaston -dumpmachine: %q %q", r.stdout, r.stderr)
+	}
+	if r := run("", "-musl", "-dumpmachine"); r.stdout != "aarch64-linux-musl\n" {
+		t.Errorf("on a Mac, gaston -musl -dumpmachine: %q %q", r.stdout, r.stderr)
+	}
+	if r := run("", hello, "-o", "hello"); r.status != 0 || r.stderr != "" {
+		t.Fatalf("on a Mac, gaston hello.c -o hello: status %d, %q", r.status, r.stderr)
+	}
+	out, err := exec.Command(filepath.Join(dir, "hello")).CombinedOutput()
+	if want := "hello\nhello from gaston on macOS: 42 1.5 alone\n"; err != nil || string(out) != want {
+		t.Errorf("on a Mac, the hello of gaston with no option: %v, %q, not %q", err, out, want)
 	}
 }
 

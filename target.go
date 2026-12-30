@@ -3,17 +3,20 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
 // target.go: the system that a program is made for (GAST-145).
 //
-// gaston makes programs for Linux. The target for macOS is being written
-// (GAST-144): this file says what differs between the two, so that the parts
-// of the compiler ask here instead of each knowing the systems. Until the
-// tickets about code and object files are done, a file for macOS is only
-// preprocessed and checked (-E, -fsyntax-only, -M).
+// gaston makes programs for Linux and for macOS (GAST-144): this file says
+// what differs between the two, so that the parts of the compiler ask here
+// instead of each knowing the systems. Which of them a command means is
+// chosen here too (chooseTarget): the one it names, and without a name the
+// system that gaston runs on, if it is a Mac (GAST-161), and Linux anywhere
+// else.
 
 // objectFormat is how an object file or a program is written.
 type objectFormat int
@@ -96,6 +99,25 @@ var macosELFSystem = func() *system {
 // targetSystem is the target of the command. parseArgs sets it.
 var targetSystem = linuxSystem
 
+// targetVariable is the environment variable that names the target of a
+// command that names none.
+const targetVariable = "GASTON_TARGET"
+
+// defaultTarget is the name of the target of a command that names none, ""
+// for Linux: what $GASTON_TARGET names, or on a Mac the Mac, as the cc of the
+// Mac makes programs for it (GAST-161). The variable is for whoever has
+// gaston make Linux programs on a Mac, as it did before it made programs for
+// macOS, with a build system that takes a compiler and no options.
+func defaultTarget() string {
+	if name := os.Getenv(targetVariable); name != "" {
+		return name
+	}
+	if runtime.GOOS == "darwin" {
+		return macosTargetName
+	}
+	return ""
+}
+
 // macosTargetName is how the target for macOS is asked for.
 const macosTargetName = "arm64-apple-macos"
 
@@ -159,7 +181,7 @@ func supportedMacOS(v osVersion) error {
 func parseSystemName(name string) (sys *system, version *osVersion, musl bool, err error) {
 	unknown := func() (*system, *osVersion, bool, error) {
 		return nil, nil, false, fmt.Errorf("unknown target '%s': gaston makes programs for aarch64-linux-gnu, "+
-			"aarch64-linux-musl and, not finished, %s", name, macosTargetName)
+			"aarch64-linux-musl and %s", name, macosTargetName)
 	}
 	parts := strings.Split(name, "-")
 	if len(parts) < 2 {
@@ -274,16 +296,27 @@ func (o *options) targetOption(arg string, take func() (string, error)) (bool, e
 func (o *options) chooseTarget() error {
 	targetSystem, macosMin, macHeaders = linuxSystem, macosOldest, macSDK{}
 	t := &o.target
-	if !t.wasGiven {
+	// A command that names no target has the default one. -musl asks for
+	// Linux whatever that is, as it did before gaston made programs for
+	// macOS: musl is a C library for Linux, and "gaston -musl" is how a
+	// Linux program was always asked for.
+	name, byDefault := t.target, false
+	if name == "" && !o.musl {
+		name, byDefault = defaultTarget(), true
+	}
+	if !t.wasGiven && name == "" {
 		if t.sdkArg != "" {
 			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
 		}
 		return nil
 	}
 	var named *osVersion
-	if t.target != "" {
-		sys, version, musl, err := parseSystemName(t.target)
+	if name != "" {
+		sys, version, musl, err := parseSystemName(name)
 		if err != nil {
+			if byDefault {
+				return fmt.Errorf("%s: %w", targetVariable, err)
+			}
 			return err
 		}
 		targetSystem, named = sys, version
@@ -311,7 +344,7 @@ func (o *options) chooseTarget() error {
 		macosMin = *named
 		if t.minArg != "" && t.min != *named {
 			// As clang does: the name of the target has the last word.
-			o.note("%s ignored: the target '%s' names the version", t.minArg, t.target)
+			o.note("%s ignored: the target '%s' names the version", t.minArg, name)
 		}
 	case t.minArg != "":
 		if err := supportedMacOS(t.min); err != nil {
@@ -405,7 +438,7 @@ func (s *system) describe() string {
 	case s == macosELFSystem:
 		return "C compiler for arm64 macOS; this target is for tests, the code of macOS in ELF"
 	case s.macos:
-		return "C compiler for arm64 macOS; this target is not finished"
+		return "C compiler for arm64 macOS"
 	}
 	return "C compiler for AArch64 Linux"
 }

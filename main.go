@@ -88,13 +88,16 @@ flags:
   --param <n>=<v>   an optimizer parameter of GCC 13: accepted, nothing is done
   --help            print this
   -std=<standard>   predefine the macros of c90, c99, c11, c17, gnu99, ... (default gnu17)
-  --target=arm64-apple-macos[<version>]
-                    the target for macOS, which is not finished: programs,
-                    libraries (-dynamiclib, -shared) and plug-ins (-bundle) for
-                    arm64, linked with the libraries of an SDK. Also -target
-                    <name>; -arch arm64, -mmacos-version-min=<version> and
-                    -mmacosx-version-min=<version> go with it. The oldest macOS
-                    is 13. Without it the target is Linux
+  --target=<name>   the system that the program is for: arm64-apple-macos[<version>]
+                    is macOS on arm64, where gaston makes programs, libraries
+                    (-dynamiclib, -shared) and plug-ins (-bundle), linked with
+                    the libraries of an SDK; aarch64-linux-gnu and
+                    aarch64-linux-musl are Linux. Also -target <name>; -arch
+                    arm64, -mmacos-version-min=<version> and
+                    -mmacosx-version-min=<version> go with macOS, of which the
+                    oldest is 13. Without it the target is what $GASTON_TARGET
+                    names, else the Mac that gaston runs on, else Linux; -musl
+                    asks for Linux on a Mac too
   -isysroot <dir>   with the target for macOS: the SDK, which has the headers
                     and the libraries of the system (default: $SDKROOT, then
                     what xcrun names). -F <dir>, -iframework <dir> and
