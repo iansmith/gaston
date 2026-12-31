@@ -385,3 +385,50 @@ char t_size[sizeof(struct t)];
 		t.Errorf("Linux layout changed: s %d t %d, want 12 and 4", len(got["s_size"]), len(got["t_size"]))
 	}
 }
+
+// TestMacOSMSStructOnMac: Apple's clang is the reference of the conformance
+// run on a Mac, and it is not clang 18. The cases here are those of
+// tinycc's 95_bitfields_ms and of a zero-width field under #pragma pack.
+func TestMacOSMSStructOnMac(t *testing.T) {
+	needMac(t)
+	const src = `#include <stdio.h>
+#include <stddef.h>
+#pragma ms_struct on
+#pragma pack(push, 1)
+struct t6 { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
+struct z1 { int x : 3; int : 0; char d; };
+struct z2 { char c; int x : 3; int : 0; char d; };
+struct z3 { int a; signed char b; int x : 12; int y : 4; int : 0; char d; };
+#pragma pack(pop)
+#pragma pack(push, 2)
+struct z4 { char c; int x : 3; int : 0; char d; };
+#pragma pack(pop)
+struct t6u { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
+#define P(T, m) printf("%s %zu %zu %zu\n", #T, sizeof(T), _Alignof(T), offsetof(T, m))
+int main(void) {
+	P(struct t6, d); P(struct z1, d); P(struct z2, d); P(struct z3, d); P(struct z4, d); P(struct t6u, d);
+	struct t6 s = {0}; s.a = s.b = s.x = s.y = s.z = -1;
+	unsigned char *p = (unsigned char *)&s;
+	for (int i = 0; i < (int)sizeof s; i++) printf("%02x", p[i]);
+	printf("\n");
+	return 0;
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ms.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clang := clangOnMac(t, dir, "-o", "clang", "ms.c")
+	if clang.status != 0 {
+		t.Fatalf("clang: status %d\n%s", clang.status, clang.stderr)
+	}
+	gaston := runIn(t, dir, driverBin(t), macTarget, "-o", "gaston", "ms.c")
+	if gaston.status != 0 {
+		t.Fatalf("gaston: status %d\n%s", gaston.status, gaston.stderr)
+	}
+	want := runIn(t, dir, "./clang")
+	got := runIn(t, dir, "./gaston")
+	if want.status != 0 || got.status != 0 || want.stdout != got.stdout {
+		t.Fatalf("clang:\n%s\ngaston:\n%s", want.stdout, got.stdout)
+	}
+}
