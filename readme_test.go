@@ -73,6 +73,18 @@ func copyTree(t *testing.T, to, from string, keep func(string) bool) {
 	}
 }
 
+func runReadme(t *testing.T, dir string, env []string, line int, script string) string {
+	t.Helper()
+	cmd := exec.Command("sh", "-ec", script)
+	cmd.Dir, cmd.Env = dir, env
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("README.md:%d: %v\n%s\n%s%s", line, err, script, stdout.String(), stderr.String())
+	}
+	return stdout.String()
+}
+
 // TestReadme runs the commands of README.md, in order, in a copy of the
 // repository, and compares what they print with the page's text blocks. Two
 // commands are not run as written: fetch.sh only when it has nothing to
@@ -159,15 +171,8 @@ rm conftest conftest.c
 				}
 				script = append(script, l)
 			}
-			cmd := exec.Command("sh", "-ec", strings.Join(script, "\n"))
-			cmd.Dir = root
-			cmd.Env = append(os.Environ(), sysrootEnv+"=", "GOFLAGS=-buildvcs=false", "MAKEFLAGS=", "MFLAGS=")
-			var stdout, stderr strings.Builder
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("README.md:%d: %v\n%s\n%s%s", b.line, err, b.text, stdout.String(), stderr.String())
-			}
-			out = stdout.String()
+			env := append(os.Environ(), sysrootEnv+"=", "GOFLAGS=-buildvcs=false", "MAKEFLAGS=", "MFLAGS=")
+			out = runReadme(t, root, env, b.line, strings.Join(script, "\n"))
 			ran++
 		case "text":
 			// The last lines of what the block above printed.
@@ -241,16 +246,9 @@ func TestMacOSReadme(t *testing.T) {
 	for _, b := range blocks {
 		switch b.lang {
 		case "sh":
-			cmd := exec.Command("sh", "-ec", b.text)
-			cmd.Dir, cmd.Env = dir, env
-			var stdout, stderr strings.Builder
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("README.md:%d: %v\n%s\n%s%s", b.line, err, b.text, stdout.String(), stderr.String())
-			}
-			out = stdout.String()
+			out = runReadme(t, dir, env, b.line, b.text)
 		case "text":
-			if !strings.HasSuffix(out, b.text) {
+			if out != b.text {
 				t.Errorf("README.md:%d: the commands above printed\n%s\nnot\n%s", b.line, out, b.text)
 			}
 		}

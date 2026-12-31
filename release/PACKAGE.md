@@ -20,7 +20,7 @@ Unpack it anywhere. `bin/gaston` finds its headers and libraries in `lib/gaston`
 
     bin/gaston -musl hello.c -o hello
 
-`-musl` compiles and links against musl 1.2.5, which is included, and is what a Linux program should use. The executable is static. On x86-64, copy it to an arm64 machine or run it with `qemu-aarch64`. On a Mac it is still a Linux program, which macOS does not run: copy it to an arm64 Linux machine, or run it in a Linux container or virtual machine.
+`-musl` compiles and links against musl 1.2.5, which is included, and is what a Linux program should use. The executable is static. On x86-64, copy it to an arm64 machine or run it with `qemu-aarch64`. On a Mac, `-musl` also produces a Linux executable. Run it on arm64 Linux, in a Linux container or in a virtual machine.
 
 As the compiler of a build system:
 
@@ -33,15 +33,13 @@ On a Mac, a command that names no target makes a program for the Mac, as `cc` do
     bin/gaston hello.c -o hello
     ./hello
 
-The headers and the libraries of the system are Apple's and are not in this package: install Xcode or its command line tools (`xcode-select --install`). gaston finds the SDK as `cc` does (`-isysroot`, `$SDKROOT`, `xcrun`), and its error says so when there is none. Nothing else of Apple's takes part: gaston compiles, assembles, links and signs the program itself. The program runs on macOS 13 and later; `-mmacos-version-min=` names another oldest version.
+The headers and the libraries of the system are Apple's and are not in this package: install Xcode or its command line tools (`xcode-select --install`). gaston finds the SDK as `cc` does (`-isysroot`, `$SDKROOT`, `xcrun`), and its error says so when there is none. gaston compiles, assembles, links and signs the program itself. The program runs on macOS 13 and later; `-mmacos-version-min=` names another oldest version.
 
 `-dynamiclib` (or `-shared`) makes a library and `-bundle` a plug-in, and the options of Apple's linker are taken as `cc` takes them. As the compiler of a build system on a Mac, `CC=/path/to/gaston/bin/gaston` is enough.
 
 `GASTON_TARGET` in the environment names another target for commands that name none: with `GASTON_TARGET=aarch64-linux-gnu` the package makes Linux programs by default, as it did before version 1.3.
 
-macOS marks a file that a browser downloaded and refuses to start a program from it. If `bin/gaston` is refused, take the mark off the unpacked directory:
-
-    xattr -dr com.apple.quarantine gaston-@VERSION@-macos-arm64
+If macOS blocks a browser download, verify the archive against the release’s `SHA256SUMS` and follow [Apple’s instructions for opening a trusted app](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
 
 `bin/gaston --help` lists the options.
 
@@ -51,7 +49,7 @@ macOS marks a file that a browser downloaded and refuses to start a program from
 - It does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's or clang's.
 - `asm` statements, `asm` at file scope and `.s`/`.S` files are assembled by gaston, in the dialect of the target. Global register variables, and SVE and SME instructions are errors.
 - For Linux: shared libraries, and programs that use them, need `-musl`. `long double` is gcc's under `-musl`: 16 bytes, IEEE binary128. Without `-musl` it has 16 bytes and the precision of `double`.
-- For macOS: C only, so no Objective-C, C++ or blocks; no debug information; a nested function whose address is taken is an error, since a Mac never runs code on the stack; `-r` is not there.
+- For macOS: C only, so no Objective-C, C++ or blocks; no debug information; taking a nested function's address is an error if it needs a stack trampoline; `-r` is not there.
 
 More is in the README of the repository, <https://github.com/iansmith/gaston>.
 

@@ -206,22 +206,10 @@ func TestMacOSDefaultTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// run is runIn with the variable set to that, or not set for "".
 	run := func(variable string, args ...string) ran {
 		t.Helper()
-		cmd := exec.Command(bin, args...)
-		cmd.Dir = dir
-		cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, targetVariable+"=") })
-		cmd.Env = append(cmd.Env, "LC_ALL=C")
-		if variable != "" {
-			cmd.Env = append(cmd.Env, targetVariable+"="+variable)
-		}
-		var stdout, stderr strings.Builder
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
-			t.Fatal(err)
-		}
-		return ran{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
+		t.Setenv(targetVariable, variable)
+		return runIn(t, dir, bin, args...)
 	}
 	const mac = "arm64-apple-macos"
 	for _, tt := range []struct {
@@ -265,28 +253,27 @@ func TestMacOSDefaultTarget(t *testing.T) {
 			t.Errorf("%s does not start with %q (%v)", name, want, err)
 		}
 	}
-	// Without the variable the target is Linux here and anywhere but on a
-	// Mac.
-	if !checkMac() {
-		if r := run("", "-dumpmachine"); r.stdout != "aarch64-linux-gnu\n" {
-			t.Errorf("gaston -dumpmachine: %q %q", r.stdout, r.stderr)
+	want := "aarch64-linux-gnu\n"
+	if runtime.GOOS == "darwin" {
+		want = "arm64-apple-darwin22\n"
+	}
+	if r := run("", "-dumpmachine"); r.status != 0 || r.stdout != want {
+		t.Errorf("gaston -dumpmachine: %q %q, want %q", r.stdout, r.stderr, want)
+	}
+	if r := run("", "-musl", "-dumpmachine"); r.status != 0 || r.stdout != "aarch64-linux-musl\n" {
+		t.Errorf("gaston -musl -dumpmachine: %q %q", r.stdout, r.stderr)
+	}
+	t.Run("native", func(t *testing.T) {
+		needMac(t)
+		t.Setenv(targetVariable, "")
+		if r := runIn(t, dir, bin, hello, "-o", "hello"); r.status != 0 || r.stderr != "" {
+			t.Fatalf("on a Mac, gaston hello.c -o hello: status %d, %q", r.status, r.stderr)
 		}
-	}
-
-	needMac(t)
-	if r := run("", "-dumpmachine"); r.stdout != "arm64-apple-darwin22\n" {
-		t.Errorf("on a Mac, gaston -dumpmachine: %q %q", r.stdout, r.stderr)
-	}
-	if r := run("", "-musl", "-dumpmachine"); r.stdout != "aarch64-linux-musl\n" {
-		t.Errorf("on a Mac, gaston -musl -dumpmachine: %q %q", r.stdout, r.stderr)
-	}
-	if r := run("", hello, "-o", "hello"); r.status != 0 || r.stderr != "" {
-		t.Fatalf("on a Mac, gaston hello.c -o hello: status %d, %q", r.status, r.stderr)
-	}
-	out, err := exec.Command(filepath.Join(dir, "hello")).CombinedOutput()
-	if want := "hello\nhello from gaston on macOS: 42 1.5 alone\n"; err != nil || string(out) != want {
-		t.Errorf("on a Mac, the hello of gaston with no option: %v, %q, not %q", err, out, want)
-	}
+		out, err := exec.Command(filepath.Join(dir, "hello")).CombinedOutput()
+		if want := "hello\nhello from gaston on macOS: 42 1.5 alone\n"; err != nil || string(out) != want {
+			t.Errorf("on a Mac, the hello of gaston with no option: %v, %q, not %q", err, out, want)
+		}
+	})
 }
 
 // macros returns what a compiler's -E -dM printed, by name; the name of a macro

@@ -84,7 +84,7 @@ func main() {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			src, mode, args := sources[i/2], "default", []string{}
+			src, mode, args := sources[i/2], "default", []string{"--target=aarch64-linux-gnu"}
 			if i%2 == 1 {
 				mode, args = "musl", []string{"-musl"}
 			}

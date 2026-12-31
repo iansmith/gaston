@@ -33,7 +33,7 @@ compiler asks there and does not know the systems itself.
    files and Apple's `ld` linked them, in tests only. That gave a program
    that ran after four tickets, and gave gaston's own linker a reference
    once it was written. The tests still link both ways where it matters.
-   Nothing that is released needs a tool of Apple's.
+   gaston links and signs the output itself. SDK discovery can invoke `xcrun`.
 3. **The oldest macOS is 13.** Its loader reads chained fix-ups, and the
    linker writes those and not the older tables. An older system would need
    the older tables as well.
@@ -46,9 +46,10 @@ compiler asks there and does not know the systems itself.
    `configure` then
    takes it for gcc on a Mac, and the differences from what it answers clang
    are tracked, each with its cause (`buildsys-config-macos.txt`).
-5. **A nested function whose address is taken is an error.** gaston's way, a
-   trampoline on the stack, cannot work where the stack is never executable.
-   Nested functions that are only called work.
+5. **Nested functions may be called directly.** An address that would
+   require a trampoline to pass the enclosing frame is rejected because
+   macOS does not execute code on the stack. A function needing no enclosing
+   frame can still be used through a pointer.
 
 ## What was decided on the way
 
@@ -74,10 +75,24 @@ compiler asks there and does not know the systems itself.
   object files that clang's assembler writes, byte for byte, with clang 18 as
   the one compared with on Linux. Where two versions of clang differ, the
   case is not in the table of digests.
+- **Unwinding through C calls (#160).** Frame records alone gave complete
+  backtraces and crash reports, but a C++ exception crossing a C call
+  terminated the program. Each function now has a compact unwind entry.
+  The compact frame encoding expects the caller's stack pointer at X29 + 16.
+  gaston saves X29 and X30 at the bottom of the frame, below the locals,
+  so most entries refer to a DWARF description in `__TEXT,__eh_frame`.
+  A frame containing only the record uses the compact encoding directly.
+  A variable-length array or `alloca` leaves X29 stable. An over-aligned
+  frame recovers the caller's stack pointer from its saved slot.
+  The linker builds `__TEXT,__unwind_info` from `__LD,__compact_unwind`.
+  Tests with both linkers catch exceptions through C frames and check
+  destructors and register values. The trade-off is larger tables (#183).
+  The tables describe calls. Saved registers inside inline assembly (#182)
+  and arbitrary stops in prologues and epilogues (#186) remain limitations.
 - **The default processor is `apple-m1`**: every Mac with arm64 has what it
   has, and clang says so in the macros.
-- **For the Linux target nothing changed**: the same bytes from the same
-  input, checked by `cmd/hostcheck` on every ticket.
+- **Linux output is checked separately.** The object files, messages
+  and exit statuses in the `cmd/hostcheck` corpus stayed byte-identical.
 
 ## What is not there
 

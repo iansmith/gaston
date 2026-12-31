@@ -249,11 +249,10 @@ func parseSystemName(name string) (sys *system, version *osVersion, musl bool, e
 
 // targetOptions is what the command says about the target, as it was written.
 type targetOptions struct {
-	target   string // --target=, -target
-	arch     string // -arch
-	minArg   string // -mmacos-version-min=13.0, the whole option
-	min      osVersion
-	wasGiven bool // one of them was
+	target string // --target=, -target
+	arch   string // -arch
+	minArg string // -mmacos-version-min=13.0, the whole option
+	min    osVersion
 
 	// Where the headers of macOS are (sdk.go).
 	isysroot   string   // -isysroot
@@ -284,7 +283,6 @@ func (o *options) targetOption(arg string, take func() (string, error)) (bool, e
 	default:
 		return o.sdkOption(arg, take)
 	}
-	t.wasGiven = true
 	if err == nil && (arg == "-target" || arg == "--target" || strings.HasPrefix(arg, "--target=")) && t.target == "" {
 		err = fmt.Errorf("%s: no target named", arg)
 	}
@@ -303,12 +301,6 @@ func (o *options) chooseTarget() error {
 	name, byDefault := t.target, false
 	if name == "" && !o.musl {
 		name, byDefault = defaultTarget(), true
-	}
-	if !t.wasGiven && name == "" {
-		if t.sdkArg != "" {
-			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
-		}
-		return nil
 	}
 	var named *osVersion
 	if name != "" {

@@ -39,7 +39,9 @@ tar -xzf "$PKG"
 SYSROOT=$WS/$NAME/lib/gaston/musl-sysroot
 gaston() { ${TRY_EMULATOR:-} "$WS/$NAME/bin/gaston" "$@"; }
 
-got=$(gaston --version | head -1)
+unset GASTON_TARGET
+got=$(gaston --version)
+got=$(printf '%s\n' "$got" | head -1)
 say "$(uname -s) $(uname -m): $got"
 case $got in *"$VERSION"*) ;; *) die "--version does not say $VERSION: $got" ;; esac
 
@@ -99,7 +101,9 @@ void report(void);
 extern __thread int last;
 
 int main(void) {
-    printf("%d %d\n", area(3, 4), area(5, 6));
+    int first = area(3, 4);
+    int second = area(5, 6);
+    printf("%d %d\n", first, second);
     report();
     return last == 30 ? 0 : 1;
 }
@@ -159,13 +163,14 @@ gaston -musl -pthread threads.c twice.o -o threads
 PRODUCTS="hello.o hello hello-stripped hello-static-pie plain shape.o libshape.so user twice.o threads"
 
 if command -v sha256sum >/dev/null 2>&1; then
-	digest() { sha256sum "$1" | cut -d' ' -f1; }
+	digest() { sha256sum "$1"; }
 else
-	digest() { shasum -a 256 "$1" | cut -d' ' -f1; }
+	digest() { shasum -a 256 "$1"; }
 fi
 for f in $PRODUCTS; do
 	[ -s "$f" ] || die "$f was not made"
-	echo "$f $(digest "$f")"
+	sum=$(digest "$f")
+	echo "$f ${sum%% *}"
 done
 
 expect() { # expect WANT COMMAND...
@@ -186,9 +191,9 @@ else
 	say "not arm64 Linux: the Linux programs are not run here"
 fi
 
-if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
-	# No target is named from here on, and the default is not to be another.
-	unset GASTON_TARGET
+if [ "$NAME" = "gaston-$VERSION-macos-arm64" ]; then
+	[ "$(uname -sm)" = "Darwin arm64" ] || die "the Mac trial requires Apple silicon"
+	# The default target must produce native Mac programs.
 	mkdir mac
 	cd mac
 	cat > twice.S <<'END'
