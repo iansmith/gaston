@@ -648,9 +648,8 @@ The tests:
   `unwind_throw.want`.
 - `TestMacOSUnwindLLDB`, on a Mac: `lldb --batch` stops at the first
   instruction and at the `ret` of `fourth` in `unwind_stack.c` and names
-  `third`, `second`, `first` and `main`. Address breakpoints use the
-  addresses of the file, so the run is without ASLR. With gaston's linker
-  and with Apple's.
+  `third`, `second`, `first` and `main`. The `ret` is found in the stopped
+  process. With gaston's linker and with Apple's.
 - `TestMacOSUnwindAsmException`, on a Mac: C++ of clang's keeps values in
   X19 to X28 and calls C of gaston whose `asm` changes those registers
   and then calls C++ that throws. The handler finds the values. With

@@ -1641,7 +1641,7 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 			callers := []string{"third", "second", "first", "main"}
 			check := func(when string, cmds ...string) {
 				t.Helper()
-				args := []string{"--batch", "-o", "settings set target.disable-aslr true", "-o", "target create " + prog}
+				args := []string{"--batch", "-o", "target create " + prog}
 				for _, c := range cmds {
 					args = append(args, "-o", c)
 				}
@@ -1666,44 +1666,40 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 				}
 			}
 			check("at the first instruction", "breakpoint set -n fourth", "run")
-			dis := runIn(t, dir, "lldb", "--batch", "-o", "settings set target.disable-aslr true",
-				"-o", "target create "+prog, "-o", "disassemble -n fourth", "-o", "quit")
-			ret := lldbRet(dis.stdout + dis.stderr)
-			if ret == "" {
-				t.Fatalf("lldb found no ret of fourth:\n%s%s", dis.stdout, dis.stderr)
+			// The address of the ret is found in the stopped process, so
+			// that it is the address of the running program.
+			py := filepath.Join(dir, fmt.Sprintf("ret-%d.py", i))
+			if err := os.WriteFile(py, []byte(lldbStopAtRet), 0o666); err != nil {
+				t.Fatal(err)
 			}
-			check("at the ret", "breakpoint set -a "+ret, "run")
+			check("at the ret", "breakpoint set -n fourth", "run",
+				fmt.Sprintf("script exec(open(%q).read())", py))
 		})
 	}
 }
 
-// lldbRet is the address of the last ret in an lldb disassembly of a
-// function. A line is `0x100000ac8 <+444>: ret` or
-// `lldb-0[0x0000000100000ac8] <+444>: ret`.
-func lldbRet(dis string) string {
-	ret := ""
-	for _, line := range strings.Split(dis, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 || fields[len(fields)-1] != "ret" {
-			continue
-		}
-		if i := strings.Index(line, "[0x"); i >= 0 {
-			rest := line[i+1:]
-			if j := strings.IndexByte(rest, ']'); j > 0 {
-				ret = rest[:j]
-			}
-			continue
-		}
-		for _, f := range fields {
-			f = strings.TrimRight(f, ":")
-			if strings.HasPrefix(f, "0x") {
-				ret = f
-				break
-			}
-		}
-	}
-	return ret
-}
+// lldbStopAtRet finds the last ret of the function that is stopped and
+// continues to it. It is read by lldb's Python.
+const lldbStopAtRet = `import lldb, struct
+target = lldb.debugger.GetSelectedTarget()
+process = target.GetProcess()
+frame = process.GetSelectedThread().GetSelectedFrame()
+fn = frame.GetFunction()
+start = fn.GetStartAddress().GetLoadAddress(target)
+end = fn.GetEndAddress().GetLoadAddress(target)
+err = lldb.SBError()
+last = None
+addr = start
+while addr + 4 <= end:
+    data = process.ReadMemory(addr, 4, err)
+    if err.Success() and data is not None and struct.unpack("<I", data)[0] == 0xd65f03c0:
+        last = addr
+    addr += 4
+if last is None:
+    raise RuntimeError("no ret in the function")
+target.BreakpointCreateByAddress(last)
+process.Continue()
+`
 
 func containsAll(text string, names []string) bool {
 	for _, n := range names {
