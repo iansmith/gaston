@@ -66,6 +66,37 @@ _Static_assert(sizeof(__INT_FAST32_TYPE__) == (MAC ? 4 : 8), "__INT_FAST32_TYPE_
 _Static_assert(__INT_FAST16_MAX__ == (MAC ? 0x7fff : 0x7fffffffffffffff), "__INT_FAST16_MAX__");
 _Static_assert(__UINT_FAST32_MAX__ == (MAC ? 0xffffffffu : 0xffffffffffffffffu), "__UINT_FAST32_MAX__");
 
+/* A bit-field without a name moves what follows it to a boundary of its type
+   on both. By AAPCS64 it aligns its structure as well; on macOS it does not. */
+struct zero { char c; int : 0; char d; };
+struct gap { char c; long long : 3; char d; };
+_Static_assert(__builtin_offsetof(struct zero, d) == 4, "what follows an unnamed bit-field of no width");
+_Static_assert(sizeof(struct zero) == (MAC ? 5 : 8), "the size around an unnamed bit-field of no width");
+_Static_assert(_Alignof(struct zero) == (MAC ? 1 : 4), "the alignment around an unnamed bit-field of no width");
+_Static_assert(sizeof(struct gap) == (MAC ? 3 : 8) && _Alignof(struct gap) == (MAC ? 1 : 8), "an unnamed bit-field");
+/* A bit-field of a type that is aligned beyond its size: gcc begins it at the
+   next boundary, and clang, whose rule is that of macOS, where it still fits. */
+typedef int over __attribute__((aligned(8)));
+struct fits { char c; over x : 3; char d; };
+_Static_assert(__builtin_offsetof(struct fits, d) == (MAC ? 2 : 9), "a bit-field of an over-aligned type");
+_Static_assert(sizeof(struct fits) == (MAC ? 8 : 16) && _Alignof(struct fits) == 8, "a bit-field of an over-aligned type");
+struct half { int a; over x : 16; char d; };
+struct full { int a; over x : 32; char d; };
+_Static_assert(sizeof(struct half) == (MAC ? 16 : 8), "naturally positioned halfword");
+_Static_assert(__builtin_offsetof(struct full, d) == (MAC ? 12 : 8), "naturally positioned word");
+typedef unsigned int under __attribute__((aligned(1)));
+struct halfalign { char c[2]; under x : 16; char d; };
+_Static_assert(_Alignof(struct halfalign) == (MAC ? 1 : 2), "a halfword in an under-aligned type");
+struct crossing { char c; int x : 20 __attribute__((aligned(2))); char d; };
+_Static_assert(__builtin_offsetof(struct crossing, d) == (MAC ? 5 : 7), "fit before field alignment");
+/* A bit-field with an alignment of its own beyond the limit of #pragma pack:
+   gcc begins it at the limit, and clang at the next bit. */
+#pragma pack(push, 1)
+struct limited { char c; int x : 3; __attribute__((aligned(16))) int y : 3; char d; };
+#pragma pack(pop)
+_Static_assert(__builtin_offsetof(struct limited, d) == (MAC ? 2 : 3), "a bit-field's alignment under #pragma pack");
+_Static_assert(sizeof(struct limited) == (MAC ? 3 : 4) && _Alignof(struct limited) == 1, "a bit-field's alignment under #pragma pack");
+
 /* What both have. */
 _Static_assert(SAME((__SIZE_TYPE__)0, unsigned long), "size_t");
 _Static_assert(SAME((__PTRDIFF_TYPE__)0, long), "ptrdiff_t");

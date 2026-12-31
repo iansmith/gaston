@@ -22,11 +22,14 @@ type generator struct {
 	limit time.Duration
 }
 
+// toolFlags are what a tool is built with besides its own: for Linux.
+var toolFlags = []string{"-static", "-w"}
+
 // tool builds a tool of the given name. An argument is a flag, if it starts
 // with "-", or a source file of the program; the generated directory is
 // searched for headers.
 func (g generator) tool(name string, args ...string) error {
-	argv := []string{"-static", "-w", "-I", g.dir, "-o", filepath.Join(g.tools, name)}
+	argv := slices.Concat(toolFlags, []string{"-I", g.dir, "-o", filepath.Join(g.tools, name)})
 	for _, a := range args {
 		if !strings.HasPrefix(a, "-") {
 			a = filepath.Join(g.src, a)

@@ -8,6 +8,7 @@
 //	go run ./cmd/conformance -diff   # what changed since results.txt
 //	go run ./cmd/conformance -libc musl   # against the gaston-built musl
 //	go run ./cmd/conformance -compile     # gcc's compile-only tests
+//	go run ./cmd/conformance -macos       # on a Mac: for macOS, against its cc
 //
 // See third-party/conformance/README.md.
 package main
@@ -74,10 +75,14 @@ type result struct {
 }
 
 type config struct {
-	root    string
-	gaston  string
-	headers []string
-	// A program is linked as linkMode, start, its objects, archive.
+	root     string
+	ref      string   // the reference compiler
+	refFlags []string // what it is given besides the flags of every test
+	gaston   string
+	headers  []string
+	// A program is linked by linker, as linkMode, start, its objects,
+	// archive.
+	linker   string
 	linkMode []string
 	start    []string
 	archive  string
@@ -99,6 +104,8 @@ func main() {
 		keep    = flag.String("keep", "", "keep each test's work directory under this directory")
 		diff    = flag.Bool("diff", false, "compare with third-party/conformance/results.txt; exit 1 if any test got worse")
 		compile = flag.Bool("compile", false, "run GCC's compile-only torture tests instead (results-compile.txt)")
+		macos   = flag.Bool("macos", false, "on a Mac: test the target for macOS, gaston "+macTarget+", against the cc of the Mac and the library of the system (results-macos.txt)")
+		ld      = flag.String("ld", "gaston", "with -macos, what links gaston's object files: gaston or apple, the linker of the cc of the Mac")
 	)
 	flag.Parse()
 
@@ -128,6 +135,24 @@ func main() {
 		}
 		suffix = "-compile"
 	}
+	skips := "skip-feature.txt"
+	if *ld != "gaston" && !*macos {
+		fatalf("-ld is for -macos")
+	}
+	if *macos {
+		if suffix != "" {
+			fatalf("-macos has the execution tests only, with the library of the system")
+		}
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "headers" {
+				fatalf("-headers does not apply to -macos")
+			}
+		})
+		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+			fatalf("-macos requires darwin/arm64")
+		}
+		suffix, skips = "-macos", "skip-feature-macos.txt"
+	}
 
 	dir, held, err := rundir.New(build, *noBuild)
 	if err != nil && *noBuild {
@@ -138,10 +163,13 @@ func main() {
 
 	cfg := &config{
 		root:     root,
+		ref:      "gcc",
 		gaston:   filepath.Join(dir, "gaston"),
+		linkMode: []string{"-link"},
 		timeout:  *timeout,
-		skipList: readSkipList(filepath.Join(root, suiteDir, "skip-feature.txt")),
+		skipList: readSkipList(filepath.Join(root, suiteDir, skips)),
 	}
+	cfg.linker = cfg.gaston
 	if *keep != "" {
 		cfg.keep, err = filepath.Abs(*keep)
 		check(err)
@@ -149,9 +177,12 @@ func main() {
 	if !*noBuild {
 		mustRun(root, "go", "build", "-o", cfg.gaston, ".")
 	}
-	if *libc == "musl" {
+	switch {
+	case *macos:
+		cfg.useMacOS(*ld)
+	case *libc == "musl":
 		cfg.useMusl(dir, !*noBuild, *jobs)
-	} else {
+	default:
 		cfg.usePicolibc(dir, !*noBuild, *headers)
 	}
 
@@ -271,7 +302,7 @@ func (cfg *config) useMusl(dir string, build bool, jobs int) {
 	}
 	cfg.headers = muslsrc.UserFlags(filepath.Join(cfg.root, "musl"),
 		filepath.Join(cfg.root, "third-party", "musl", "overlay"))
-	cfg.linkMode = []string{"-musl"}
+	cfg.linkMode = []string{"-musl", "-link"}
 	cfg.start = []string{crt1}
 	cfg.archive = lib
 }
@@ -282,8 +313,8 @@ func readResults(path string) map[string]string {
 	check(err)
 	m := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
-		if name, class, ok := strings.Cut(line, " "); ok {
-			m[name] = class
+		if fields := strings.Fields(line); len(fields) == 2 {
+			m[fields[0]] = fields[1]
 		}
 	}
 	return m
@@ -526,13 +557,13 @@ func (cfg *config) run(t testCase) result {
 
 	// Reference.
 	refBin := filepath.Join(dir, "ref")
-	args := append([]string{"-O0", "-w", "-std=gnu11"}, t.cflags...)
+	args := slices.Concat(cfg.refFlags, []string{"-O0", "-w", "-std=gnu11"}, t.cflags)
 	args = append(args, t.gccOnly...)
 	args = append(args, "-o", refBin)
 	args = append(args, t.sources...)
 	args = append(args, "-lm", "-pthread")
-	if o := execute(dir, compileTime, "gcc", args...); o.failed() {
-		return result{t.name, skipRef, "gcc: " + firstError(o)}
+	if o := execute(dir, compileTime, cfg.ref, args...); o.failed() {
+		return result{t.name, skipRef, cfg.ref + ": " + firstError(o)}
 	}
 	ref := cfg.runProgram(dir, refBin, t.args)
 	// A nonzero exit status is a legitimate expectation; dying is not.
@@ -566,10 +597,11 @@ func (cfg *config) runGaston(t testCase, dir string, ref outcome) result {
 	}
 
 	bin := filepath.Join(dir, "gaston.bin")
-	args := append(append([]string(nil), cfg.linkMode...), "-link", "-o", bin)
-	args = append(append(args, cfg.start...), objs...)
-	args = append(args, cfg.archive)
-	o := execute(dir, compileTime, cfg.gaston, args...)
+	args := slices.Concat(cfg.linkMode, []string{"-o", bin}, cfg.start, objs)
+	if cfg.archive != "" {
+		args = append(args, cfg.archive)
+	}
+	o := execute(dir, compileTime, cfg.linker, args...)
 	if o.failed() {
 		if undef := undefinedSymbols(string(o.stderr), objs); undef != "" {
 			return result{t.name, linkFail, undef}

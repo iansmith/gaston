@@ -43,6 +43,7 @@ git diff third-party/conformance/results.txt
 | `-j N`, `-timeout D` | parallelism (default: cores) and run timeout (10s) |
 | `-headers builtin` | gaston's own built-in headers instead of picolibc's |
 | `-diff` | compare with the tracked `results.txt`; exit 1 if any test got worse |
+| `-macos`, `-ld apple` | on a Mac: the target for macOS, and Apple's linker on gaston's object files (below) |
 
 Several runs can share a checkout: each builds in its own
 `build/conformance/run.*`. `results.txt` and `details.tsv` are those of the run
@@ -61,6 +62,45 @@ the flags `cmd/libctest` uses (`muslsrc.UserFlags`) and links it with `-musl`.
 It writes
 `results-musl.txt` and `details-musl.tsv`, and `-diff` compares with the tracked
 `results-musl.txt`. The reference is still gcc with the host's glibc.
+
+## On a Mac
+
+```sh
+third-party/conformance/fetch.sh
+go run ./cmd/conformance -macos [-ld apple] [-diff]
+```
+
+The execution tests for the target for macOS (#159; `cmd/conformance/macos.go`).
+A Mac has one C library, the system's, and its compiler is the reference: the
+expectation is what the program of `cc`, Apple's clang, does, and gaston's
+program is compiled with `--target=arm64-apple-macos13` against the headers of
+the SDK and linked with the same library. Nothing is built for the run but
+gaston.
+
+- The reference is `cc -O0 -w -std=gnu11` with the flags that make it to a
+  Mac what gcc is to Linux (`macRefFlags`): `-mmacosx-version-min=13.0`, the
+  system of gaston's target; `-ffp-contract=off`, since clang joins `a * b + c`
+  into one instruction without optimization and gcc does not; and
+  `-Wno-implicit-int`, `-Wno-implicit-function-declaration` and four more for
+  what gcc 13 takes with a warning and clang refuses, which about half of gcc's
+  tests have.
+- gaston links its own object files. With `-ld apple` the `cc` of the Mac
+  links them, which is Apple's `ld`: the same tests then say whether gaston's
+  object files are right for a linker that is not its own (#149).
+- It writes `results-macos.txt` and `details-macos.tsv`, and `-diff` compares
+  with the tracked `results-macos.txt`, which is one file for both linkers.
+- `skip-feature-macos.txt` is the list of this target.
+
+`results-macos.txt` is not written on Linux. The job "conformance on a Mac" of
+the workflow `macos.yml` runs `-macos -diff` with each linker and keeps the
+results as the artifacts `conformance-macos-gaston` and
+`conformance-macos-apple`; the tracked file is the first, and the second must
+be the same bytes:
+
+```sh
+gh run download <run> -n conformance-macos-gaston -D /tmp/conformance-macos
+cp /tmp/conformance-macos/results-macos-gaston.txt third-party/conformance/results-macos.txt
+```
 
 ## The compile-only suite
 

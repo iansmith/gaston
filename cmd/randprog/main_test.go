@@ -1,10 +1,13 @@
 package main
 
 import (
+	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +63,8 @@ func fakes(t *testing.T) *config {
 		csmith: write("csmith", fakeCsmith), ref: write("cc", fakeRef), gaston: write("gaston", fakeGaston),
 		// Only what is about a limit has a short one: a loaded host must not
 		// turn another verdict into a timeout.
-		lib: dir, compile: time.Minute, refRun: time.Minute, ourRun: time.Minute,
+		link:    []string{"-musl", "-link", "-o", "gaston", "crt1.o", "p.o", "libmusl.a"},
+		compile: time.Minute, refRun: time.Minute, ourRun: time.Minute,
 	}
 }
 
@@ -105,12 +109,16 @@ func TestSeeds(t *testing.T) {
 	for _, keep := range []bool{false, true} {
 		dir := t.TempDir()
 		var out strings.Builder
-		counts, failed, err := cfg.seeds(&out, dir, 1, 3, 2, keep)
+		verdicts, err := cfg.seeds(&out, dir, 1, 3, 2, keep)
 		if err != nil {
 			t.Fatal(err)
 		}
+		counts, failed := count(verdicts)
 		if got := summary(counts); got != "3 seeds: 1 SAME, 1 REF-TIMEOUT, 1 COMPILE-FAIL" || failed != 1 {
 			t.Errorf("%s, %d failed", got, failed)
+		}
+		if got, want := string(results(verdicts)), "1 SAME\n2 REF-TIMEOUT\n3 COMPILE-FAIL\n"; got != want {
+			t.Errorf("results %q, want %q", got, want)
 		}
 		if !strings.Contains(out.String(), "3 COMPILE-FAIL") || strings.Contains(out.String(), "SAME") {
 			t.Errorf("printed %q", out.String())
@@ -129,6 +137,18 @@ func TestSeeds(t *testing.T) {
 	}
 }
 
+// With -diff a seed fails the run if it fails and did not in the file: one
+// that the file has as a failure may fail in another way, and one that the
+// file does not have passed.
+func TestWorse(t *testing.T) {
+	tracked := []byte("1  SAME\r\n2 REF-TIMEOUT\n3 COMPILE-FAIL\n4 OUTPUT\n5 SAEM\n")
+	now := []verdict{{1, outDiffers, ""}, {2, same, ""}, {3, exitDiffers, ""}, {4, same, ""}, {5, linkFail, ""}, {6, refTimeout, ""}}
+	var out strings.Builder
+	if n := worse(&out, tracked, now); n != 2 || out.String() != "worse: 1: SAME -> OUTPUT\nworse: 5: SAME -> LINK-FAIL\n" {
+		t.Errorf("%d worse: %q", n, out.String())
+	}
+}
+
 func TestParseSeeds(t *testing.T) {
 	if a, b, err := parseSeeds("3-7"); a != 3 || b != 7 || err != nil {
 		t.Error(a, b, err)
@@ -136,7 +156,7 @@ func TestParseSeeds(t *testing.T) {
 	if a, b, err := parseSeeds("5"); a != 5 || b != 5 || err != nil {
 		t.Error(a, b, err)
 	}
-	for _, s := range []string{"", "7-3", "-1", "a-b", "1-"} {
+	for _, s := range []string{"", "7-3", "-1", "a-b", "1-", "0-" + strconv.Itoa(math.MaxInt)} {
 		if _, _, err := parseSeeds(s); err == nil {
 			t.Errorf("accepted %q", s)
 		}
@@ -163,5 +183,12 @@ func TestProfiles(t *testing.T) {
 		} else if info, err := os.Stat(filepath.Join(dir, "p.c")); err != nil || info.Size() == 0 {
 			t.Errorf("%s: no program: %s", name, r.out)
 		}
+	}
+}
+
+func TestLastSeed(t *testing.T) {
+	got, err := fakes(t).seeds(io.Discard, t.TempDir(), math.MaxInt, math.MaxInt, 1, false)
+	if err != nil || len(got) != 1 || got[0].seed != math.MaxInt || got[0].class != same {
+		t.Fatalf("last seed: %v, %v", got, err)
 	}
 }

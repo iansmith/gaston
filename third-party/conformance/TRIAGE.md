@@ -39,6 +39,57 @@ of tinycc that do not compile above pass here, and the rest is the same.
 SKIP-FEATURE: five tests of `scalar_storage_order` and one of `_Decimal64`
 (`skip-feature.txt`). SKIP-REF: 28 that the reference does not build or run.
 
+## On a Mac
+
+`results-macos.txt`: the target for macOS against Apple clang 17 on macOS 15
+(`-macos`, #159), the same bytes with gaston's linker and with Apple's on
+gaston's object files, in the workflow runs of 2026-12-30.
+
+| class | c-testsuite | gcc-torture | tinycc | total |
+|---|---:|---:|---:|---:|
+| PASS | 220 | 1608 | 120 | 1948 |
+| SKIP-REF | 0 | 81 | 26 | 107 |
+| SKIP-FEATURE | 0 | 4 | 2 | 6 |
+| CRASH | 0 | 1 | 0 | 1 |
+| WRONG-OUTPUT | 0 | 1 | 0 | 1 |
+| WRONG-EXIT | 0 | 0 | 1 | 1 |
+
+What does not pass, each with its cause:
+
+| test | class | cause |
+|---|---|---|
+| `gcc-torture/eeprof-1` | CRASH | as for Linux: it needs `-finstrument-functions`, which the harness passes to the reference only |
+| `gcc-torture/return-addr` | WRONG-OUTPUT | as for Linux, no defect: it prints addresses of the stack |
+| `tinycc/137_funcall_struct_args` | WRONG-EXIT | as for Linux, no defect: `void main`, and clang's program too leaves the result of `printf` as the exit status |
+| `gcc-torture/pr86659-1`, `pr86659-2`, `pr87623` | SKIP-FEATURE | `scalar_storage_order`, refused by decision as for Linux; clang ignores the attribute, and its programs of these three end well all the same |
+| `gcc-torture/string-opt-18` | SKIP-FEATURE | not for this target: it calls `mempcpy`, which the C library of macOS does not have. clang compiles the call into the program; gaston leaves it to the linker, which does not find it |
+| `tinycc/95_bitfields_ms` | SKIP-FEATURE | the `ms_struct` layout, which clang has for arm64 and gcc and gaston have not: #181 |
+| `tinycc/102_alignas` | SKIP-FEATURE | clang's answer, not the target's: an `aligned` attribute in the type name of `_Alignas`, which gcc and gaston apply and clang does not, on Linux either, as the test's own comment says |
+
+SKIP-REF, 107: clang does not build the test or its program stops, so there
+is no expectation; 26 of them are SKIP-REF for Linux too. Nested functions
+(30); a program that clang's linker does not link, for a
+symbol that gcc removes without optimization, a builtin of gcc or the format
+of the object file (22); a program of clang that aborts or runs too long,
+which says that clang fails the test (13: bit-fields wider than `int`, which
+clang promotes otherwise, `scalar_storage_order`, the checks of complex
+division, and others); arrays of variable length in structures (8); an option
+of gcc that clang does not know (7); an include file of gcc's or of Windows
+(4); aliases, which Mach-O does not have (4); `__builtin_longjmp` (4); and 15
+single constructs that clang refuses.
+
+The run found three places where gaston laid a structure with bit-fields out
+as gcc does and clang does not, all fixed for this target (`layout.go`; tests
+`nameless`, `overalign` and `packalign` in `maccall_test.go`): a bit-field
+without a name does not align its structure on macOS; a bit-field of a type
+that is aligned beyond its size stays where it fits; and `#pragma pack` takes
+a bit-field's own alignment beyond its limit away. `tinycc/95_bitfields` has
+the first and the third.
+
+The reference needs flags that gcc does not, or 640 more tests would be
+SKIP-REF: clang refuses implicit `int` and calls of undeclared functions
+unless told (`macRefFlags`).
+
 ## History
 
 K&R definitions and implicit `int` compile since PR #100, and a call of an

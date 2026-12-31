@@ -11,6 +11,9 @@
 //	go run ./cmd/randprog -float=false -packed=false
 //	go run ./cmd/randprog -profile bitfields    # see -help for the profiles
 //
+// On a Mac, -macos compares the target for macOS with the cc of the Mac, and
+// both programs have the library of the system (macos.go).
+//
 // Each seed gets one class:
 //
 //	SAME          the same output and exit status
@@ -32,10 +35,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,9 +67,10 @@ var classes = []string{same, refTimeout, compileFail, linkFail, exitDiffers, out
 // config is what the two builds of a seed are made with.
 type config struct {
 	csmith, ref, gaston     string
-	lib                     string   // the directory of crt1.o and libmusl.a
+	refFlags                []string // besides -O0 -w
 	headers                 []string // of csmith, for both compilers
 	gastonFlags             []string
+	link                    []string // what gaston makes the program "gaston" of p.o with
 	csmithFlags             []string
 	framecheck              bool
 	compile, refRun, ourRun time.Duration
@@ -169,7 +175,7 @@ func (cfg *config) check(dir string, seed int) verdict {
 	if r := run(dir, cfg.compile, nil, cfg.csmith, append(gen, "-o", "p.c")...); r.failed() {
 		return v(genFail, message(r))
 	}
-	if r := run(dir, cfg.compile, nil, cfg.ref, append(append([]string{"-static", "-O0", "-w"}, cfg.headers...), "-o", "ref", "p.c")...); r.failed() {
+	if r := run(dir, cfg.compile, nil, cfg.ref, slices.Concat(cfg.refFlags, []string{"-O0", "-w"}, cfg.headers, []string{"-o", "ref", "p.c"})...); r.failed() {
 		return v(refFail, message(r))
 	}
 	want := run(dir, cfg.refRun, nil, filepath.Join(dir, "ref"))
@@ -180,12 +186,11 @@ func (cfg *config) check(dir string, seed int) verdict {
 	if cfg.framecheck {
 		env = []string{"GASTON_FRAMECHECK=1"}
 	}
-	args := append(append(append([]string(nil), cfg.gastonFlags...), "-w"), cfg.headers...)
+	args := slices.Concat(cfg.gastonFlags, []string{"-w"}, cfg.headers)
 	if r := run(dir, cfg.compile, env, cfg.gaston, append(args, "-c", "-o", "p.o", "p.c")...); r.failed() {
 		return v(compileFail, message(r))
 	}
-	if r := run(dir, cfg.compile, nil, cfg.gaston, "-musl", "-link", "-o", "gaston",
-		filepath.Join(cfg.lib, "crt1.o"), "p.o", filepath.Join(cfg.lib, "libmusl.a")); r.failed() {
+	if r := run(dir, cfg.compile, nil, cfg.gaston, cfg.link...); r.failed() {
 		return v(linkFail, message(r))
 	}
 	got := run(dir, cfg.ourRun, nil, filepath.Join(dir, "gaston"))
@@ -198,10 +203,11 @@ func (cfg *config) check(dir string, seed int) verdict {
 	return v(same, "")
 }
 
-// seeds is the result of all of them: every seed in its own directory below
-// dir, which is removed again unless keep holds it for a difference.
-func (cfg *config) seeds(out io.Writer, dir string, first, last, jobs int, keep bool) (counts map[string]int, failed int, err error) {
-	counts = map[string]int{}
+// seeds is the verdict on each of them, in their order: every seed in its own
+// directory below dir, which is removed again unless keep holds it for a
+// difference.
+func (cfg *config) seeds(out io.Writer, dir string, first, last, jobs int, keep bool) (verdicts []verdict, err error) {
+	verdicts = make([]verdict, last-first+1)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	work := make(chan int)
@@ -220,27 +226,67 @@ func (cfg *config) seeds(out io.Writer, dir string, first, last, jobs int, keep 
 					}
 				}
 				mu.Lock()
+				verdicts[seed-first] = v
 				if e != nil {
 					err = e
-				} else {
-					counts[v.class]++
-					if v.class != same {
-						fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%d %s %s", v.seed, v.class, v.detail)))
-					}
-					if !v.passed() {
-						failed++
-					}
+				} else if v.class != same {
+					fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%d %s %s", v.seed, v.class, v.detail)))
 				}
 				mu.Unlock()
 			}
 		}()
 	}
-	for seed := first; seed <= last; seed++ {
-		work <- seed
+	for i := range verdicts {
+		work <- first + i
 	}
 	close(work)
 	wg.Wait()
-	return counts, failed, err
+	return verdicts, err
+}
+
+// count is how many seeds have each class, and how many of them failed.
+func count(verdicts []verdict) (counts map[string]int, failed int) {
+	counts = map[string]int{}
+	for _, v := range verdicts {
+		counts[v.class]++
+		if !v.passed() {
+			failed++
+		}
+	}
+	return counts, failed
+}
+
+// results is the file of -o: a line for each seed with its class.
+func results(verdicts []verdict) []byte {
+	var b bytes.Buffer
+	for _, v := range verdicts {
+		fmt.Fprintf(&b, "%d %s\n", v.seed, v.class)
+	}
+	return b.Bytes()
+}
+
+// worse prints the seeds that fail and did not in the results of an earlier
+// run, the file of -diff, and returns how many they are. A seed that the file
+// does not have counts as one that passed.
+func worse(out io.Writer, tracked []byte, verdicts []verdict) int {
+	before := map[string]verdict{}
+	for _, line := range strings.Split(string(tracked), "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 && slices.Contains(classes, fields[1]) {
+			before[fields[0]] = verdict{class: fields[1]}
+		}
+	}
+	n := 0
+	for _, v := range verdicts {
+		old, known := before[strconv.Itoa(v.seed)]
+		if !known {
+			old.class = same
+		}
+		if !v.passed() && old.passed() {
+			n++
+			fmt.Fprintf(out, "worse: %d: %s -> %s\n", v.seed, old.class, v.class)
+		}
+	}
+	return n
 }
 
 func parseSeeds(s string) (first, last int, err error) {
@@ -251,7 +297,7 @@ func parseSeeds(s string) (first, last int, err error) {
 	if first, err = strconv.Atoi(a); err == nil {
 		last, err = strconv.Atoi(b)
 	}
-	if err != nil || first < 0 || last < first {
+	if err != nil || first < 0 || last < first || last-first == math.MaxInt {
 		return 0, 0, fmt.Errorf("-seeds %q: want N or A-B", s)
 	}
 	return first, last, nil
@@ -294,10 +340,16 @@ func main() {
 		framecheck = flag.Bool("framecheck", false, "compile with GASTON_FRAMECHECK=1")
 		keep       = flag.Bool("keep", false, "keep the files of every seed that fails, and print where")
 		prof       = flag.String("profile", "default", "the `name` of what csmith is turned towards:"+profileHelp())
-		ref        = flag.String("cc", "build/musl-ref/sysroot/bin/musl-gcc", "the reference compiler")
+		ref        = flag.String("cc", "build/musl-ref/sysroot/bin/musl-gcc", "the reference compiler; with -macos, "+macCC)
 		headers    = flag.String("headers", "/usr/include/csmith", "csmith's `directory` of headers")
+		macos      = flag.Bool("macos", false, "on a Mac: compare the target for macOS, gaston "+macTarget+", with the cc of the Mac")
+		out        = flag.String("o", "", "write a line for each seed with its class to this `file`")
+		diff       = flag.String("diff", "", "compare with this `file` of an earlier -o; exit 1 only if a seed that passed there fails")
 	)
 	flag.Parse()
+	if *macos && !flagSet("cc") {
+		*ref = macCC
+	}
 	first, last, err := parseSeeds(*seeds)
 	if err != nil {
 		fatalf("%v", err)
@@ -311,11 +363,14 @@ func main() {
 	}
 	csmith, err := exec.LookPath("csmith")
 	if err != nil {
+		if *diff != "" {
+			fatalf("-diff requires csmith 2.3.0: %v", err)
+		}
 		fmt.Println("randprog: skipped: csmith is not installed, so no program was checked")
 		return
 	}
-	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" {
-		fatalf("the programs run on linux/arm64 only")
+	if host := map[bool]string{false: "linux", true: "darwin"}[*macos]; runtime.GOOS != host || runtime.GOARCH != "arm64" {
+		fatalf("the programs run on %s/arm64 only", host)
 	}
 
 	root, err := os.Getwd()
@@ -330,8 +385,15 @@ func main() {
 		fatalf("no reference compiler (third-party/musl/reference.sh makes it): %v", err)
 	}
 	musl := filepath.Join(root, "musl")
-	if _, err := os.Stat(filepath.Join(musl, "src")); err != nil {
+	if _, err := os.Stat(filepath.Join(musl, "src")); err != nil && !*macos {
 		fatalf("no musl sources (third-party/musl/fetch.sh): %v", err)
+	}
+	// Read before the run, which -o may point at the same file.
+	var tracked []byte
+	if *diff != "" {
+		if tracked, err = os.ReadFile(*diff); err != nil {
+			fatalf("%v", err)
+		}
 	}
 	base := filepath.Join(root, "build", "randprog")
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -346,17 +408,26 @@ func main() {
 	// csmith writes platform.info where it runs.
 	look := exec.Command(csmith, "--version")
 	look.Dir = dir
-	if version, err := look.Output(); err != nil || !bytes.Contains(version, []byte("csmith 2.3.0")) {
-		line, _, _ := strings.Cut(string(version), "\n")
+	version, err := look.Output()
+	line, _, _ := strings.Cut(string(version), "\n")
+	if err != nil || strings.TrimSpace(line) != "csmith 2.3.0" {
+		if *diff != "" {
+			fatalf("-diff requires csmith 2.3.0, got %q", line)
+		}
 		fmt.Printf("randprog: note: %q is not csmith 2.3.0, so a seed names another program than elsewhere\n", line)
 	}
+	lib := filepath.Join(dir, "musl")
 	cfg := &config{
-		csmith: csmith, ref: refPath,
-		gaston: filepath.Join(dir, "gaston"), lib: filepath.Join(dir, "musl"),
+		csmith: csmith, ref: refPath, refFlags: []string{"-static"},
+		gaston:      filepath.Join(dir, "gaston"),
 		headers:     []string{"-I", *headers},
 		gastonFlags: muslsrc.UserFlags(musl, filepath.Join(root, "third-party", "musl", "overlay")),
+		link:        []string{"-musl", "-link", "-o", "gaston", filepath.Join(lib, "crt1.o"), "p.o", filepath.Join(lib, "libmusl.a")},
 		framecheck:  *framecheck,
 		compile:     5 * time.Minute, refRun: 10 * time.Second, ourRun: time.Minute,
+	}
+	if *macos {
+		cfg.forMacOS()
 	}
 	cfg.csmithFlags = []string{"--no-float", "--no-packed-struct"}
 	if *float {
@@ -375,20 +446,36 @@ func main() {
 		cfg.csmithFlags = append(cfg.csmithFlags, "--probability-configuration", file)
 	}
 	mustRun(root, "go", "build", "-o", cfg.gaston, ".")
-	mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", cfg.lib, "-j", strconv.Itoa(max(*jobs, 1)))
+	if !*macos {
+		mustRun(root, "go", "run", "./cmd/muslbuild", "-gaston", cfg.gaston, "-out", lib, "-j", strconv.Itoa(max(*jobs, 1)))
+	}
 
 	start := time.Now()
-	counts, failed, err := cfg.seeds(os.Stdout, dir, first, last, *jobs, *keep)
+	verdicts, err := cfg.seeds(os.Stdout, dir, first, last, *jobs, *keep)
+	if err == nil && *out != "" {
+		err = rundir.ReplaceFile(*out, results(verdicts))
+	}
 	if err != nil {
 		fatalf("%v", err)
 	}
+	counts, failed := count(verdicts)
 	fmt.Printf("%s (%s)\n", summary(counts), time.Since(start).Round(time.Second))
 	if failed > 0 && *keep {
 		fmt.Printf("kept: %s\n", dir)
 	} else if err := os.RemoveAll(dir); err != nil {
 		fatalf("%v", err)
 	}
+	if *diff != "" {
+		failed = worse(os.Stdout, tracked, verdicts)
+		fmt.Printf("against %s: %d worse\n", *diff, failed)
+	}
 	if failed > 0 {
 		os.Exit(1)
 	}
+}
+
+// flagSet reports whether the command line has the flag.
+func flagSet(name string) (set bool) {
+	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
 }

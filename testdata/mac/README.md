@@ -60,6 +60,19 @@ but the two output functions of `testdata/abi/io.c`.
 - `TestMacOSTypesInCode`: `char`, `wchar_t` and `long double` in code and in
   constants, against clang.
 
+Three of the programs of `TestMacOSCallInterop` are about where the members of
+a structure are, which the caller and the one called must agree on as they
+do on the registers (#159). On macOS a bit-field without a name moves what
+follows it to a boundary of its type and does not align its structure, as it
+does by AAPCS64 (`nameless`); and a bit-field of a type that is aligned beyond
+its size stays where the last one ended if it still ends in the type
+(`overalign`). clang tests the fit before applying a field's own alignment,
+so a field may cross a container boundary. gcc can use a naturally positioned
+8-, 16-, 32- or 64-bit field directly even with an aligned typedef.
+On macOS a field with an alignment of its own beyond the limit of
+`#pragma pack` begins at the next bit (`packalign`). `types.c` asserts one case of each, so the clang of a Mac
+is asked as well.
+
 They are skipped where there is no clang (`apt-get install clang`). The
 workflow "AMD64" installs it and sets `GASTON_REQUIRE_CLANG`, with which they
 fail instead.
@@ -682,13 +695,31 @@ The tests are in `macdriver_test.go`.
 Real packages are built by `cmd/buildsys -macos`
 (`third-party/programs/README.md`).
 
+## The programs of others
+
+The tests above are written for the target. Three commands hold it against
+programs that were not, on a Mac, with the `cc` of the Mac as the reference
+(#159). Each has a job of the workflow, which fails when a result is worse
+than the tracked one, and the tracked results are the artifacts of such a job.
+
+- `cmd/progtest -macos`: real programs with their workloads
+  (`third-party/programs/README.md`, "On a Mac"; `results-macos.txt` there).
+- `cmd/conformance -macos`: the execution tests of c-testsuite, GCC and
+  TinyCC, linked by gaston and, with `-ld apple`, by Apple's linker
+  (`third-party/conformance/README.md`, "On a Mac"; `results-macos.txt` there,
+  and `TRIAGE.md` for what does not pass).
+- `cmd/randprog -macos`: random programs of csmith
+  (`third-party/programs/README.md`, "Random programs";
+  `third-party/programs/randprog-macos/`).
+
 ## The files
 
 | File | What it is |
 |---|---|
-| `types.c` | Assertions about the types that macOS has differently from Linux: `char`, `wchar_t`, `long double`, `int64_t`. One file is right for both targets. gaston checks it for both; gcc checks the Linux half (`GASTON_CHECK_GCC=1`), and clang the macOS half on a Mac. |
+| `types.c` | Assertions about the types that macOS has differently from Linux: `char`, `wchar_t`, `long double`, `int64_t`, and structures with bit-fields. One file is right for both targets. gaston checks it for both; gcc checks the Linux half (`GASTON_CHECK_GCC=1`), and clang the macOS half on a Mac. |
 | `clang-macros.txt` | What Apple's clang predefines for `arm64-apple-macos13`, printed on a Mac. `TestMacOSMacrosAsClang` requires that each macro gaston predefines for macOS has the value in this list, but for the exceptions that `mac_test.go` names with their reasons. |
 | `extend_*.c`, `valist_*.c`, `odd_*.c` | Programs in two files, one compiled by gaston and one by clang, for `TestMacOSCallInterop`: who extends a narrow argument; a `va_list` that one starts and the other reads; an argument of 16-byte alignment after an odd number of registers. |
+| `nameless*`, `overalign*`, `packalign*` | The same for the layout of structures, each with a header for its two files: bit-fields without a name, bit-fields of a type that is aligned beyond its size, and bit-fields with an alignment of their own under `#pragma pack`. |
 | `object.c` | One of each thing that an object file of macOS says otherwise than one of Linux, for `TestMacOSObjectFile`. |
 | `hello.c`, `libc_*.c` | Programs that call the C library of macOS; on a Mac only. |
 | `nested.c`, `nested.want` | Nested functions, and whether X18 kept its value through them. |
@@ -741,5 +772,4 @@ These come with the tickets that make something for them to test.
 - A flat namespace (`-flat_namespace`), in which a symbol is bound to
   whichever library has the name when the program runs.
 - Objective-C: its files, `-ObjC` and `-fobjc-*`.
-- A mode of `cmd/conformance` for this target, with clang as the reference and
-  a baseline of its own (#159).
+- The `ms_struct` layout of bit-fields, which clang has for arm64 (#181).

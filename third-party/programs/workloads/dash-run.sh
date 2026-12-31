@@ -211,7 +211,10 @@ for s in 1 2 3 9 15 137 143; do printf '%s ' $(kill -l $s); done; echo; kill -l 
 (i=0; while [ $i -lt 100000 ]; do i=$((i + 1)); done; exit 9) & p1=$!
 (exit 4) & p2=$!
 wait $p2; echo "second job $?"; wait $p1; echo "first job $?"; wait; echo "no jobs $?"
-(while :; do :; done) & p3=$!; kill -TERM $p3; wait $p3; echo "terminated job $?"
+# The shell names the signal on stderr if the job is still there when wait
+# asks for it, and says nothing if it has already seen it end: which of the
+# two is a matter of time, so the message is not kept.
+(while :; do :; done) & p3=$!; kill -TERM $p3; wait $p3 2>/dev/null; echo "terminated job $?"
 (set -e; false; echo "not reached"); echo "errexit status $?"
 (set -e; if false; then :; fi; false || true; ! false; echo "errexit spares conditions"); echo "status $?"
 (set -u; echo "$undefined_variable") 2>&1; echo "nounset $?"
