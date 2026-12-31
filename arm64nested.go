@@ -2,8 +2,6 @@
 // the frames around one, its trampoline, and a goto out of it.
 package main
 
-import "strings"
-
 // chainReg is the register that a nested function is called with the frame of
 // the enclosing one in: X18, as gcc has it, and X15 where X18 is the system's
 // and no program may change it. Only gaston's own functions call each other so:
@@ -15,22 +13,6 @@ func chainReg() int {
 	return 18
 }
 
-// frameOf returns the frame of the function in, laid out.
-func (g *elfGen) frameOf(in *nestInfo) *frame {
-	if in.fn == g.fn {
-		return g.fr
-	}
-	f := g.outerFrames[in.fn]
-	if f == nil {
-		f = buildFrame(in.fn)
-		if g.outerFrames == nil {
-			g.outerFrames = make(map[*IRFunc]*frame)
-		}
-		g.outerFrames[in.fn] = f
-	}
-	return f
-}
-
 // frameOfNest loads the frame base of the function to, the current one or one
 // around it, into rd. It may use X17.
 func (g *elfGen) frameOfNest(to *nestInfo, rd int) {
@@ -39,35 +21,11 @@ func (g *elfGen) frameOfNest(to *nestInfo, rd int) {
 		g.cb.emit(encADDimm(rd, regFP, 0))
 		return
 	}
-	g.loadMem(TypeLong, rd, g.frameBase(), g.fr.offsets[nestChain])
-	for in = in.parent; in != to; in = in.parent {
-		g.loadMem(TypeLong, rd, rd, g.frameOf(in).offsets[nestChain])
-	}
-}
-
-// outerFrame returns the enclosing function that has the variable name, and its
-// frame.
-func (g *elfGen) outerFrame(name string) (*nestInfo, *frame) {
-	if g.fn.nest != nil {
-		for in := g.fn.nest.parent; in != nil; in = in.parent {
-			if f := g.frameOf(in); f.has(name) {
-				return in, f
-			}
-		}
-	}
-	return nil, nil
-}
-
-// nestOf returns the nestInfo of the nested function name if it needs a chain.
-func (g *elfGen) nestOf(name string) *nestInfo {
-	for in := g.fn.nest; in != nil; in = in.parent {
-		for _, c := range in.children {
-			if c.chained && c.fn.Name == name {
-				return c
-			}
-		}
-	}
-	return nil
+	base := g.frameBase()
+	g.walkChain(to, func(offset int) {
+		g.loadMem(TypeLong, rd, base, offset)
+		base = rd
+	})
 }
 
 // emitChain loads X18 for a call of the function name, if that needs it.
@@ -116,18 +74,4 @@ func (g *elfGen) emitNonlocalGoto(q Quad) {
 	g.loadMem(TypeLong, regX16, regX9, g.frameOf(to).offsets[nestPad+q.Extra])
 	g.cb.emit(encADDimm(regFP, regX9, 0))
 	g.cb.emit(encBR(regX16))
-}
-
-// labelOf returns the code label of the user label whose IR label is extra: one
-// of this function or of one around it.
-func (g *elfGen) labelOf(extra string) string {
-	if in := g.fn.nest; in != nil {
-		if to := in.outer[strings.TrimPrefix(extra, "user_")]; to != nil {
-			if to.fn.SectionName != g.fn.SectionName {
-				panic(encError("the address of a label of the enclosing function, which is in another section"))
-			}
-			return codeLabel(to.fn.Name, extra)
-		}
-	}
-	return g.irLabel(extra)
 }

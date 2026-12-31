@@ -72,8 +72,8 @@ func (l probe2Link) apply(text []byte, off uint64, use relocUse, place, sym uint
 }
 
 // routines has a function that returns the flag, and what sets it to 42.
-func (l probe2Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
-	out := l.probeLink.routines(set, needs)
+func (l probe2Link) routines(set routineSet) []linkRoutine {
+	out := l.probeLink.routines(set)
 	if set != routinesHelpers {
 		return out
 	}

@@ -6,7 +6,8 @@ package main
 import "debug/elf"
 
 var arm64Target = &target{
-	name: "aarch64", alias: "arm64",
+	stack: stackLayout{record: 16, align: 16, slot: 8, vectorSave: vrSaveBytes, generalSave: grSaveBytes, trampoline: 32},
+	name:  "aarch64", alias: "arm64",
 	title:        "AArch64",
 	machine:      elf.EM_AARCH64,
 	emulations:   []string{"aarch64linux", "aarch64elf"},

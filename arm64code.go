@@ -23,8 +23,8 @@ const (
 )
 
 type branchFixup struct {
-	at    int       // instruction index holding the placeholder
-	label string    // target label name
+	at    int    // instruction index holding the placeholder
+	label string // target label name
 	kind  fixupKind
 }
 
@@ -71,22 +71,19 @@ type codeBuilder struct {
 	threadLocal     map[string]bool  // globals that are thread-local (tls.go)
 	tlsRefs         []tlsRef
 	refs            *symbolRefs // how the file refers to a symbol (pic.go); nil: directly
-	peepholeBarrier bool // set by defineLabel; cleared by emit
+	peepholeBarrier bool        // set by defineLabel; cleared by emit
 	// far makes conditional branches and label addresses reach any distance
 	// within the code, at the cost of longer sequences (see genFunc).
 	far bool
 }
 
 // newCodeBuilder returns an empty codeBuilder for code that refers to globals.
-func newCodeBuilder(globals []IRGlobal) *codeBuilder {
+func newCodeBuilder(threadLocal map[string]bool) *codeBuilder {
 	cb := &codeBuilder{
 		labels:      make(map[string]int),
 		funcEnds:    make(map[string]int),
 		addrUsed:    make(map[string]bool),
-		threadLocal: make(map[string]bool),
-	}
-	for _, g := range globals {
-		cb.threadLocal[g.Name] = g.IsThread
+		threadLocal: threadLocal,
 	}
 	return cb
 }
@@ -100,7 +97,7 @@ func (cb *codeBuilder) emit(w uint32) {
 // codeMark is a state of a codeBuilder that rollback returns to.
 type codeMark struct {
 	instrs, labels, fixups, addrRefs, externBLs, tlsRefs int
-	peepholeBarrier                                     bool
+	peepholeBarrier                                      bool
 }
 
 func (cb *codeBuilder) mark() codeMark {
@@ -152,8 +149,10 @@ func (cb *codeBuilder) emitMOVimm(rd int, val int64) {
 // value is already in the target register — and is dropped.
 //
 // STR and LDR to SP differ only in bit 22 (opc field):
-//   STR: 0xF9000000 | …   (bit 22 = 0)
-//   LDR: 0xF9400000 | …   (bit 22 = 1)
+//
+//	STR: 0xF9000000 | …   (bit 22 = 0)
+//	LDR: 0xF9400000 | …   (bit 22 = 1)
+//
 // So: the preceding STR encodes as ldrEnc ^ (1<<22).
 //
 // IMPORTANT: this optimization is only valid for straight-line code.

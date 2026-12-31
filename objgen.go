@@ -394,8 +394,9 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 
 	// ── code generation ────────────────────────────────────────────────────
 	// genSection generates the functions of one section, "" for .text.
+	tables := newCodeTables(irp)
 	genSection := func(section string, funcs []*IRFunc) (*codeResult, error) {
-		code, err := tgt.code.genCode(&codeInput{frames: frames, irp: irp, funcs: funcs, local: localFuncsBySection[section], refs: refs, unit: unit})
+		code, err := tgt.code.genCode(&codeInput{tables: tables, frames: frames, irp: irp, funcs: funcs, local: localFuncsBySection[section], refs: refs, unit: unit})
 		if err == nil && unit != nil {
 			unit.placeTargets(cmp.Or(section, ".text"), code)
 		}

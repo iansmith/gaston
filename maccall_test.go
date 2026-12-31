@@ -26,6 +26,8 @@ const macELFTarget = "arm64-apple-macos13-elf"
 // asSystem runs f with sys as the target.
 func asSystem(sys *system, f func() error) error {
 	defer func(sys *system, ld64 bool) { targetSystem, useLongDouble64 = sys, ld64 }(targetSystem, useLongDouble64)
+	defer func(prev *target) { tgt = prev }(tgt)
+	tgt = tgt.forSystem(sys)
 	targetSystem, useLongDouble64 = sys, sys.longDouble64
 	return f()
 }

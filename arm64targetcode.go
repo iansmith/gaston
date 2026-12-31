@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"io"
 )
 
@@ -25,31 +24,23 @@ func (arm64Code) vectorText(op string, elem TypeKind, bytes int) (string, int) {
 }
 
 func (arm64Code) genCode(in *codeInput) (*codeResult, error) {
-	cb := newCodeBuilder(in.irp.Globals)
+	cb := newCodeBuilder(in.program().threadLocal)
 	cb.refs = in.refs
 	gen := &elfGen{
 		cb: cb, frames: in.frames,
-		pendingParams: make([]paramArg, 0, 8),
-		globalKind:    globalKinds(in.irp),
-		isObjMode:     true,
-		localFuncs:    in.local,
-		structDefs:    in.irp.StructDefs,
-		unit:          in.unit,
-		asms:          in.irp.Asms,
+		pendingParams:  make([]paramArg, 0, 8),
+		functionLayout: functionLayout{globalKind: in.program().globalKind},
+		isObjMode:      true,
+		localFuncs:     in.local,
+		structDefs:     in.irp.StructDefs,
+		unit:           in.unit,
+		asms:           in.irp.Asms,
 	}
-	for _, fn := range in.funcs {
-		if err := gen.genFunc(fn); err != nil {
-			return nil, err
-		}
+	return in.generate(gen)
+}
+func (g *elfGen) finishSection() (*codeResult, error) {
+	if err := g.cb.applyFixups(); err != nil {
+		return nil, err
 	}
-	if err := cb.applyFixups(); err != nil {
-		where := "genObjectFile"
-		if len(in.funcs) > 0 && in.funcs[0].SectionName != "" {
-			where = fmt.Sprintf("genObjectFile custom section %q", in.funcs[0].SectionName)
-		}
-		return nil, fmt.Errorf("%s: %w", where, err)
-	}
-	res := cb.result()
-	res.align = sectionAlign(in.funcs)
-	return res, nil
+	return g.cb.result(), nil
 }

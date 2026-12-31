@@ -192,7 +192,7 @@ func (arm64Link) tpOffset(vaddr, _, align uint64) uint64 { return tpOffset(vaddr
 
 func (arm64Link) loader() string { return muslsrc.DefaultLoader }
 
-func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
+func (arm64Link) routines(set routineSet) []linkRoutine {
 	var out []linkRoutine
 	add := func(flag string, prims []muslPrim) {
 		for _, p := range prims {
@@ -205,15 +205,9 @@ func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
 		start := linkRoutine{name: muslEntry, refs: []string{"main", "exit", "__posix_stdio_init"},
 			inner:    []string{"_exit", exitFini, noExit, noStdioInit},
 			fallback: map[string]string{"exit": noExit, "__posix_stdio_init": noStdioInit},
-			code: func() (*codeResult, error) {
+			noMain:   "_exit", flag: lseFlagName, start: func(needs routineNeeds) (*codeResult, error) {
 				return emitPicolibcRuntime(needs.threads, needs.flag, needs.environ).linked()
 			}}
-		if needs.noStart {
-			start.fallback["main"] = "_exit" // for the unused _start
-		}
-		if needs.flag {
-			start.flag = lseFlagName
-		}
 		out = append(out, start)
 		// What <fenv.h> needs to reach FPCR and FPSR.
 		for _, p := range muslPrims {
@@ -222,23 +216,26 @@ func (arm64Link) routines(set routineSet, needs routineNeeds) []linkRoutine {
 			}
 		}
 	case routinesMusl:
-		for _, p := range muslPrims {
-			flag := ""
-			if p.name == muslEntry {
+		add("", muslPrims)
+		for i, p := range muslPrims {
+			if p.name != muslEntry {
+				continue
+			}
+			out[i].flag = lseFlagName
+			out[i].start = func(needs routineNeeds) (*codeResult, error) {
+				entry := p
 				body := p.emit
 				if needs.dynamic {
 					body = emitDynamicStart
 				}
-				p.emit = body
-				if needs.flag {
-					flag = lseFlagName
-					p.emit = func(cb *codeBuilder) {
+				entry.emit = func(cb *codeBuilder) {
+					if needs.flag {
 						emitLSEInit(cb)
-						body(cb)
 					}
+					body(cb)
 				}
+				return entry.routine().code()
 			}
-			add(flag, []muslPrim{p})
 		}
 	case routinesLoader:
 		add("", ldsoPrims)

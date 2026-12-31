@@ -29,6 +29,7 @@ import (
 
 // target is a machine, with Linux on it.
 type target struct {
+	stack      stackLayout
 	alias      string // alternate spelling in triples
 	name       string // the first part of its triples: "aarch64"
 	title      string // for people: "AArch64"
@@ -151,6 +152,7 @@ type codeArch interface {
 
 // codeInput is the code of one section.
 type codeInput struct {
+	tables *codeTables // shared by all sections of this translation unit
 	frames map[string]machoFrame
 	irp    *IRProgram
 	funcs  []*IRFunc
@@ -298,9 +300,8 @@ type cfiFacts struct {
 
 // asmOperandRules are what an asm statement of C may ask for.
 type asmOperandRules interface {
-	// constraint reads the constraint of an operand. output returns the output
-	// that a matching constraint names, or -1.
-	constraint(text string, isOutput bool, output func(name string) int) (asmConstraint, string)
+	// constraintLetter adds what a machine-specific letter allows, or sets other.
+	constraintLetter(a *asmAlt, ch byte)
 	// fits reports whether a constant is what the letter of a constraint takes.
 	fits(letter rune, v int64) bool
 	// text writes an operand that is in its place into the template. The label
@@ -359,7 +360,7 @@ type linkArch interface {
 	// loader is the path of musl's loader.
 	loader() string
 	// routines are the ones of a set that the linker can add to a program.
-	routines(set routineSet, needs routineNeeds) []linkRoutine
+	routines(set routineSet) []linkRoutine
 	// repairOption takes the option of the linker "--name" or "--name=value" if
 	// it is one about the faults of processors; known is false for all others.
 	repairOption(name, value string) (mode repairMode, known bool, err error)
@@ -510,6 +511,12 @@ type routineNeeds struct {
 // of pointerArraySections such as "__init_array_start", its flag, and with
 // routineNeeds.environ the program's "environ".
 type linkRoutine struct {
+	// noMain names the fallback for main when the entry point is unused.
+	noMain string
+	// start supplies the entry sequence for a program using the dynamic loader,
+	// thread storage or a processor feature flag. Only an entry has one.
+	start func(routineNeeds) (*codeResult, error)
+
 	name    string
 	aliases []string // further names of its first byte
 	inner   []string // labels within that C code refers to

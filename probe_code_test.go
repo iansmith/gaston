@@ -30,18 +30,11 @@ func (probeCodeArch) vectorText(op string, elem TypeKind, bytes int) (string, in
 
 type probeGen struct {
 	*probeCode
-	in      *codeInput
-	fn      *IRFunc
+	in *codeInput
+	functionLayout
 	globals map[string]IRGlobal
-	slots   map[string]probeSlot
-	frame   int
 	params  []IRAddr
 	errs    []error
-}
-
-type probeSlot struct {
-	off  int // below the frame pointer
-	kind TypeKind
 }
 
 func (probeCodeArch) genCode(in *codeInput) (*codeResult, error) {
@@ -49,54 +42,37 @@ func (probeCodeArch) genCode(in *codeInput) (*codeResult, error) {
 	for _, gl := range in.irp.Globals {
 		g.globals[gl.Name] = gl
 	}
-	for _, fn := range in.funcs {
-		g.function(fn)
-		if len(g.errs) > 0 {
-			return nil, fmt.Errorf("function '%s': %w", fn.Name, g.errs[0])
-		}
+	g.globalKind = in.program().globalKind
+	return in.generate(g)
+}
+
+func (g *probeGen) finishSection() (*codeResult, error) { return g.result() }
+
+func (g *probeGen) emitFunction(fn *IRFunc, label string, align int, far bool) (bool, error) {
+	g.function(fn, label, align)
+	if len(g.errs) != 0 {
+		return false, fmt.Errorf("function '%s': %w", fn.Name, g.errs[0])
 	}
-	return g.result()
+	return false, nil
 }
 
 func (g *probeGen) fail(format string, args ...any) {
 	g.errs = append(g.errs, fmt.Errorf("the probe has no "+format, args...))
 }
 
-func (g *probeGen) function(fn *IRFunc) {
-	g.fn, g.slots, g.frame, g.params = fn, map[string]probeSlot{}, 0, nil
+func (g *probeGen) function(fn *IRFunc, label string, align int) {
+	g.fn, g.fr, g.params = fn, buildFrame(fn), nil
 	if fn.IsVariadic || fn.HasVLA || fn.nest != nil || len(fn.Params) > 4 {
 		g.fail("function of this kind")
 		return
 	}
-	if fn.Align > leastAlign() { // an alignment that the source asks for
-		g.align = max(g.align, uint64(fn.Align))
-		g.items = append(g.items, probeItem{align: uint64(fn.Align)})
+	if align > leastAlign() {
+		g.items = append(g.items, probeItem{align: uint64(align)})
 	}
-	slot := func(name string, kind TypeKind, size, align int) {
-		g.frame = alignUp(g.frame+size, max(align, 1))
-		g.slots[name] = probeSlot{g.frame, kind}
-	}
-	for i, p := range fn.Params {
-		slot(p, fn.ParamType[i], 8, 8)
-	}
-	for _, l := range fn.Locals {
-		if l.Inline {
-			g.fail("aggregate '%s' in a frame", l.Name)
-			return
-		}
-		slot(l.Name, l.Type, l.Size, l.Align)
-	}
-	for _, q := range fn.Quads {
-		if _, ok := g.slots[q.Dst.Name]; q.Dst.Kind == AddrTemp && !ok {
-			slot(q.Dst.Name, TypeLong, 8, 8)
-		}
-	}
-	g.frame = alignUp(g.frame, 16)
-
-	g.label(funcLabel(fn.Name))
+	g.label(label)
 	g.add(probeInsn{op: opPush, a: probeFP})
 	g.add(probeInsn{op: opMov, a: probeFP, b: probeSP})
-	g.add(probeInsn{op: opAddi, a: probeSP, n: int64(-g.frame)})
+	g.add(probeInsn{op: opAddi, a: probeSP, n: int64(-g.fr.frameSize)})
 	for i, p := range fn.Params {
 		g.store(1+i, IRAddr{Kind: AddrLocal, Name: p})
 	}
@@ -104,7 +80,7 @@ func (g *probeGen) function(fn *IRFunc) {
 		g.quad(&fn.Quads[i])
 	}
 	g.leave() // where control only comes if there is no return
-	g.ends[funcLabel(fn.Name)] = len(g.items)
+	g.ends[label] = len(g.items)
 }
 
 func (g *probeGen) leave() {
@@ -135,12 +111,9 @@ func (g *probeGen) address(a IRAddr) {
 	gl, global := g.globals[a.Name]
 	switch {
 	case a.Kind != AddrGlobal:
-		s, ok := g.slots[a.Name]
-		if !ok {
-			g.fail("storage for '%s'", a.Name)
-		}
+		s := g.locate(a, TypeLong)
 		g.add(probeInsn{op: opMov, a: 5, b: probeFP})
-		g.add(probeInsn{op: opAddi, a: 5, n: int64(-s.off)})
+		g.add(probeInsn{op: opAddi, a: 5, n: int64(s.offset - g.fr.frameSize)})
 	case !global:
 		g.fail("variable '%s'", a.Name)
 	case gl.IsThread:
@@ -164,11 +137,8 @@ func (g *probeGen) size(kind TypeKind) byte {
 // thread-local one r0 and r1, which a store saves.
 func (g *probeGen) access(op byte, reg int, a IRAddr) {
 	if a.Kind != AddrGlobal {
-		s, ok := g.slots[a.Name]
-		if !ok {
-			g.fail("storage for '%s'", a.Name)
-		}
-		g.add(probeInsn{op: op + g.size(s.kind)&^(op>>1&4), a: reg, b: probeFP, n: int64(-s.off)})
+		s := g.locate(a, TypeLong)
+		g.add(probeInsn{op: op + g.size(s.kind)&^(op>>1&4), a: reg, b: probeFP, n: int64(s.offset - g.fr.frameSize)})
 		return
 	}
 	gl := g.globals[a.Name]

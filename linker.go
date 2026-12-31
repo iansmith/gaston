@@ -613,7 +613,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 
 	// Repeatedly scan undefined symbols in already-loaded objects; pull in any
 	// archive member that defines one.  Repeat until stable.
-	muslRoutines := tgt.link.routines(routinesMusl, routineNeeds{}) // for their names
+	muslRoutines := runtimeRoutines(routinesMusl, routineNeeds{}) // for their names
 	defined := make(map[string]bool)
 	addDefs := func(obj *objFile) {
 		for _, sym := range obj.syms {
@@ -719,7 +719,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	if runtime {
 		routines = selectDefault(objs, needs)
 	} else {
-		routines = selectRoutines(tgt.link.routines(routinesMusl, needs), objs, !opts.noStartFiles)
+		routines = selectRoutines(runtimeRoutines(routinesMusl, needs), objs, !opts.noStartFiles)
 	}
 
 	// Header: 64 bytes ELF + 4 × 56 bytes phdrs = 288 = 0x120, and one more

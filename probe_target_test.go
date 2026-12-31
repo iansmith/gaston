@@ -15,6 +15,7 @@ import (
 const probeMachineID = elf.Machine(0x7ab)
 
 var probeTarget = &target{
+	stack:      stackLayout{align: 16, slot: 8, trampoline: 24},
 	name:       "probe",
 	title:      "Probe",
 	machine:    probeMachineID,
@@ -237,34 +238,40 @@ func (probeLink) tpOffset(vaddr, size, align uint64) uint64 {
 
 func (probeLink) loader() string { return "/lib/ld-musl-probe.so.1" }
 
-func (probeLink) routines(set routineSet, needs routineNeeds) []linkRoutine {
+func (probeLink) routines(set routineSet) []linkRoutine {
 	start := linkRoutine{name: muslEntry, inner: []string{noExit}}
-	c := newProbeCode()
-	c.label(muslEntry)
 	switch set {
 	case routinesDefault:
 		start.refs, start.fallback = []string{"main", "exit"}, map[string]string{"exit": noExit}
-		if needs.noStart {
-			start.fallback["main"] = noExit
+		start.noMain = noExit
+		start.start = func(needs routineNeeds) (*codeResult, error) {
+			c := newProbeCode()
+			c.label(muslEntry)
+			if needs.threads {
+				c.refer(probeInsn{op: opMovi, a: 1}, rProbe32, 0, refVar, tpGlobalName)
+				c.add(probeInsn{op: opWrtp, a: 1})
+			}
+			c.refer(probeInsn{op: opCall}, rProbePLT32, -4, refCall, "main")
+			c.add(probeInsn{op: opMov, a: 1})
+			c.refer(probeInsn{op: opCall}, rProbePLT32, -4, refCall, "exit")
+			c.label(noExit)
+			c.add(probeInsn{op: opSys})
+			return c.result()
 		}
-		if needs.threads {
-			c.refer(probeInsn{op: opMovi, a: 1}, rProbe32, 0, refVar, tpGlobalName)
-			c.add(probeInsn{op: opWrtp, a: 1})
-		}
-		c.refer(probeInsn{op: opCall}, rProbePLT32, -4, refCall, "main")
-		c.add(probeInsn{op: opMov, a: 1})
-		c.refer(probeInsn{op: opCall}, rProbePLT32, -4, refCall, "exit")
-		c.label(noExit)
-		c.add(probeInsn{op: opSys})
 	case routinesMusl:
 		start.refs, start.inner = []string{muslStartC}, nil
-		c.add(probeInsn{op: opMov, a: 1, b: probeSP})
-		if needs.dynamic {
-			c.refer(probeInsn{op: opLea, a: 2}, rProbePC32, -4, refVar, "_DYNAMIC")
-		} else {
-			c.add(probeInsn{op: opMovi8, a: 2})
+		start.start = func(needs routineNeeds) (*codeResult, error) {
+			c := newProbeCode()
+			c.label(muslEntry)
+			c.add(probeInsn{op: opMov, a: 1, b: probeSP})
+			if needs.dynamic {
+				c.refer(probeInsn{op: opLea, a: 2}, rProbePC32, -4, refVar, "_DYNAMIC")
+			} else {
+				c.add(probeInsn{op: opMovi8, a: 2})
+			}
+			c.refer(probeInsn{op: opCall}, rProbePLT32, -4, refCall, muslStartC)
+			return c.result()
 		}
-		c.refer(probeInsn{op: opCall}, rProbePLT32, -4, refCall, muslStartC)
 	case routinesHelpers:
 		// What a program ends with, and a function that the compiler could call.
 		exit, triple := newProbeCode(), newProbeCode()
@@ -279,7 +286,7 @@ func (probeLink) routines(set routineSet, needs routineNeeds) []linkRoutine {
 	default:
 		return nil
 	}
-	start.code = c.result
+
 	return []linkRoutine{start}
 }
 
@@ -541,32 +548,15 @@ func (probeAsm) operands() asmOperandRules { return probeOperands{} }
 // and "l", as everywhere, the label of an asm goto.
 type probeOperands struct{}
 
-func (probeOperands) constraint(text string, isOutput bool, output func(string) int) (asmConstraint, string) {
-	c := asmConstraint{readWrite: strings.Contains(text, "+")}
-	if isOutput != strings.ContainsAny(text, "+=") {
-		return c, fmt.Sprintf("the constraint \"%s\" is not for this side", text)
+func (probeOperands) constraintLetter(a *asmAlt, ch byte) {
+	switch ch {
+	case 'a':
+		a.reg, a.among = true, []int{0}
+	case 'k':
+		a.imms += "k"
+	default:
+		a.other = string(ch)
 	}
-	alt := asmAlt{tie: -1}
-	for _, ch := range strings.TrimLeft(text, "+=&") {
-		switch {
-		case ch == 'r':
-			alt.reg = true
-		case ch == 'a':
-			alt.reg, alt.among = true, []int{0}
-		case ch == 'm':
-			alt.mem = true
-		case ch == 'i' || ch == 'k':
-			alt.imms += string(ch)
-		case ch >= '0' && ch <= '9':
-			if alt.tie = output(string(ch)); alt.tie < 0 {
-				return c, fmt.Sprintf("the constraint \"%s\" matches no output", text)
-			}
-		default:
-			alt.other = string(ch)
-		}
-	}
-	c.alts = []asmAlt{alt}
-	return c, ""
 }
 
 func (probeOperands) fits(letter rune, v int64) bool {

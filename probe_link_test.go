@@ -269,7 +269,7 @@ func probeLinkObjects(forms probeForms, objects ...[]byte) (*probeMachine, error
 			o.syms = append(o.syms, s)
 		}
 	}
-	for _, r := range tgt.link.routines(routinesHelpers, routineNeeds{}) {
+	for _, r := range runtimeRoutines(routinesHelpers, routineNeeds{}) {
 		if s := globals[r.name]; s != nil && !s.defined {
 			res, err := r.code()
 			if err != nil || len(res.refs) > 0 {

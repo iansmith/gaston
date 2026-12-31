@@ -312,11 +312,7 @@ func (o *options) chooseTarget() error {
 		}
 		return nil
 	}
-	mac := *tgt
-	mac.facts.charSigned = targetSystem.charSigned
-	mac.facts.wcharSigned = targetSystem.wchar == TypeInt
-	mac.facts.unnamedBits = !targetSystem.unnamedBitsNoAlign
-	tgt = &mac
+	tgt = tgt.forSystem(targetSystem)
 	if t.arch != "" && t.arch != "arm64" {
 		return fmt.Errorf("-arch %s: gaston makes code for arm64 only", t.arch)
 	}
@@ -517,4 +513,16 @@ func (s *system) macros() string {
 		"_HAVE_BUILTIN_EXPECT", "__HAVE_BUILTIN_EXPECT", "__PICOLIBC_FALLTHROUGH", "__GNUCLIKE_PRAGMA_DIAGNOSTIC",
 		"_ATTRIBUTE")
 	return b.String()
+}
+
+// forSystem overlays the system ABI on a private copy of the processor facts.
+func (t *target) forSystem(sys *system) *target {
+	if !sys.macos {
+		return t
+	}
+	mac := *t
+	mac.facts.charSigned = sys.charSigned
+	mac.facts.wcharSigned = sys.wchar == TypeInt
+	mac.facts.unnamedBits = !sys.unnamedBitsNoAlign
+	return &mac
 }

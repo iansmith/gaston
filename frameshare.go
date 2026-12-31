@@ -295,7 +295,7 @@ func tempLives(fn *IRFunc) []life {
 	lives := make([]life, 0, len(names))
 	for _, name := range names {
 		if u := uses[name]; !u.pinned {
-			lives = append(lives, life{name: name, from: u.first, to: u.last, size: 8, align: 8})
+			lives = append(lives, life{name: name, from: u.first, to: u.last, size: tgt.stack.slot, align: tgt.stack.slot})
 		}
 	}
 	return lives
@@ -454,7 +454,7 @@ func sharedLives(fn *IRFunc) []life {
 		if _, ok := bounded[loc.Name]; ok && loc.Dies > loc.Born {
 			l := life{
 				name: loc.Name, from: loc.Born, to: loc.Dies - 1,
-				size: alignUp(loc.Size, 8), align: max(loc.Align, 8),
+				size: alignUp(loc.Size, tgt.stack.slot), align: max(loc.Align, tgt.stack.slot),
 			}
 			if !strings.HasPrefix(loc.Name, "#") {
 				l.pool = poolVars

@@ -6,9 +6,6 @@ import "slices"
 
 type arm64Operands struct{}
 
-func (arm64Operands) constraint(text string, isOutput bool, output func(string) int) (asmConstraint, string) {
-	return parseConstraint(text, isOutput, output)
-}
 func (arm64Operands) fits(letter rune, v int64) bool { return asmImmediateFits(letter, v) }
 func (arm64Operands) text(p asmPlace, modifier byte) (string, bool) {
 	return p.text(modifier)

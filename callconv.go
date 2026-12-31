@@ -356,7 +356,7 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 		}
 	}
 
-	g.fr.named = alloc
+	g.named = alloc
 	if fn.IsVariadic && !targetSystem.variadicOnStack {
 		g.saveVarargs()
 	}

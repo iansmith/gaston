@@ -450,9 +450,9 @@ func (l *dynLinker) selectRoutines(libs []*sharedLib) {
 		l.flag = &dataChunk{section: ".bss", size: 1, align: 1, zero: true}
 	}
 	needs := routineNeeds{noStart: l.noStartFiles, flag: l.flag != nil, dynamic: true}
-	table := tgt.link.routines(routinesMusl, needs)
+	table := runtimeRoutines(routinesMusl, needs)
 	if loader {
-		table = append(table, tgt.link.routines(routinesLoader, needs)...)
+		table = append(table, runtimeRoutines(routinesLoader, needs)...)
 	}
 	l.routines = nil
 	for _, r := range selectRoutines(table, l.objs, l.d.executable() && !l.noStartFiles) {

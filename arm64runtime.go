@@ -9,9 +9,10 @@ package main
 // (sbrk_cur_brk == 0), discovers the current break via brk(0).
 //
 // Register plan:
-//   X19 = increment (saved)
-//   X20 = &sbrk_cur_brk
-//   X21 = old_brk
+//
+//	X19 = increment (saved)
+//	X20 = &sbrk_cur_brk
+//	X21 = old_brk
 func (g *elfGen) emitSbrkFn() {
 	cb := g.cb
 	cb.defineLabel("sbrk")
@@ -42,12 +43,12 @@ func (g *elfGen) emitSbrkFn() {
 	cb.emitB("sbrk_epilogue")
 
 	cb.defineLabel("sbrk_init_ok")
-	cb.emit(encMOVreg(regX21, regX0))       // X21 = discovered break
-	cb.emit(encSTRuoff(regX21, regX20, 0))  // store it
+	cb.emit(encMOVreg(regX21, regX0))      // X21 = discovered break
+	cb.emit(encSTRuoff(regX21, regX20, 0)) // store it
 
 	cb.defineLabel("sbrk_have_brk")
 	// if (increment == 0) return cur_brk
-	cb.emit(encMOVreg(regX0, regX21))       // X0 = cur_brk (return value)
+	cb.emit(encMOVreg(regX0, regX21)) // X0 = cur_brk (return value)
 	cb.emitCBZ(regX19, "sbrk_epilogue")
 
 	// new_brk = cur_brk + increment
@@ -57,16 +58,16 @@ func (g *elfGen) emitSbrkFn() {
 	// X0 = actual new break.  On Linux, if brk fails it returns the old break.
 	// Success: X0 >= X21 + X19.
 	cb.emit(encADDreg(regX1, regX21, regX19)) // X1 = requested new_brk
-	cb.emit(encCMPreg(regX0, regX1))           // cmp X0, X1
-	cb.emitBcond(condGE, "sbrk_ok")            // if actual >= requested, OK
+	cb.emit(encCMPreg(regX0, regX1))          // cmp X0, X1
+	cb.emitBcond(condGE, "sbrk_ok")           // if actual >= requested, OK
 
 	// failure: return -1
 	cb.emit(encMOVN(regX0, 0, 0))
 	cb.emitB("sbrk_epilogue")
 
 	cb.defineLabel("sbrk_ok")
-	cb.emit(encSTRuoff(regX0, regX20, 0))    // update sbrk_cur_brk = actual
-	cb.emit(encMOVreg(regX0, regX21))        // return old_brk
+	cb.emit(encSTRuoff(regX0, regX20, 0)) // update sbrk_cur_brk = actual
+	cb.emit(encMOVreg(regX0, regX21))     // return old_brk
 
 	cb.defineLabel("sbrk_epilogue")
 	cb.emit(encLDP(regX21, 22, regSP, 32))
@@ -108,12 +109,12 @@ func (g *elfGen) emitPosixSyscalls() {
 	// But glibc's open() wrapper uses openat internally.  For simplicity,
 	// ARM64 Linux doesn't have a plain "open" syscall — it only has openat (56).
 	// open(path, flags, mode) = openat(AT_FDCWD, path, flags, mode)
-	cb.emit(encMOVreg(regX3, regX2))  // mode → X3
-	cb.emit(encMOVreg(regX2, regX1))  // flags → X2
-	cb.emit(encMOVreg(regX1, regX0))  // pathname → X1
-	cb.emitMOVimm(regX0, 0)           // AT_FDCWD = -100
+	cb.emit(encMOVreg(regX3, regX2)) // mode → X3
+	cb.emit(encMOVreg(regX2, regX1)) // flags → X2
+	cb.emit(encMOVreg(regX1, regX0)) // pathname → X1
+	cb.emitMOVimm(regX0, 0)          // AT_FDCWD = -100
 	cb.emit(encSUBimm(regX0, regX0, 100))
-	cb.emitMOVimm(regX8, 56)          // openat
+	cb.emitMOVimm(regX8, 56) // openat
 	cb.emit(encSVC(0))
 	cb.emit(encRET())
 
@@ -174,9 +175,10 @@ func (g *elfGen) emitPosixSyscalls() {
 // those registers across function call boundaries.
 //
 // Offset layout (each slot is 8 bytes):
-//   0: X19   8: X20   16: X21   24: X22   32: X23   40: X24
-//  48: X25  56: X26   64: X27   72: X28   80: X29   88: X30/LR
-//  96: SP
+//
+//	 0: X19   8: X20   16: X21   24: X22   32: X23   40: X24
+//	48: X25  56: X26   64: X27   72: X28   80: X29   88: X30/LR
+//	96: SP
 //
 // See also: libc/setjmp_arm64.s — the canonical Plan 9 assembly source for this code.
 func (g *elfGen) emitSetjmpFns() {
@@ -185,37 +187,37 @@ func (g *elfGen) emitSetjmpFns() {
 	// setjmp(jmp_buf *env) → int
 	// X0 = env pointer on entry; returns 0.
 	cb.defineLabel("setjmp")
-	cb.emit(encSTP(19, 20, regX0, 0))           // STP X19,X20,[X0,#0]
-	cb.emit(encSTP(21, 22, regX0, 16))           // STP X21,X22,[X0,#16]
-	cb.emit(encSTP(23, 24, regX0, 32))           // STP X23,X24,[X0,#32]
-	cb.emit(encSTP(25, 26, regX0, 48))           // STP X25,X26,[X0,#48]
-	cb.emit(encSTP(27, 28, regX0, 64))           // STP X27,X28,[X0,#64]
-	cb.emit(encSTP(regFP, regLR, regX0, 80))     // STP X29,X30,[X0,#80] (FP, LR)
-	cb.emit(encADDimm(regX1, regSP, 0))          // MOV X1, SP  (ADD X1, SP, #0)
-	cb.emit(encSTRuoff(regX1, regX0, 96))        // STR X1,[X0,#96]  (save SP)
-	cb.emitMOVimm(regX0, 0)                      // MOV X0, #0  (return 0)
+	cb.emit(encSTP(19, 20, regX0, 0))        // STP X19,X20,[X0,#0]
+	cb.emit(encSTP(21, 22, regX0, 16))       // STP X21,X22,[X0,#16]
+	cb.emit(encSTP(23, 24, regX0, 32))       // STP X23,X24,[X0,#32]
+	cb.emit(encSTP(25, 26, regX0, 48))       // STP X25,X26,[X0,#48]
+	cb.emit(encSTP(27, 28, regX0, 64))       // STP X27,X28,[X0,#64]
+	cb.emit(encSTP(regFP, regLR, regX0, 80)) // STP X29,X30,[X0,#80] (FP, LR)
+	cb.emit(encADDimm(regX1, regSP, 0))      // MOV X1, SP  (ADD X1, SP, #0)
+	cb.emit(encSTRuoff(regX1, regX0, 96))    // STR X1,[X0,#96]  (save SP)
+	cb.emitMOVimm(regX0, 0)                  // MOV X0, #0  (return 0)
 	cb.emit(encRET())
 
 	// longjmp(jmp_buf *env, int val)
 	// X0 = env pointer, X1 = val; restores state and returns to setjmp caller.
 	// If val == 0, returns 1 instead (setjmp must not return 0 on the longjmp path).
 	cb.defineLabel("longjmp")
-	cb.emit(encMOVreg(regX3, regX0))             // MOV X3, X0  (save env ptr)
-	cb.emit(encMOVreg(regX2, regX1))             // MOV X2, X1  (save val)
-	cb.emit(encLDP(19, 20, regX3, 0))            // LDP X19,X20,[X3,#0]
-	cb.emit(encLDP(21, 22, regX3, 16))           // LDP X21,X22,[X3,#16]
-	cb.emit(encLDP(23, 24, regX3, 32))           // LDP X23,X24,[X3,#32]
-	cb.emit(encLDP(25, 26, regX3, 48))           // LDP X25,X26,[X3,#48]
-	cb.emit(encLDP(27, 28, regX3, 64))           // LDP X27,X28,[X3,#64]
-	cb.emit(encLDP(regFP, regLR, regX3, 80))     // LDP X29,X30,[X3,#80] (FP, LR)
-	cb.emit(encLDRuoff(regX1, regX3, 96))        // LDR X1,[X3,#96]
-	cb.emit(encADDimm(regSP, regX1, 0))          // MOV SP, X1  (ADD SP, X1, #0)
+	cb.emit(encMOVreg(regX3, regX0))         // MOV X3, X0  (save env ptr)
+	cb.emit(encMOVreg(regX2, regX1))         // MOV X2, X1  (save val)
+	cb.emit(encLDP(19, 20, regX3, 0))        // LDP X19,X20,[X3,#0]
+	cb.emit(encLDP(21, 22, regX3, 16))       // LDP X21,X22,[X3,#16]
+	cb.emit(encLDP(23, 24, regX3, 32))       // LDP X23,X24,[X3,#32]
+	cb.emit(encLDP(25, 26, regX3, 48))       // LDP X25,X26,[X3,#48]
+	cb.emit(encLDP(27, 28, regX3, 64))       // LDP X27,X28,[X3,#64]
+	cb.emit(encLDP(regFP, regLR, regX3, 80)) // LDP X29,X30,[X3,#80] (FP, LR)
+	cb.emit(encLDRuoff(regX1, regX3, 96))    // LDR X1,[X3,#96]
+	cb.emit(encADDimm(regSP, regX1, 0))      // MOV SP, X1  (ADD SP, X1, #0)
 	// CBNZ X2, +2: if val != 0, skip the "use 1" instruction.
 	// imm19=2 means jump 2 words forward (target is the MOV X0, X2 after the MOVZ).
-	cb.emit(encCBNZ(regX2, 2))                   // CBNZ X2, done
-	cb.emitMOVimm(regX2, 1)                      // MOV X2, #1  (val was 0; substitute 1)
+	cb.emit(encCBNZ(regX2, 2)) // CBNZ X2, done
+	cb.emitMOVimm(regX2, 1)    // MOV X2, #1  (val was 0; substitute 1)
 	// done:
-	cb.emit(encMOVreg(regX0, regX2))             // MOV X0, X2  (return val)
+	cb.emit(encMOVreg(regX0, regX2)) // MOV X0, X2  (return val)
 	cb.emit(encRET())
 }
 
@@ -295,8 +297,6 @@ func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
 	gen := &elfGen{
 		cb:            cb,
 		pendingParams: make([]paramArg, 0, 8),
-		isGlobalPtr:   make(map[string]bool),
-		funcRetType:   make(map[string]TypeKind),
 	}
 
 	// _start: environ = envp; __posix_stdio_init(); the constructors

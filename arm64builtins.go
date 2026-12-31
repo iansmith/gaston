@@ -11,10 +11,10 @@ import (
 
 // saveVarargs stores the argument registers that named parameters did not use.
 func (g *elfGen) saveVarargs() {
-	for i := g.fr.named.ngrn; i < 8; i++ {
+	for i := g.named.ngrn; i < 8; i++ {
 		g.storeMem(TypeLong, i, g.frameBase(), g.fr.grSave+8*i)
 	}
-	for i := g.fr.named.nsrn; i < 8; i++ {
+	for i := g.named.nsrn; i < 8; i++ {
 		g.fpMove(false, 16, i, g.frameBase(), g.fr.vrSave+16*i)
 	}
 }
@@ -23,7 +23,7 @@ func (g *elfGen) saveVarargs() {
 // Dst (optional) = address of the first unnamed integer argument.
 func (g *elfGen) emitVAStart(q Quad) {
 	const tmp = regX10
-	named := g.fr.named
+	named := g.named
 	g.load(q.Src1, regX9)
 	if targetSystem.variadicOnStack {
 		// All of them are on the stack, behind the named ones.

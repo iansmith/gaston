@@ -46,7 +46,6 @@ const (
 	nestPad      = "#pad."    // + the label: the address of its landing pad
 	nestSP       = "#nestsp." // + a number of live arrays: the stack pointer
 	nestPadLabel = "nonlocal_"
-	trampSize    = 32 // room for one, whatever the target: code, and two addresses
 
 	// clearCache is what gcc's own trampolines call when they are written. Where
 	// stores reach the instructions by themselves it does nothing.
@@ -336,11 +335,11 @@ func (fn *IRFunc) addTrampoline(in *nestInfo) {
 	slot := IRAddr{Kind: AddrLocal, Name: nestTramp + in.fn.Name}
 	temp := func(what string) IRAddr { return IRAddr{Kind: AddrTemp, Name: "#t" + what + "." + in.fn.Name} }
 	begin, end := temp("begin"), temp("end")
-	fn.Locals = append(fn.Locals, IRLocal{Name: slot.Name, Type: TypeIntArray, Size: trampSize, Align: 8, Inline: true})
+	fn.Locals = append(fn.Locals, IRLocal{Name: slot.Name, Type: TypeIntArray, Size: tgt.stack.trampoline, Align: 8, Inline: true})
 	code := []Quad{
 		{Op: IRTrampoline, Dst: slot, Extra: in.fn.Name},
 		{Op: IRGetAddr, Dst: begin, Src1: slot},
-		{Op: IRAdd, Dst: end, Src1: begin, Src2: constAddr(trampSize)},
+		{Op: IRAdd, Dst: end, Src1: begin, Src2: constAddr(tgt.stack.trampoline)},
 		{Op: IRParam, Src1: begin},
 		{Op: IRParam, Src1: end},
 		{Op: IRCall, Extra: clearCache, Src1: constAddr(2), Dst: temp("done"), TypeHint: TypeVoid},

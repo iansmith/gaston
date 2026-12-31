@@ -370,7 +370,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			}
 		}
 		var err string
-		if constraints[i], err = tgt.asm.operands().constraint(o.Name, i < stmt.outputs, output); err != "" {
+		if constraints[i], err = parseConstraint(o.Name, i < stmt.outputs, output); err != "" {
 			fail("%s", err)
 		} else if len(constraints[i].alts) != len(constraints[0].alts) {
 			fail("the operand constraints of an asm differ in the number of alternatives")
@@ -825,4 +825,57 @@ func (g *irGen) genAsm(n *Node) {
 		}
 	}
 	g.emitLabel(done)
+}
+
+// parseConstraint reads alternatives, operand matching and generic letters.
+func parseConstraint(text string, isOutput bool, output func(name string) int) (c asmConstraint, err string) {
+	rest := text
+	if isOutput {
+		switch {
+		case strings.Contains(rest, "+"):
+			c.readWrite = true
+		case !strings.Contains(rest, "="):
+			return c, fmt.Sprintf("asm output constraint \"%s\" lacks '='", text)
+		}
+	} else if strings.ContainsAny(rest, "=+&") {
+		return c, fmt.Sprintf("asm input operand has output constraint \"%s\"", text)
+	}
+	for _, alt := range strings.Split(rest, ",") {
+		a := asmAlt{tie: -1}
+		for i := 0; i < len(alt); i++ {
+			switch ch := alt[i]; {
+			case strings.IndexByte("=+&%?!^ ", ch) >= 0: // not about the place
+			case ch == '*': // about the choice of registers
+				i++
+			case ch == 'r':
+				a.reg = true
+			case ch == 'g':
+				a.reg, a.mem, a.imms = true, true, a.imms+"i"
+			case strings.IndexByte("moV", ch) >= 0:
+				a.mem = true
+			case ch == 'i' || ch == 'n':
+				a.imms += string(ch)
+			case ch >= '0' && ch <= '9' || ch == '[':
+				end := i + 1
+				if ch == '[' {
+					end = i + strings.IndexByte(alt[i:], ']') + 1
+				} else {
+					for end < len(alt) && alt[end] >= '0' && alt[end] <= '9' {
+						end++
+					}
+				}
+				if end <= i || isOutput {
+					return c, fmt.Sprintf("invalid asm constraint \"%s\"", text)
+				}
+				if a.tie = output(alt[i:end]); a.tie < 0 {
+					return c, fmt.Sprintf("asm input constraint \"%s\" matches no write-only output operand", text)
+				}
+				i = end - 1
+			default:
+				tgt.asm.operands().constraintLetter(&a, ch)
+			}
+		}
+		c.alts = append(c.alts, a)
+	}
+	return c, ""
 }

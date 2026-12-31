@@ -90,7 +90,7 @@ func selectRoutines(table []linkRoutine, objs []*objFile, startFiles bool) []lin
 // first one of the set, which every such program has, whoever refers to it, and
 // of the others those that objs need.
 func selectDefault(objs []*objFile, needs routineNeeds) []linkRoutine {
-	table := tgt.link.routines(routinesDefault, needs)
+	table := runtimeRoutines(routinesDefault, needs)
 	return append(table[:1:1], selectRoutines(table[1:], objs, false)...)
 }
 
@@ -107,7 +107,7 @@ type helperRoutines struct {
 func selectHelpers(objs []*objFile) helperRoutines {
 	var h helperRoutines
 	var table []linkRoutine
-	for _, r := range tgt.link.routines(routinesHelpers, routineNeeds{}) {
+	for _, r := range runtimeRoutines(routinesHelpers, routineNeeds{}) {
 		h.flag = cmp.Or(h.flag, r.flag)
 		if r.init {
 			h.init = append(h.init, r)
@@ -120,4 +120,36 @@ func selectHelpers(objs []*objFile) helperRoutines {
 	defined, referenced := linkNames(objs)
 	h.supply = h.flag != "" && !defined[h.flag] && (h.calls || referenced[h.flag])
 	return h
+}
+
+// runtimeRoutines binds the entry point and its fallback symbols for this
+// link. A target may reuse its table for links with different options.
+func runtimeRoutines(set routineSet, needs routineNeeds) []linkRoutine {
+	table := tgt.link.routines(set)
+	if set != routinesDefault && set != routinesMusl {
+		return table
+	}
+	for i, r := range table {
+		if r.name != muslEntry {
+			continue
+		}
+		table = slices.Clone(table)
+		if r.start != nil {
+			start := r.start
+			r.code = func() (*codeResult, error) { return start(needs) }
+		}
+		if !needs.flag {
+			r.flag = ""
+		}
+		if needs.noStart && r.noMain != "" {
+			r.fallback = maps.Clone(r.fallback)
+			if r.fallback == nil {
+				r.fallback = map[string]string{}
+			}
+			r.fallback["main"] = r.noMain
+		}
+		table[i] = r
+		break
+	}
+	return table
 }

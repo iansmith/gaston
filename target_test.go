@@ -161,7 +161,7 @@ func checkCodeResult(t *testing.T, irp *IRProgram, f *elf.File, section, name st
 func TestTargetRoutines(t *testing.T) {
 	for set := routinesDefault; set <= routinesHelpers; set++ {
 		for _, needs := range []routineNeeds{{}, {noStart: true}, {threads: true, environ: true, flag: true, dynamic: true}} {
-			routines := tgt.link.routines(set, needs)
+			routines := runtimeRoutines(set, needs)
 			if len(routines) == 0 {
 				t.Errorf("set %d is empty", set)
 			}
@@ -300,15 +300,15 @@ func withTarget(change func(t *target), f func()) {
 // register each.
 type fewRegisters struct{ asmOperandRules }
 
-func (r fewRegisters) constraint(text string, isOutput bool, output func(string) int) (asmConstraint, string) {
-	for letter, reg := range map[string]int{"a": 0, "D": 7} {
-		if plain := strings.TrimLeft(text, "=+"); plain == letter {
-			c, err := r.asmOperandRules.constraint(strings.Replace(text, letter, "r", 1), isOutput, output)
-			c.alts[0].among = []int{reg}
-			return c, err
-		}
+func (r fewRegisters) constraintLetter(a *asmAlt, ch byte) {
+	switch ch {
+	case 'a':
+		a.reg, a.among = true, []int{0}
+	case 'D':
+		a.reg, a.among = true, []int{7}
+	default:
+		r.asmOperandRules.constraintLetter(a, ch)
 	}
-	return r.asmOperandRules.constraint(text, isOutput, output)
 }
 
 type fewRegistersAsm struct{ asmArch }

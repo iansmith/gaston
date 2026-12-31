@@ -119,67 +119,27 @@ func calleeSaved(reg int) bool {
 	return reg >= 19 && reg <= 28 || reg >= vectorBase+8 && reg <= vectorBase+15
 }
 
-func parseConstraint(text string, isOutput bool, output func(name string) int) (c asmConstraint, err string) {
-	rest := text
-	if isOutput {
-		switch {
-		case strings.Contains(rest, "+"):
-			c.readWrite = true
-		case !strings.Contains(rest, "="):
-			return c, fmt.Sprintf("asm output constraint \"%s\" lacks '='", text)
-		}
-	} else if strings.ContainsAny(rest, "=+&") {
-		return c, fmt.Sprintf("asm input operand has output constraint \"%s\"", text)
+// constraintLetter adds the places allowed by one machine letter.
+func (arm64Operands) constraintLetter(a *asmAlt, ch byte) {
+	switch {
+	case ch == 'w':
+		a.vec = 32
+	case ch == 'x':
+		a.vec = 16
+	case ch == 'y':
+		a.vec = 8
+	case ch == 'X':
+		a.reg, a.vec, a.mem, a.imms = true, 32, true, a.imms+"iS"
+	case ch == 'S' || ch == 's':
+		a.imms += "S"
+	case ch == 'Q':
+		a.mem = true
+	case ch == 'Z': // zero, as xzr or wzr
+		a.imms += "Z"
+		a.inReg, a.regAs = 'Z', "xw"
+	case strings.IndexByte("IJKLMN", ch) >= 0:
+		a.imms += string(ch)
+	default:
+		a.other = string(ch)
 	}
-	for _, alt := range strings.Split(rest, ",") {
-		a := asmAlt{tie: -1}
-		for i := 0; i < len(alt); i++ {
-			switch ch := alt[i]; {
-			case strings.IndexByte("=+&%?!^ ", ch) >= 0: // not about the place
-			case ch == '*': // about the choice of registers
-				i++
-			case ch == 'r':
-				a.reg = true
-			case ch == 'w':
-				a.vec = 32
-			case ch == 'x':
-				a.vec = 16
-			case ch == 'y':
-				a.vec = 8
-			case ch == 'X':
-				a.reg, a.vec, a.mem, a.imms = true, 32, true, a.imms+"iS"
-			case ch == 'S' || ch == 's':
-				a.imms += "S"
-			case ch == 'g':
-				a.reg, a.mem, a.imms = true, true, a.imms+"i"
-			case strings.IndexByte("moVQ", ch) >= 0:
-				a.mem = true
-			case ch == 'Z': // zero, as xzr or wzr
-				a.imms += "Z"
-				a.inReg, a.regAs = 'Z', "xw"
-			case strings.IndexByte("inIJKLMN", ch) >= 0:
-				a.imms += string(ch)
-			case ch >= '0' && ch <= '9' || ch == '[':
-				end := i + 1
-				if ch == '[' {
-					end = i + strings.IndexByte(alt[i:], ']') + 1
-				} else {
-					for end < len(alt) && alt[end] >= '0' && alt[end] <= '9' {
-						end++
-					}
-				}
-				if end <= i || isOutput {
-					return c, fmt.Sprintf("invalid asm constraint \"%s\"", text)
-				}
-				if a.tie = output(alt[i:end]); a.tie < 0 {
-					return c, fmt.Sprintf("asm input constraint \"%s\" matches no write-only output operand", text)
-				}
-				i = end - 1
-			default:
-				a.other = string(ch)
-			}
-		}
-		c.alts = append(c.alts, a)
-	}
-	return c, ""
 }

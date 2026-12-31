@@ -151,8 +151,12 @@ int cold(void) { return f(two()); }
 // keeps three registers for the caller.
 type otherOperands struct{ asmOperandRules }
 
-func (o otherOperands) constraint(text string, isOutput bool, output func(string) int) (asmConstraint, string) {
-	return o.asmOperandRules.constraint(strings.ReplaceAll(text, "Q", "r"), isOutput, output)
+func (o otherOperands) constraintLetter(a *asmAlt, ch byte) {
+	if ch == 'Q' {
+		a.reg = true
+		return
+	}
+	o.asmOperandRules.constraintLetter(a, ch)
 }
 func (o otherOperands) text(p asmPlace, modifier byte) (string, bool) {
 	if modifier == 'k' {

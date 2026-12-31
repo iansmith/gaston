@@ -22,20 +22,16 @@ import (
 // elfGen translates one IRProgram to binary ARM64 code.
 type elfGen struct {
 	cb            *codeBuilder
-	pendingParams []paramArg         // params accumulate before each IRCall
-	cmpN          int                // counter for synthetic comparison labels
-	fn            *IRFunc
-	fr            *frame
-	isGlobalPtr   map[string]bool    // no longer read (globalKind has the type)
-	globalKind    map[string]TypeKind // declared kind of each global scalar; aggregates and 128-bit scalars are absent
-	funcRetType   map[string]TypeKind // function name → return type; no longer read (IRCall carries the type)
-	structDefs    map[string]*StructDef // struct type definitions
+	pendingParams []paramArg // params accumulate before each IRCall
+	cmpN          int        // counter for synthetic comparison labels
+	functionLayout
+	named      argAllocator          // state after the named arguments
+	structDefs map[string]*StructDef // struct type definitions
 	// ET_REL object-file mode:
 	isObjMode  bool
 	localFuncs map[string]bool // functions defined in this compilation unit
 	unit       *asmUnit        // the assembler of the text in the file, nil if there is none
 	asms       []*asmText      // of the statements that go to it
-	outerFrames map[*IRFunc]*frame // of functions around nested ones (nestedgen.go)
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
 	// What an unwinder needs of each function, by its label (machounwind.go);
 	// framed is the frame of the one being made, which emitPrologue says.
@@ -43,28 +39,11 @@ type elfGen struct {
 	framed machoFrame
 }
 
-// globalKinds returns the declared kind of each global that is a scalar held in
-// a register. Aggregates and 16-byte scalars but the default long double are left out.
-func globalKinds(irp *IRProgram) map[string]TypeKind {
-	kinds := make(map[string]TypeKind)
-	for _, gbl := range irp.Globals {
-		if _, scalar := scalarSize(gbl.Type); scalar && !isWide(gbl.Type) {
-			kinds[gbl.Name] = gbl.Type
-		}
-	}
-	return kinds
-}
-
 // newLabel returns a unique internal label for comparison temporaries.
 func (g *elfGen) newLabel() string {
 	l := fmt.Sprintf("gaston_%s_cmp%d", g.fn.Name, g.cmpN)
 	g.cmpN++
 	return l
-}
-
-// irLabel returns the label for an IR-level named label within a function.
-func (g *elfGen) irLabel(extra string) string {
-	return codeLabel(g.fn.Name, extra)
 }
 
 // ── load / store helpers ──────────────────────────────────────────────────────
@@ -210,29 +189,16 @@ func (g *elfGen) fpStoreMem(kind TypeKind, fd, base, off int) {
 // and the kind that its accesses have: the declared type of a scalar variable, or
 // def. It may use X9.
 func (g *elfGen) operand(addr IRAddr, def TypeKind) (base, off int, kind TypeKind) {
-	kind = def
+	loc := g.locate(addr, def)
+	base = g.frameBase()
 	if addr.Kind == AddrGlobal {
-		if k, ok := g.globalKind[addr.Name]; ok {
-			kind = k
-		}
-		g.cb.emitGlobalAddr(addr.Name) // X9 = &global
-		return regX9, 0, kind
+		g.cb.emitGlobalAddr(addr.Name)
+		base = regX9
+	} else if loc.outer != nil {
+		g.frameOfNest(loc.outer, regX9)
+		base = regX9
 	}
-	off, ok := g.fr.offsets[addr.Name]
-	if !ok {
-		if in, f := g.outerFrame(addr.Name); f != nil {
-			if k, ok := f.kind[addr.Name]; ok {
-				kind = k
-			}
-			g.frameOfNest(in, regX9)
-			return regX9, f.offsets[addr.Name], kind
-		}
-		panic(fmt.Sprintf("elfgen: no frame slot for %q in %s", addr.Name, g.fn.Name))
-	}
-	if k, ok := g.fr.kind[addr.Name]; ok {
-		kind = k
-	}
-	return g.frameBase(), off, kind
+	return base, loc.offset, loc.kind
 }
 
 // load emits instructions to load the value of addr into register rd (0..7).
@@ -370,18 +336,7 @@ func (g *elfGen) storageAddr(addr IRAddr, rd int) {
 // aggregate or 128-bit variable stands for that variable's address; any other
 // operand is a value holding the address. It uses X9.
 func (g *elfGen) aggregateBase(addr IRAddr, rd int) {
-	inline := false
-	switch addr.Kind {
-	case AddrGlobal:
-		_, scalar := g.globalKind[addr.Name]
-		inline = !scalar
-	case AddrLocal, AddrTemp:
-		inline = g.fr.isArrBase[addr.Name]
-		if _, f := g.outerFrame(addr.Name); f != nil && !g.fr.has(addr.Name) {
-			inline = f.isArrBase[addr.Name]
-		}
-	}
-	if inline {
+	if g.inlineAggregate(addr) {
 		g.storageAddr(addr, rd)
 	} else {
 		g.load(addr, rd)
@@ -445,49 +400,30 @@ func (g *elfGen) emitEpilogue() {
 
 // ── IR quad emission ──────────────────────────────────────────────────────────
 
-// genFunc emits the code of fn. A conditional branch or ADR reaches 1 MiB,
-// which is enough for nearly every function, so the code is first generated
-// with them. If one then does not reach its label, the function is generated
-// again with the far forms.
-//
-// An operand that an instruction cannot encode is an error that names fn.
-func (g *elfGen) genFunc(fn *IRFunc) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			e, ok := r.(encError)
-			if !ok {
-				panic(r)
-			}
-			err = fmt.Errorf("function '%s': cannot encode an instruction: %s", fn.Name, e)
-		}
-	}()
-	g.cb.alignCode(max(fn.Align, leastAlign()))
+// emitFunction retries with longer branches when a short one cannot reach.
+func (g *elfGen) emitFunction(fn *IRFunc, label string, align int, far bool) (bool, error) {
+	g.cb.alignCode(align)
 	m := g.cb.mark()
-	g.cb.far = false
-	g.genFuncBody(fn)
-	if g.cb.needsFar(m) {
+	g.cb.far = far
+	g.genFuncBody(fn, label)
+	if !far && g.cb.needsFar(m) {
 		g.cb.rollback(m)
-		g.cb.far = true
-		g.genFuncBody(fn)
-		g.cb.far = false
+		return true, nil
 	}
-	label := funcLabel(fn.Name)
-	if g.cb.funcEnds != nil {
-		g.cb.funcEnds[label] = len(g.cb.instrs)
-	}
+	g.cb.funcEnds[label] = len(g.cb.instrs)
 	if g.frames != nil {
 		g.frames[label] = g.framed
 	}
-	return nil
+	return false, nil
 }
 
-func (g *elfGen) genFuncBody(fn *IRFunc) {
+func (g *elfGen) genFuncBody(fn *IRFunc, label string) {
 	g.fn = fn
 	g.fr = buildFrame(fn)
 	g.cmpN = 0
 	g.pendingParams = g.pendingParams[:0]
 
-	g.cb.defineLabel(funcLabel(fn.Name))
+	g.cb.defineLabel(label)
 	g.emitPrologue(fn)
 
 	for i, q := range fn.Quads {
@@ -611,19 +547,19 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			// FMOV D0, X0; CNT V0.8B, V0.8B; ADDV B0, V0.8B; UMOV W0, V0.B[0]
 			g.load(q.Src1, regX0)
 			g.cb.emit(encFMOVfromGP(0, regX0)) // FMOV D0, X0
-			g.cb.emit(encCNT8B(0, 0))           // CNT  V0.8B, V0.8B
-			g.cb.emit(encADDVb(0, 0))           // ADDV B0, V0.8B
-			g.cb.emit(encUMOVb0(regX0, 0))      // UMOV W0, V0.B[0]
+			g.cb.emit(encCNT8B(0, 0))          // CNT  V0.8B, V0.8B
+			g.cb.emit(encADDVb(0, 0))          // ADDV B0, V0.8B
+			g.cb.emit(encUMOVb0(regX0, 0))     // UMOV W0, V0.B[0]
 			g.store(regX0, q.Dst)
 
 		case IRFfs:
 			// ffs(x) = 0 if x==0, else ctz(x)+1.
 			// ARM64: CMP X0,#0; RBIT X1,X0; CLZ X1,X1; ADD X1,X1,#1; CSEL X0,XZR,X1,EQ
 			g.load(q.Src1, regX0)
-			g.cb.emit(encCMPimm0(regX0))                      // CMP X0, #0  (Z=1 if x==0)
-			g.cb.emit(encRBIT(regX1, regX0))                  // RBIT X1, X0
-			g.cb.emit(encCLZ(regX1, regX1))                   // CLZ  X1, X1  (= ctz(x))
-			g.cb.emit(encADDimm(regX1, regX1, 1))             // ADD  X1, X1, #1
+			g.cb.emit(encCMPimm0(regX0))                     // CMP X0, #0  (Z=1 if x==0)
+			g.cb.emit(encRBIT(regX1, regX0))                 // RBIT X1, X0
+			g.cb.emit(encCLZ(regX1, regX1))                  // CLZ  X1, X1  (= ctz(x))
+			g.cb.emit(encADDimm(regX1, regX1, 1))            // ADD  X1, X1, #1
 			g.cb.emit(encCSEL(regX0, regXZR, regX1, condEQ)) // CSEL X0, XZR, X1, EQ
 			g.store(regX0, q.Dst)
 
@@ -632,8 +568,8 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			g.store128(regX0, regX1, q.Dst)
 
 		case IR128Add:
-			g.load128(q.Src1, regX0, regX1) // X0=lo1, X1=hi1
-			g.load128(q.Src2, regX2, regX3) // X2=lo2, X3=hi2
+			g.load128(q.Src1, regX0, regX1)         // X0=lo1, X1=hi1
+			g.load128(q.Src2, regX2, regX3)         // X2=lo2, X3=hi2
 			g.cb.emit(encADDS(regX0, regX0, regX2)) // X0 = lo1+lo2, flags
 			g.cb.emit(encADC(regX1, regX1, regX3))  // X1 = hi1+hi2+carry
 			g.store128(regX0, regX1, q.Dst)
@@ -739,9 +675,9 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IR128ULt:
 			g.emit128Cmp(q, false, condLO) // a < b: a-b, LO (C=0)
 		case IR128ULe:
-			g.emit128Cmp(q, true, condHS)  // a <= b: b-a, HS (C=1 = b>=a)
+			g.emit128Cmp(q, true, condHS) // a <= b: b-a, HS (C=1 = b>=a)
 		case IR128UGt:
-			g.emit128Cmp(q, true, condLO)  // a > b: b-a, LO (C=0 = b<a)
+			g.emit128Cmp(q, true, condLO) // a > b: b-a, LO (C=0 = b<a)
 		case IR128UGe:
 			g.emit128Cmp(q, false, condHS) // a >= b: a-b, HS (C=1)
 
@@ -749,9 +685,9 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IR128SLt:
 			g.emit128Cmp(q, false, condLT) // a < b: a-b, LT (N≠V)
 		case IR128SLe:
-			g.emit128Cmp(q, true, condGE)  // a <= b: b-a, GE (N=V = b>=a)
+			g.emit128Cmp(q, true, condGE) // a <= b: b-a, GE (N=V = b>=a)
 		case IR128SGt:
-			g.emit128Cmp(q, true, condLT)  // a > b: b-a, LT (N≠V = b<a)
+			g.emit128Cmp(q, true, condLT) // a > b: b-a, LT (N≠V = b<a)
 		case IR128SGe:
 			g.emit128Cmp(q, false, condGE) // a >= b: a-b, GE (N=V)
 
@@ -917,16 +853,16 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 			// alloca(size): allocate size bytes on the stack, 16-byte aligned.
 			// Src1 = byte count, Src2 = alignment if more than 16. Dst = frame slot for base pointer.
 			g.load(q.Src1, regX0)
-			g.cb.emit(encADDimm(regX0, regX0, 15))         // X0 += 15 (round-up bias)
-			g.cb.emitMOVimm(regX1, -16)                    // X1 = 0xFFFF…FFF0
-			g.cb.emit(encAND(regX0, regX0, regX1))         // X0 &= ~15 (align to 16)
-			g.cb.emit(encSUBext(regSP, regSP, regX0))      // SP -= aligned_size
-			g.cb.emit(encADDimm(regX0, regSP, 0))          // X0 = SP (alloca base)
+			g.cb.emit(encADDimm(regX0, regX0, 15))    // X0 += 15 (round-up bias)
+			g.cb.emitMOVimm(regX1, -16)               // X1 = 0xFFFF…FFF0
+			g.cb.emit(encAND(regX0, regX0, regX1))    // X0 &= ~15 (align to 16)
+			g.cb.emit(encSUBext(regSP, regSP, regX0)) // SP -= aligned_size
+			g.cb.emit(encADDimm(regX0, regSP, 0))     // X0 = SP (alloca base)
 			if q.Src2.IVal > 16 {
 				g.cb.emit(encANDimmAlign(regX0, regX0, q.Src2.IVal))
 				g.cb.emit(encADDimm(regSP, regX0, 0))
 			}
-			g.store(regX0, q.Dst)                          // save base in FP-relative slot
+			g.store(regX0, q.Dst) // save base in FP-relative slot
 
 		case IRStackSave:
 			g.cb.emit(encADDimm(regX0, regSP, 0))
@@ -966,9 +902,9 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRFIsNaN:
 			// __builtin_isnan(x): 1 if x is NaN, else 0.
 			// FCMP Dn, Dn sets V=1 (unordered) when x is NaN.
-			g.fpLoad(q.Src1, 0)                       // D0 = x
-			g.cb.emit(encFCMPD(0, 0))                 // FCMP D0, D0
-			g.cb.emit(encCSET(regX0, condVS))         // CSET X0, VS (1 if NaN)
+			g.fpLoad(q.Src1, 0)               // D0 = x
+			g.cb.emit(encFCMPD(0, 0))         // FCMP D0, D0
+			g.cb.emit(encCSET(regX0, condVS)) // CSET X0, VS (1 if NaN)
 			g.store(regX0, q.Dst)
 
 		case IRFBits:
@@ -990,16 +926,16 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRFCopySign:
 			// __builtin_copysign(mag, sgn): magnitude of Src1, sign of Src2.
 			// Splice the sign bit of Src2 onto the magnitude of Src1 via integer ops.
-			g.fpLoad(q.Src1, 0)                               // D0 = mag
-			g.fpLoad(q.Src2, 1)                               // D1 = sgn
-			g.cb.emit(encFMOVtoGP(regX0, 0))                 // X0 = bits(D0)
-			g.cb.emit(encFMOVtoGP(regX1, 1))                 // X1 = bits(D1)
-			g.cb.emit(encMOVZ(regX2, 0x8000, 48))            // X2 = sign bit mask (1<<63)
-			g.cb.emit(encAND(regX1, regX1, regX2))           // X1 &= sign mask
-			g.cb.emit(encMOVN(regX2, 0x8000, 48))            // X2 = ~(1<<63) = 0x7FFF...FFFF
-			g.cb.emit(encAND(regX0, regX0, regX2))           // X0 &= ~sign (clear sign of mag)
-			g.cb.emit(encORR(regX0, regX0, regX1))           // X0 = mag|sign
-			g.cb.emit(encFMOVfromGP(0, regX0))               // FMOV D0, X0
+			g.fpLoad(q.Src1, 0)                    // D0 = mag
+			g.fpLoad(q.Src2, 1)                    // D1 = sgn
+			g.cb.emit(encFMOVtoGP(regX0, 0))       // X0 = bits(D0)
+			g.cb.emit(encFMOVtoGP(regX1, 1))       // X1 = bits(D1)
+			g.cb.emit(encMOVZ(regX2, 0x8000, 48))  // X2 = sign bit mask (1<<63)
+			g.cb.emit(encAND(regX1, regX1, regX2)) // X1 &= sign mask
+			g.cb.emit(encMOVN(regX2, 0x8000, 48))  // X2 = ~(1<<63) = 0x7FFF...FFFF
+			g.cb.emit(encAND(regX0, regX0, regX2)) // X0 &= ~sign (clear sign of mag)
+			g.cb.emit(encORR(regX0, regX0, regX1)) // X0 = mag|sign
+			g.cb.emit(encFMOVfromGP(0, regX0))     // FMOV D0, X0
 			g.fpStore(0, q.Dst)
 
 		case IRFuncAddr:
@@ -1029,10 +965,10 @@ func (g *elfGen) emitArith(q Quad, enc func(rd, rn, rm int) uint32) {
 
 // emitMod emits: Dst = Src1 % Src2 using SDIV + MSUB.
 func (g *elfGen) emitMod(q Quad) {
-	g.load(q.Src1, regX0)                                 // X0 = a
-	g.load(q.Src2, regX1)                                 // X1 = b
-	g.cb.emit(encSDIV(regX2, regX0, regX1))              // X2 = a / b (signed)
-	g.cb.emit(encMSUB(regX0, regX2, regX1, regX0))       // X0 = a - X2*b
+	g.load(q.Src1, regX0)                          // X0 = a
+	g.load(q.Src2, regX1)                          // X1 = b
+	g.cb.emit(encSDIV(regX2, regX0, regX1))        // X2 = a / b (signed)
+	g.cb.emit(encMSUB(regX0, regX2, regX1, regX0)) // X0 = a - X2*b
 	g.store(regX0, q.Dst)
 }
 
@@ -1040,8 +976,8 @@ func (g *elfGen) emitMod(q Quad) {
 func (g *elfGen) emitUMod(q Quad) {
 	g.load(q.Src1, regX0)
 	g.load(q.Src2, regX1)
-	g.cb.emit(encUDIV(regX2, regX0, regX1))             // X2 = a / b (unsigned)
-	g.cb.emit(encMSUB(regX0, regX2, regX1, regX0))      // X0 = a - X2*b
+	g.cb.emit(encUDIV(regX2, regX0, regX1))        // X2 = a / b (unsigned)
+	g.cb.emit(encMSUB(regX0, regX2, regX1, regX0)) // X0 = a - X2*b
 	g.store(regX0, q.Dst)
 }
 
@@ -1056,10 +992,12 @@ func (g *elfGen) emitCmpBool(q Quad, cond int) {
 // emit128Cmp emits a branchless 128-bit comparison using SUBS + SBCS.
 //
 // For LT/LE (a < b, a <= b): compute a - b via SUBS a_lo, b_lo; SBCS a_hi, b_hi
-//   Then CSET with LO/LS (unsigned) or LT/LE (signed).
+//
+//	Then CSET with LO/LS (unsigned) or LT/LE (signed).
 //
 // For GT/GE (a > b, a >= b): equivalent to b < a / b <= a, so swap operands:
-//   SUBS b_lo, a_lo; SBCS b_hi, a_hi; CSET LO/LS (unsigned) or LT/LE (signed).
+//
+//	SUBS b_lo, a_lo; SBCS b_hi, a_hi; CSET LO/LS (unsigned) or LT/LE (signed).
 //
 // swapOps: true for GT/GE (swap Src1 and Src2 before subtraction).
 // finalCond: the ARM64 condition for the desired relation after the swap.

@@ -152,7 +152,7 @@ func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
 // onlyMemory reports whether the letter of a constraint is for operands in
 // memory and no others.
 func onlyMemory(letter rune) bool {
-	c, err := tgt.asm.operands().constraint("="+string(letter), true, func(string) int { return -1 })
+	c, err := parseConstraint("="+string(letter), true, func(string) int { return -1 })
 	if err != "" || len(c.alts) != 1 {
 		return false
 	}

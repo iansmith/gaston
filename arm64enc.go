@@ -12,11 +12,6 @@ import (
 	"math/bits"
 )
 
-// encError is the panic value of an encoder whose operand does not fit.
-type encError string
-
-func (e encError) Error() string { return string(e) }
-
 func encFail(format string, args ...any) uint32 {
 	panic(encError(fmt.Sprintf(format, args...)))
 }
