@@ -344,11 +344,30 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 	if f.got {
 		// The address of the symbol's entry in the table of addresses, or
 		// the distance to it from this place.
+		const sees = "'@GOT' is of a symbol that a linker sees, with nothing added"
+		entry := v.add
 		switch {
-		case v.add == nil || v.n != 0 || !a.namedByItself(v.add):
-			return asmErrorf(0, "'@GOT' is of a symbol that a linker sees, with nothing added")
+		case entry == nil || v.n != 0:
+			return asmErrorf(0, sees)
+		case entry.kind == asmLabelSym && entry.isLocalName():
+			// For a local label LLVM names the symbol that begins its
+			// atom, and the entry is that symbol's: the label has to
+			// be where the symbol is. (clang takes one that is further
+			// on, and the program then has the address of the symbol.)
+			var n int64
+			var err *asmError
+			if entry, err = a.named(entry, &n, false); err != nil {
+				return err
+			}
+			if n != 0 {
+				return asmErrorf(0, sees+": '%s' is %d bytes after '%s'", v.add, n, entry)
+			}
+		case !a.namedByItself(entry):
+			return asmErrorf(0, sees)
+		}
+		switch {
 		case v.sub == nil && f.size == 8:
-			rela(machRel(machoRelPointerToGot, 3), v.add, 0)
+			rela(machRel(machoRelPointerToGot, 3), entry, 0)
 		case v.sub != nil && f.size == 4 && v.sub.kind == asmLabelSym && v.sub.loc.frag.sec == sec && v.sub.loc.address() == at:
 			// What LLVM leaves in the place: where the symbol is in its
 			// section, if it is in this file, less where the place is in
@@ -357,7 +376,7 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 			if v.add.kind == asmLabelSym {
 				in += int64(v.add.loc.address())
 			}
-			rela(machRel(machoRelPointerToGot, 2), v.add, in)
+			rela(machRel(machoRelPointerToGot, 2), entry, in)
 		default:
 			return asmErrorf(0, "'@GOT' in data is the address of the entry in 8 bytes, or its distance from the place in 4: name@GOT - .")
 		}
@@ -369,17 +388,24 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 	s, d := v.add.aliased()
 	n := v.n + d
 	if v.sub == nil {
-		base, err := a.named(s, &n, f.size == 8)
-		switch {
-		case err != nil:
-			return err
-		case base != nil:
+		// In a section that is for a debugger by its attributes, as the
+		// entries for the unwinder are, LLVM names the section of a label
+		// and never a symbol: no symbol is looked for, which would keep
+		// one that the file does not need.
+		var base *asmSym
+		if s.kind != asmLabelSym || sec.mac == nil || sec.mac.flags&machoSecAttrDebug == 0 {
+			var err *asmError
+			if base, err = a.named(s, &n, f.size == 8); err != nil {
+				return err
+			}
+		}
+		if base != nil {
 			rela(machRel(machoRelUnsigned, log2), base, n)
-		default:
+		} else {
 			// The section and the place in it, which macho.go makes the
 			// address of.
 			to := s.loc.frag.sec
-			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: machRel(machoRelUnsigned, 3) | rMachLocal,
+			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: machRel(machoRelUnsigned, log2) | rMachLocal,
 				section: to.out, addend: int64(s.loc.address()) + n})
 		}
 		return nil
@@ -399,7 +425,11 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 		case !sym.isLocalName() || sym.inReloc:
 			bases[i] = sym
 		case sym.loc.frag.sec.atomizable():
-			bases[i] = a.atomAt(sym.loc, sym.seq)
+			// The assembly of a C file has no label at the start of a
+			// section until one is needed, as in named.
+			if bases[i] = a.atomAt(sym.loc, sym.seq); bases[i] == nil && !a.mac.file {
+				bases[i] = a.sectionLabel(sym.loc.frag.sec)
+			}
 		}
 		if bases[i] == nil {
 			return asmErrorf(0, "the difference with the local label '%s' needs a symbol before it in its section to name", sym)
@@ -701,7 +731,14 @@ func init() {
 		asmMacDirectives[name] = asmDirectives[name]
 	}
 	for name, d := range asmCFIDirectives {
-		asmMacDirectives[name] = d
+		asmMacDirectives[name] = func(a *assembler, s *asmScanner) *asmError {
+			// The compiler describes the enclosing C function. A second
+			// entry inside it would cover the rest of that function.
+			if a.statements > 0 {
+				return nil
+			}
+			return d(a, s)
+		}
 	}
 	for name, d := range map[string]asmDirective{
 		".section": (*assembler).directiveSection,

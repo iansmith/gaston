@@ -409,6 +409,10 @@ type elfGen struct {
 	asms       []*asmText      // of the statements that go to it
 	outerFrames map[*IRFunc]*frame // of functions around nested ones (nestedgen.go)
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
+	// What an unwinder needs of each function, by its label (machounwind.go);
+	// framed is the frame of the one being made, which emitPrologue says.
+	frames map[string]machoFrame
+	framed machoFrame
 }
 
 // newLabel returns a unique internal label for comparison temporaries.
@@ -834,8 +838,12 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 		g.genFuncBody(fn)
 		g.cb.far = false
 	}
+	label := funcLabel(fn.Name)
 	if g.cb.funcEnds != nil {
-		g.cb.funcEnds[funcLabel(fn.Name)] = len(g.cb.instrs)
+		g.cb.funcEnds[label] = len(g.cb.instrs)
+	}
+	if g.frames != nil {
+		g.frames[label] = g.framed
 	}
 	return nil
 }

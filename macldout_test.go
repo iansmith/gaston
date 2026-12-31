@@ -576,10 +576,28 @@ func checkMacProgram(t *testing.T, im *macImage, data []byte) *macProgram {
 
 	checkMacReferences(t, im, p)
 	checkMacSymbols(t, im, p)
+	checkMacUnwind(t, im, p) // macunwind_test.go
 	if !im.opts.noSignature {
 		checkMacSignature(t, im, p)
 	}
 	return p
+}
+
+// macLeads is what the reference r of section s is to: the address in the
+// program, or the name of a symbol of a library; and what the file calls it,
+// a section or a symbol.
+func macLeads(t *testing.T, im *macImage, s *macSection, r *macReloc) (to uint64, name, what string) {
+	t.Helper()
+	ref, to, _, err := im.resolve(s, r)
+	switch {
+	case err != nil:
+		t.Fatal(err)
+	case r.sym == nil:
+		return to, "", r.sect.String()
+	case ref.imported():
+		return 0, ref.g.name, ref.name()
+	}
+	return to, "", ref.name()
 }
 
 // checkMacReferences goes through every reference of every object file and
@@ -600,28 +618,8 @@ func checkMacReferences(t *testing.T, im *macImage, p *macProgram) {
 					t.Errorf("%s, section %s at %#x (%#x in the program), %s: %s", obj.name(), s, r.offset, place,
 						machoRelName(r.kind), fmt.Sprintf(format, args...))
 				}
-				// What it is to: the address in the program, or the name
-				// of a symbol of a library.
-				var to uint64
-				name, key := "", ""
-				if r.sym == nil {
-					to, key = r.sect.out.addr+r.sect.outOff+uint64(r.addend), fmt.Sprint(r.sect, r.addend)
-				} else {
-					ref, err := im.target(r.sym)
-					if err != nil {
-						t.Fatal(err)
-					}
-					key = fmt.Sprint(ref.name(), r.addend)
-					if ref.imported() {
-						name = ref.g.name
-					} else {
-						addr, _, err := im.addrOf(ref)
-						if err != nil {
-							t.Fatal(err)
-						}
-						to = addr + uint64(r.addend)
-					}
-				}
+				to, name, what := macLeads(t, im, s, &r)
+				key := fmt.Sprint(what, " ", r.addend)
 				// through says whether the entry slot of a table leads
 				// to it.
 				through := func(slot uint64) bool {
@@ -1105,7 +1103,7 @@ func firstLines(s string, n int) string {
 // (testdata/mac/ld/apple): nothing of a host is in it, so it is the same on
 // every host, which is what the test says. It changes when the linker lays a
 // program out in another way; the test prints the new one.
-const macKeptProgram = "e5b0df07fb02ac37e11ae42c8e2dfccc68ddc64f13108c35e29fafe85cb1d51d"
+const macKeptProgram = "4062d3945d6ef582b89a726dfc935b1217e477575e48efc838329dec1246e0a0"
 
 // TestMacOSLinkSameBytes: the same inputs give the same program, whatever
 // host the linker runs on.
@@ -1184,6 +1182,18 @@ func TestMacOSLinkOptions(t *testing.T) {
 		p := checkMacProgram(t, im, data)
 		if _, ok := p.edit[machoLCCodeSignature]; ok {
 			t.Error("with -no_adhoc_codesign the program has a signature")
+		}
+	})
+	t.Run("no table for the unwinder", func(t *testing.T) {
+		im, data := linkForTest(t, base(), files...)
+		if p := checkMacProgram(t, im, data); p.file.Section(machoUnwindInfo.name) == nil {
+			t.Fatal("the program has no __unwind_info to leave out")
+		}
+		opts := base()
+		opts.noUnwind = true
+		im, data = linkForTest(t, opts, files...)
+		if p := checkMacProgram(t, im, data); p.file.Section(machoUnwindInfo.name) != nil {
+			t.Error("with -no_compact_unwind the program has __unwind_info")
 		}
 	})
 	t.Run("entry", func(t *testing.T) {

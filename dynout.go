@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"debug/elf"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/bits"
 	"os"
@@ -1087,11 +1088,28 @@ func (l *dynLinker) fillSymbols() {
 
 // ── .eh_frame_hdr ─────────────────────────────────────────────────────────
 
-// ehRecords goes through the unwind information of gcc's objects and calls f
-// with the offsets of each FDE and of the address of the code in it. It
-// reports whether it understands all of it: addresses that are relative to
-// their place, in 32 bits, which is all that gcc writes.
-func ehRecords(data []byte, f func(fde, pc int)) bool {
+// ehCIE is what a record of unwind information that others share (a CIE) says
+// of how they are written.
+type ehCIE struct {
+	begins     byte // how the address of the code is written
+	routine    byte // how the address of the routine for handlers is written
+	hasRoutine bool
+}
+
+// What ehRecords does not read.
+var (
+	errEHCutShort = errors.New("a record is cut short")
+	errEHNoShared = errors.New("the record of a function refers to none that it shares")
+	errEHUnread   = errors.New("a shared record says what is not read")
+)
+
+// ehRecords goes through unwind information (.eh_frame, and __eh_frame of
+// macOS) and calls f with the offsets of each FDE and of the address of the
+// code in it. reads says of a CIE whether the caller reads the FDEs that are
+// written as it says. An error is what is not understood, and where: the
+// linker for ELF then leaves the section alone, and the one for macOS
+// refuses the file.
+func ehRecords(data []byte, reads func(ehCIE) bool, f func(fde, pc int)) (int, error) {
 	le := binary.LittleEndian
 	cies := map[int]bool{}
 	for at := 0; at+4 <= len(data); {
@@ -1101,23 +1119,26 @@ func ehRecords(data []byte, f func(fde, pc int)) bool {
 			continue
 		}
 		if size < 4 || size > len(data)-at-4 {
-			return false
+			return at, fmt.Errorf("a record of %d bytes, which does not fit", size)
 		}
 		rec := data[at+4 : at+4+size]
 		if id := int(le.Uint32(rec)); id != 0 {
-			if !cies[at+4-id] || size < 12 {
-				return false
+			switch {
+			case !cies[at+4-id]:
+				return at, errEHNoShared
+			case size < 12:
+				return at, errEHCutShort
 			}
 			f(at, at+8)
 		} else {
 			// version, augmentation string, two LEB128 numbers and a register,
 			// then the length of the augmentation data and the data.
 			if size < 9 || rec[4] != 1 && rec[4] != 3 {
-				return false
+				return at, errEHUnread
 			}
 			aug, rest, ok := bytes.Cut(rec[5:], []byte{0})
 			if !ok || len(aug) == 0 || aug[0] != 'z' {
-				return false
+				return at, errEHUnread
 			}
 			skip := func() {
 				for len(rest) > 0 && rest[0]&0x80 != 0 {
@@ -1128,35 +1149,44 @@ func ehRecords(data []byte, f func(fde, pc int)) bool {
 			for range 4 { // alignment of code and data, return register, length
 				skip()
 			}
+			var cie ehCIE
 			good := false
 			for _, c := range aug[1:] {
 				if len(rest) == 0 {
-					return false
+					return at, errEHCutShort
 				}
 				switch c {
 				case 'R':
-					good = rest[0] == 0x1b // DW_EH_PE_pcrel | DW_EH_PE_sdata4
+					cie.begins, good = rest[0], true
 					rest = rest[1:]
 				case 'L':
 					rest = rest[1:]
 				case 'P':
-					if rest[0]&0xf != 0xb || len(rest) < 5 { // 4 bytes
-						return false
+					n := cfiPointerSize(rest[0])
+					if n == 0 || len(rest) < 1+n {
+						return at, errEHUnread
 					}
-					rest = rest[5:]
+					cie.routine, cie.hasRoutine = rest[0], true
+					rest = rest[1+n:]
 				case 'S', 'B':
 				default:
-					return false
+					return at, errEHUnread
 				}
 			}
-			if !good {
-				return false
+			if !good || !reads(cie) {
+				return at, errEHUnread
 			}
 			cies[at] = true
 		}
 		at += 4 + size
 	}
-	return true
+	return 0, nil
+}
+
+// elfReadsCIE: addresses that are relative to their place, in 32 bits, which
+// is all that gcc writes.
+func elfReadsCIE(c ehCIE) bool {
+	return c.begins == 0x1b && (!c.hasRoutine || c.routine&0xf == 0xb) // DW_EH_PE_pcrel | DW_EH_PE_sdata4
 }
 
 // countFDEs makes .eh_frame_hdr if there is unwind information, and ends that.
@@ -1172,7 +1202,7 @@ func (l *dynLinker) countFDEs() {
 		return
 	}
 	n := 0
-	if !ehRecords(eh.data, func(int, int) { n++ }) {
+	if _, err := ehRecords(eh.data, elfReadsCIE, func(int, int) { n++ }); err != nil {
 		return
 	}
 	l.ehFDEs = n
@@ -1187,7 +1217,7 @@ func (l *dynLinker) fillEhFrameHdr() error {
 	eh, hdr := l.byName[".eh_frame"], l.byName[".eh_frame_hdr"]
 	type entry struct{ pc, fde int32 }
 	var table []entry
-	ehRecords(eh.data, func(fde, pc int) {
+	ehRecords(eh.data, elfReadsCIE, func(fde, pc int) {
 		at := eh.addr + uint64(pc)
 		start := at + uint64(int64(int32(le.Uint32(eh.data[pc:]))))
 		table = append(table, entry{int32(start - hdr.addr), int32(eh.addr + uint64(fde) - hdr.addr)})

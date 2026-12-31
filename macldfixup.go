@@ -56,40 +56,48 @@ type macFixup struct {
 	addend int64      // with a number added to it
 }
 
+// resolve finds what the reference r of section s is to: ref for a symbol,
+// and unless a library has it the address in the program, with the number
+// that the reference adds.
+func (im *macImage) resolve(s *macSection, r *macReloc) (ref macRef, value uint64, abs bool, err error) {
+	if r.sym == nil {
+		if r.sect.out == nil {
+			return ref, 0, false, s.errorf(r.offset, "a reference into section %s, which is not part of a program", r.sect)
+		}
+		return ref, r.sect.out.addr + r.sect.outOff + uint64(r.addend), false, nil
+	}
+	if ref, err = im.named(s, r, r.sym); err != nil || ref.imported() {
+		return ref, uint64(r.addend), false, err
+	}
+	value, abs, err = im.addrOf(ref)
+	return ref, value + uint64(r.addend), abs, err
+}
+
+// named is what the reference r of section s is to where it names sym.
+//
+// What __eh_frame says of a function it says of the code of its own file. A
+// weak definition that another file's replaced is in the program still, as
+// code that nothing calls, and its entry stays the entry of that code: with
+// the address of the definition that is called, the entry would describe that
+// one, with the length and the frame of this.
+func (im *macImage) named(s *macSection, r *macReloc, sym *macSymbol) (macRef, error) {
+	if s.is(machoEHFrame) && r.kind == machoRelUnsigned && sym.kind == macDefined {
+		return macRef{sym: sym}, nil
+	}
+	return im.target(sym)
+}
+
 // relocate sets the references of the section s of an object file in out,
 // which is its bytes in the program.
 func (im *macImage) relocate(s *macSection, out []byte) error {
 	base := s.out.addr + s.outOff
 	for i := range s.relocs {
 		r := &s.relocs[i]
-		fail := func(format string, args ...any) error {
-			return fmt.Errorf("linker: %s: section %s, at %#x: %s", s.obj.name(), s, r.offset, fmt.Sprintf(format, args...))
-		}
 		at, place := out[r.offset:], base+r.offset
-
-		// What is referred to, and its address where the program has it.
-		var ref macRef
-		var addr uint64
-		var abs bool
-		name := ""
-		switch {
-		case r.sym == nil:
-			addr, name = r.sect.out.addr+r.sect.outOff, r.sect.String()
-		default:
-			var err error
-			if ref, err = im.target(r.sym); err != nil {
-				return err
-			}
-			name = "'" + ref.name() + "'"
-			if !ref.imported() {
-				if addr, abs, err = im.addrOf(ref); err != nil {
-					return err
-				}
-			}
+		ref, value, abs, err := im.resolve(s, r)
+		if err != nil {
+			return err
 		}
-		value := addr + uint64(r.addend)
-
-		var err error
 		switch r.kind {
 		case machoRelUnsigned:
 			err = im.pointer(s, r, at, place, ref, value, abs)
@@ -146,7 +154,13 @@ func (im *macImage) relocate(s *macSection, out []byte) error {
 			err = fmt.Errorf("%s is not linked", machoRelName(r.kind))
 		}
 		if err != nil {
-			return fail("%s to %s: %v", machoRelName(r.kind), name, err)
+			var name string
+			if r.sym != nil {
+				name = "'" + ref.name() + "'"
+			} else {
+				name = r.sect.String()
+			}
+			return s.errorf(r.offset, "%s to %s: %v", machoRelName(r.kind), name, err)
 		}
 	}
 	return nil
@@ -166,7 +180,7 @@ func (im *macImage) pointer(s *macSection, r *macReloc, at []byte, place uint64,
 		return nil
 	}
 	if r.minus != nil {
-		m, err := im.target(r.minus)
+		m, err := im.named(s, r, r.minus)
 		if err != nil {
 			return err
 		}

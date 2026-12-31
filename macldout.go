@@ -32,8 +32,8 @@
 //
 // The sections of the object files are joined whole, in the order of the
 // command: nothing is merged (two equal string literals stay two) and nothing
-// that is not referred to is left out. What a debugger and the unwinder read
-// is not copied (GAST-160).
+// that is not referred to is left out. What a debugger reads is not copied.
+// What the unwinder reads is made into one table (macldunwind.go).
 //
 // A library that programs are linked with (-dylib) and a plug-in that a
 // program loads when it runs (-bundle) are the same file with three
@@ -129,6 +129,8 @@ func (s *macOutSection) zerofill() bool { return machoZeroType(s.flags) }
 
 func (s *macOutSection) String() string { return s.seg + "," + s.name }
 
+func (s *macOutSection) is(k machoSectionKind) bool { return s.seg == k.seg && s.name == k.name }
+
 // macOutSegment is a segment of the program.
 type macOutSegment struct {
 	name              string
@@ -203,6 +205,7 @@ type macImage struct {
 	exportOnly, exportNot macNameSet
 	linkedit              macOutSegment
 	edit                  macEdit
+	unwind                macUnwind // the table for the unwinder (macldunwind.go)
 }
 
 const (
@@ -275,17 +278,9 @@ func macBuildProgram(link *macLink, opts macLinkOptions) (*macImage, []byte, err
 
 // macLinked reports whether a section of an object file is part of the
 // program. What a debugger reads stays in the object files, as with the
-// linker of a Mac; the tables for the unwinder are not made yet (GAST-160),
-// and without them what they are made from is of no use.
-func macLinked(s *macSection) bool {
-	switch {
-	case s.debug():
-		return false
-	case s.seg == "__LD" && s.name == "__compact_unwind", s.seg == "__TEXT" && s.name == "__eh_frame":
-		return false
-	}
-	return true
-}
+// linker of a Mac. So does __LD,__compact_unwind, whatever its attributes:
+// the linker makes the table for the unwinder of it (macldunwind.go).
+func macLinked(s *macSection) bool { return !s.debug() && !s.is(machoCompactUnwind) }
 
 // macOutName is the segment and the name that a section of an object file has
 // in the program. The constants that hold addresses are of __DATA in an
@@ -382,6 +377,10 @@ func (im *macImage) collect() error {
 			}
 		}
 	}
+	// The table for the unwinder, whose routines have entries in the GOT.
+	if err := im.collectUnwind(); err != nil {
+		return err
+	}
 	if n := len(im.stubs.refs); n > 0 {
 		im.stubs.sec = im.section("__TEXT", "__stubs", machoSecSymbolStubs|machoSecCode)
 		im.stubs.sec.align, im.stubs.sec.size, im.stubs.sec.reserved2 = 4, uint64(n)*macStubLen, macStubLen
@@ -422,14 +421,12 @@ func (im *macImage) target(s *macSymbol) (macRef, error) {
 
 // scan finds what the reference r of section s needs of the tables.
 func (im *macImage) scan(s *macSection, r *macReloc) error {
-	fail := func(format string, args ...any) error {
-		return fmt.Errorf("linker: %s: section %s, at %#x: %s", s.obj.name(), s, r.offset, fmt.Sprintf(format, args...))
-	}
+	fail := func(format string, args ...any) error { return s.errorf(r.offset, format, args...) }
 	if r.sym == nil {
-		if r.sect.out == nil {
-			return fail("a reference into section %s, which is not part of a program", r.sect)
-		}
-		return nil
+		// A reference into a section that the program does not have is
+		// an error, which resolve has.
+		_, _, _, err := im.resolve(s, r)
+		return err
 	}
 	ref, err := im.target(r.sym)
 	if err != nil {
@@ -508,6 +505,10 @@ func macSectionRank(o *macOutSection) int {
 		return -2
 	case o.kind() == machoSecSymbolStubs, o.kind() == machoSecNonLazyPointers:
 		return -1
+	case o.is(machoUnwindInfo):
+		return 1 // after the constants, as the linker of a Mac has them
+	case o.is(machoEHFrame):
+		return 2
 	case o.kind() == machoSecTLVVariables:
 		return 1
 	case o.kind() == machoSecTLVPointers:
@@ -761,7 +762,7 @@ func (im *macImage) fill() error {
 			im.fixups = append(im.fixups, macFixup{addr: at, target: addr})
 		}
 	}
-	return nil
+	return im.fillUnwind()
 }
 
 // sectionAt is the written section that has the address addr.
