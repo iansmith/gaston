@@ -2,9 +2,7 @@
 // in terms of the code that there is.
 package main
 
-import (
-	"io"
-)
+import "io"
 
 type arm64Code struct{}
 
@@ -24,12 +22,14 @@ func (arm64Code) vectorText(op string, elem TypeKind, bytes int) (string, int) {
 }
 
 func (arm64Code) genCode(in *codeInput) (*codeResult, error) {
-	cb := newCodeBuilder(in.program().threadLocal)
+	tables := in.program()
+	cb := newCodeBuilder(tables.threadLocal)
 	cb.refs = in.refs
 	gen := &elfGen{
-		cb: cb, frames: in.frames,
+		cb:             cb,
+		frames:         in.frames,
 		pendingParams:  make([]paramArg, 0, 8),
-		functionLayout: functionLayout{globalKind: in.program().globalKind},
+		functionLayout: functionLayout{globalKind: tables.globalKind},
 		isObjMode:      true,
 		localFuncs:     in.local,
 		structDefs:     in.irp.StructDefs,
@@ -38,6 +38,7 @@ func (arm64Code) genCode(in *codeInput) (*codeResult, error) {
 	}
 	return in.generate(gen)
 }
+
 func (g *elfGen) finishSection() (*codeResult, error) {
 	if err := g.cb.applyFixups(); err != nil {
 		return nil, err

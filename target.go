@@ -22,17 +22,16 @@ import (
 	"debug/elf"
 	"fmt"
 	"io"
-	"strings"
 
 	"gaston/internal/muslsrc"
 )
 
-// target is a machine, with Linux on it.
+// target is a processor and its backends. Linux is the default system.
 type target struct {
 	stack      stackLayout
-	alias      string // alternate spelling in triples
-	name       string // the first part of its triples: "aarch64"
-	title      string // for people: "AArch64"
+	apple      *appleArch // nil if the processor has no Apple backend
+	name       string     // the first part of its triples: "aarch64"
+	title      string     // for people: "AArch64"
 	machine    elf.Machine
 	emulations []string // the names that -m of the linker takes, the usual one first
 	codeAlign  uint64   // the alignment of an instruction, and the least of code
@@ -97,8 +96,7 @@ var tgt *target
 
 func init() { tgt = targets[0] }
 
-// triple is what -dumpmachine says. The C library is part of it, and -musl
-// chooses that one, not --target=.
+// triple is what -dumpmachine says. The C library is part of it.
 func (t *target) triple(musl bool) string {
 	if musl {
 		return t.name + "-linux-musl"
@@ -106,20 +104,9 @@ func (t *target) triple(musl bool) string {
 	return t.name + "-linux-gnu"
 }
 
-// findTarget returns the target that --target= names, by its triple with either
-// library or by the machine alone.
-func findTarget(name string) (*target, error) {
-	var known []string
-	for _, t := range targets {
-		names := []string{t.triple(true), t.triple(false), t.name, t.alias}
-		for _, n := range names {
-			if n != "" && n == name {
-				return t, nil
-			}
-		}
-		known = append(known, names...)
-	}
-	return nil, fmt.Errorf("unknown target '%s' in '--target=%s'; the targets are %s", name, name, strings.Join(known, ", "))
+// matchesArch accepts either spelling in a target triple.
+func (t *target) matchesArch(name string) bool {
+	return name == t.name || t.apple != nil && name == t.apple.name
 }
 
 // checkMachine refuses a file that is for another machine.

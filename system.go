@@ -102,8 +102,14 @@ var macosELFSystem = func() *system {
 // targetSystem is the target of the command. parseArgs sets it.
 var targetSystem = linuxSystem
 
+// appleArch describes a processor supported by the macOS backend.
+type appleArch struct {
+	name, cpu string   // spelling for -arch and the default processor
+	defines   []string // additional predefined macros
+}
+
 // macosTargetName is how the target for macOS is asked for.
-const macosTargetName = "arm64-apple-macos"
+var macosTargetName = targets[0].apple.name + "-apple-macos"
 
 // osVersion is a version of macOS, as 13.4.1.
 type osVersion struct{ major, minor, patch int }
@@ -164,8 +170,8 @@ func supportedMacOS(v osVersion) error {
 // if it has one; for Linux, whether the name asks for musl.
 func parseSystemName(name string) (sys *system, version *osVersion, musl bool, err error) {
 	unknown := func() (*system, *osVersion, bool, error) {
-		return nil, nil, false, fmt.Errorf("unknown target '%s': gaston makes programs for aarch64-linux-gnu, "+
-			"aarch64-linux-musl and, not finished, %s", name, macosTargetName)
+		return nil, nil, false, fmt.Errorf("unknown target '%s': gaston makes programs for %s, "+
+			"%s and, not finished, %s", name, tgt.triple(false), tgt.triple(true), macosTargetName)
 	}
 	if name == tgt.name || name == tgt.triple(true) || name == tgt.triple(false) {
 		return linuxSystem, nil, name == tgt.triple(true), nil
@@ -174,13 +180,14 @@ func parseSystemName(name string) (sys *system, version *osVersion, musl bool, e
 	if len(parts) < 2 {
 		return unknown()
 	}
-	switch parts[0] {
-	case "arm64", "aarch64":
-	default:
-		return nil, nil, false, fmt.Errorf("target '%s': gaston makes code for arm64 only", name)
+	if !tgt.matchesArch(parts[0]) {
+		return nil, nil, false, fmt.Errorf("target '%s': gaston makes code for %s only", name, targets[0].apple.name)
 	}
 	rest := parts[1:]
 	if rest[0] == "apple" {
+		if tgt.apple == nil {
+			return unknown()
+		}
 		apple := macosSystem
 		if len(rest) == 3 && rest[2] == "elf" {
 			apple, rest = macosELFSystem, rest[:2]
@@ -313,8 +320,8 @@ func (o *options) chooseTarget() error {
 		return nil
 	}
 	tgt = tgt.forSystem(targetSystem)
-	if t.arch != "" && t.arch != "arm64" {
-		return fmt.Errorf("-arch %s: gaston makes code for arm64 only", t.arch)
+	if t.arch != "" && t.arch != tgt.apple.name {
+		return fmt.Errorf("-arch %s: gaston makes code for %s only", t.arch, tgt.apple.name)
 	}
 	switch {
 	case named != nil:
@@ -329,11 +336,10 @@ func (o *options) chooseTarget() error {
 		}
 		macosMin = t.min
 	}
-	// Every Mac with arm64 has what its first processor has, and clang
-	// says so in the macros: __ARM_FEATURE_ATOMICS, __ARM_FEATURE_CRC32,
-	// __ARM_FEATURE_AES. A program asks them which of its own code to use.
+	// Apple headers use feature macros for the baseline processor.
 	if !o.archGiven && !o.cpuGiven {
-		if err := tgt.front.machineOption(o, "-mcpu=apple-m1", "cpu=apple-m1"); err != nil {
+		cpu := "cpu=" + tgt.apple.cpu
+		if err := tgt.front.machineOption(o, "-m"+cpu, cpu); err != nil {
 			return err
 		}
 	}
@@ -402,9 +408,9 @@ func (o *options) notWrittenForMacOS() error {
 func (s *system) machine(musl bool) string {
 	switch {
 	case s == macosELFSystem:
-		return fmt.Sprintf("arm64-apple-darwin%d-elf", macosMin.darwin())
+		return fmt.Sprintf("%s-apple-darwin%d-elf", tgt.apple.name, macosMin.darwin())
 	case s.macos:
-		return fmt.Sprintf("arm64-apple-darwin%d", macosMin.darwin())
+		return fmt.Sprintf("%s-apple-darwin%d", tgt.apple.name, macosMin.darwin())
 	}
 	return tgt.triple(musl)
 }
@@ -413,9 +419,9 @@ func (s *system) machine(musl bool) string {
 func (s *system) describe() string {
 	switch {
 	case s == macosELFSystem:
-		return "C compiler for arm64 macOS; this target is for tests, the code of macOS in ELF"
+		return "C compiler for " + tgt.apple.name + " macOS; this target is for tests, the code of macOS in ELF"
 	case s.macos:
-		return "C compiler for arm64 macOS; this target is not finished"
+		return "C compiler for " + tgt.apple.name + " macOS; this target is not finished"
 	}
 	return "C compiler for " + tgt.title + " Linux"
 }
@@ -439,8 +445,10 @@ func (s *system) macros() string {
 	}
 	// The system.
 	undef("__linux__", "__linux", "linux", "__unix__", "__unix", "unix", "__gnu_linux__", "__ELF__")
-	for _, n := range []string{"__APPLE__", "__MACH__", "__DYNAMIC__", "__arm64__", "__arm64",
-		"__ARM64_ARCH_8__", "__AARCH64_SIMD__", "__ARM_NEON__"} {
+	for _, n := range []string{"__APPLE__", "__MACH__", "__DYNAMIC__"} {
+		define(n, "1")
+	}
+	for _, n := range tgt.apple.defines {
 		define(n, "1")
 	}
 	// Apple's own compiler, by the number that clang gives: the headers ask

@@ -57,6 +57,10 @@ func (b *probeBench) read(name string) []byte {
 // they were.
 func withProbe(f func()) {
 	saved := []func(){}
+	keep(&saved, &targetSystem)
+	keep(&saved, &macosMin)
+	keep(&saved, &macHeaders)
+	targetSystem = linuxSystem
 	keep(&saved, &tgt)
 	keep(&saved, &targets)
 	keep(&saved, &picMode)

@@ -72,7 +72,7 @@ type options struct {
 	macroComments  bool   // -CC
 	deps           depOptions
 	link           linkRequest   // dynopt.go
-	target         targetOptions // target.go
+	target         targetOptions // system.go
 	plan           *linkPlan
 	macPlan        macLinkOptions // the link of a command for macOS (macldrive.go)
 }
@@ -132,11 +132,7 @@ func parseArgs(args []string) (*options, error) {
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
 	floatingOptions, ofast = nil, false
-	t, err := targetOption(args)
-	if err != nil {
-		return nil, err // tgt stays what it was
-	}
-	tgt = t
+	tgt = selectedTarget(args)
 	tgt.front.reset()
 	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.
@@ -324,34 +320,33 @@ next:
 	return o, o.deps.check()
 }
 
-const targetOptionPrefix = "--target="
-
-// targetOption returns the target that args name, by the last --target= as with
-// Clang, or the default. It is read before all other options, since it decides
-// which of those there are.
-func targetOption(args []string) (*target, error) {
-	t := targets[0]
+// selectedTarget finds the processor before interpreting machine options.
+// Use the driver's option parser to consume values such as framework names.
+// The full pass diagnoses errors and chooseTarget checks the entire triple.
+func selectedTarget(args []string) *target {
+	var scan options
 	for i := 0; i < len(args); i++ {
-		name, ok := strings.CutPrefix(args[i], targetOptionPrefix)
-		if (args[i] == "-target" || args[i] == "--target") && i+1 < len(args) {
+		arg := args[i]
+		if arg == "--sysroot" || arg == "--param" ||
+			slices.ContainsFunc(valueOptions, func(v valueOption) bool { return v.name == arg }) {
 			i++
-			name, ok = args[i], true
-		}
-		if ok {
-			arch, _, _ := strings.Cut(name, "-")
-
-			if selected, err := findTarget(arch); err == nil {
-				t = selected
-			}
 			continue
 		}
-		// What follows an option that takes a value is that value.
-		if args[i] == "--sysroot" || args[i] == "--param" ||
-			slices.ContainsFunc(valueOptions, func(v valueOption) bool { return v.name == args[i] }) {
+		scan.targetOption(arg, func() (string, error) {
 			i++
+			if i == len(args) {
+				return "", nil
+			}
+			return args[i], nil
+		})
+	}
+	arch, _, _ := strings.Cut(scan.target.target, "-")
+	for _, t := range targets {
+		if t.matchesArch(arch) {
+			return t
 		}
 	}
-	return t, nil
+	return targets[0]
 }
 
 // assemblyProbe is what -S comes to. gaston writes object files; the assembly

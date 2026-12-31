@@ -4,7 +4,10 @@
 // floating-point environment.
 package main
 
-import _ "embed"
+import (
+	_ "embed"
+	"maps"
+)
 
 //go:embed libc/fenv.h
 var fenvHeader string
@@ -16,14 +19,18 @@ func (arm64Front) headers() (texts, missing map[string]string) {
 	return arm64Headers, map[string]string{"arm_sve.h": "SVE intrinsics are not supported"}
 }
 
-var arm64CompilerHeaders = map[string]string{"arm_neon.h": armNeonHeader, "arm_acle.h": armACLEHeader, "arm_fp16.h": armFP16Header, "arm_bf16.h": armBF16Header}
-var arm64Headers = map[string]string{
+var arm64CompilerHeaders = map[string]string{
 	"arm_neon.h": armNeonHeader,
 	"arm_fp16.h": armFP16Header,
 	"arm_bf16.h": armBF16Header,
 	"arm_acle.h": armACLEHeader,
-	"fenv.h":     fenvHeader,
-	"setjmp.h": `
+}
+
+var arm64Headers = func() map[string]string {
+	headers := maps.Clone(arm64CompilerHeaders)
+	maps.Copy(headers, map[string]string{
+		"fenv.h": fenvHeader,
+		"setjmp.h": `
 /* gaston built-in <setjmp.h> */
 #ifndef _SETJMP_H
 #define _SETJMP_H
@@ -32,7 +39,7 @@ int  setjmp(jmp_buf env);
 void longjmp(jmp_buf env, int val);
 #endif
 `,
-	"sys/stat.h": `
+		"sys/stat.h": `
 /* gaston built-in <sys/stat.h> */
 #ifndef _SYS_STAT_H
 #define _SYS_STAT_H
@@ -204,7 +211,7 @@ struct statx {
 
 #endif
 `,
-	"fcntl.h": `
+		"fcntl.h": `
 /* gaston built-in <fcntl.h> */
 #ifndef _FCNTL_H
 #define _FCNTL_H
@@ -437,4 +444,6 @@ struct f_owner_ex {
 
 #endif
 `,
-}
+	})
+	return headers
+}()

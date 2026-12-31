@@ -612,7 +612,7 @@ func findBoundary(t *testing.T, planted string) *boundary {
 					b.add(user, "asks:"+spelled(n.X)+".(type)")
 				}
 			}
-			if e, ok := n.(ast.Expr); ok && !arm64 && !appleBackend(user) && user != "system.go" {
+			if e, ok := n.(ast.Expr); ok && !arm64 && !appleBackend(user) {
 				return constants(user, e)
 			}
 			return true

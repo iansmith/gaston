@@ -12,14 +12,14 @@ type stackLayout struct {
 
 // frame holds the computed stack layout for one function.
 type frame struct {
-	offsets   map[string]int      // name → byte offset from RSP (or RFP when hasVLA)
+	offsets   map[string]int      // name → byte offset from the frame base
 	isArrPtr  map[string]bool     // true if the name is a VLA: its slot holds the array's address
 	isArrBase map[string]bool     // true if the slot is an aggregate or 128-bit integer
-	kind      map[string]TypeKind // declared kind of a scalar variable; a temporary has none and uses 8 bytes
+	kind      map[string]TypeKind // declared kind of a scalar variable; a temporary has none and uses one slot
 	hasVLA    bool                // true if function contains any VLA — use FP-relative addressing
 	frameSize int
-	align     int            // of the frame: 16, or more if a local variable needs it
-	entrySP   int            // if align > 16: offset of the slot with the value of SP on entry
+	align     int            // at least the stack alignment
+	entrySP   int            // if over-aligned: offset of the slot with the value of SP on entry
 	shadow    map[string]int // with frameCheck: a second slot for each temporary that shares one
 
 	// Variadic functions (varargs.go).
@@ -56,22 +56,22 @@ func buildFrame(fn *IRFunc) *frame {
 		}
 		f.kind[name] = fn.ParamType[i]
 		f.offsets[name] = offset
-		offset += tgt.stack.slot
+		offset += rules.slot
 	}
 
-	// A frame aligned to more than SP is starts at an unknown distance below the
-	// caller's, which emitPrologue saves.
+	// An over-aligned frame starts at an unknown distance below the
+	// caller's stack pointer. Reserve a slot for its original value.
 	f.align = rules.align
 	for _, loc := range fn.Locals {
 		f.align = max(f.align, loc.Align)
 	}
 	if f.align > rules.align {
 		f.entrySP = offset
-		offset += tgt.stack.slot
+		offset += rules.slot
 	}
 
-	// Local variables. Slots are whole slots, so that temporaries stay
-	// aligned and a struct can be passed in registers. The compiler's own
+	// Round locals up to whole slots so that temporaries stay aligned
+	// and a struct can be passed in registers. The compiler's own
 	// temporaries that are not needed at the same time share theirs
 	// (frameshare.go), after the storage of everything else.
 	lives := sharedLives(fn)
@@ -105,7 +105,7 @@ func buildFrame(fn *IRFunc) *frame {
 			if addr.Kind == AddrTemp && !shared[addr.Name] {
 				if _, seen := f.offsets[addr.Name]; !seen {
 					f.offsets[addr.Name] = offset
-					offset += tgt.stack.slot
+					offset += rules.slot
 				}
 			}
 		}

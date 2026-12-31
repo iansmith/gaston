@@ -227,11 +227,12 @@ func probeNops(n int) []byte {
 // probeCode collects the code of a section. A jump gets the short form if that
 // reaches, so nothing has a place before the end.
 type probeCode struct {
-	items  []probeItem
-	labels map[string]int // the item that a label is in front of
-	ends   map[string]int
-	used   map[string]bool
-	align  uint64
+	items      []probeItem
+	labelOrder []string
+	labels     map[string]int // the item that a label is in front of
+	ends       map[string]int
+	used       map[string]bool
+	align      uint64
 }
 
 type probeItem struct {
@@ -248,7 +249,10 @@ func newProbeCode() *probeCode {
 	return &probeCode{labels: map[string]int{}, ends: map[string]int{}, used: map[string]bool{}, align: 1}
 }
 
-func (c *probeCode) label(name string) { c.labels[name] = len(c.items) }
+func (c *probeCode) label(name string) {
+	c.labels[name] = len(c.items)
+	c.labelOrder = append(c.labelOrder, name)
+}
 
 func (c *probeCode) add(i probeInsn) { c.items = append(c.items, probeItem{code: i.encode()}) }
 
@@ -296,7 +300,7 @@ func (c *probeCode) result() (*codeResult, error) {
 			}
 		}
 	}
-	res := &codeResult{align: c.align, labels: map[string]uint64{}, ends: map[string]uint64{}, used: c.used}
+	res := &codeResult{labelOrder: c.labelOrder, align: c.align, labels: map[string]uint64{}, ends: map[string]uint64{}, used: c.used}
 	for i, it := range c.items {
 		code := it.code
 		switch {
