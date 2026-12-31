@@ -377,6 +377,9 @@ char t_size[sizeof(struct t)];
 	if r.status != 0 {
 		t.Fatalf("gaston: status %d\n%s", r.status, r.stderr)
 	}
+	if strings.Contains(r.stderr, "#pragma ms_struct") {
+		t.Errorf("Linux warned of the pragma without -Wall:\n%s", r.stderr)
+	}
 	if !strings.Contains(r.stderr, "'ms_struct' attribute directive ignored") {
 		t.Errorf("Linux did not ignore the attribute as gcc does:\n%s", r.stderr)
 	}
@@ -389,11 +392,16 @@ char t_size[sizeof(struct t)];
 // TestMacOSMSStructOnMac: Apple's clang is the reference of the conformance
 // run on a Mac, and it is not clang 18. The cases here are those of
 // tinycc's 95_bitfields_ms and of a zero-width field under #pragma pack.
+//
+// The sizes, alignments, member offsets and constant initializers are the
+// record layout. A store into a packed field after a zero-width field is
+// not: Apple clang 17 and clang 18 both write that store at an offset that
+// their own -fdump-record-layouts does not have, and the two clangs do not
+// agree with each other. gaston writes the bits where the layout says.
 func TestMacOSMSStructOnMac(t *testing.T) {
 	needMac(t)
 	const src = `#include <stdio.h>
 #include <stddef.h>
-#include <string.h>
 #pragma ms_struct on
 #pragma pack(push, 1)
 struct t6 { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
@@ -405,14 +413,21 @@ struct z3 { int a; signed char b; int x : 12; int y : 4; int : 0; char d; };
 struct z4 { char c; int x : 3; int : 0; char d; };
 #pragma pack(pop)
 struct t6u { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
+struct t6 t6z = { .z = -1 };
+struct t6 t6x = { .x = -1 };
+struct t6u uz = { .z = -1 };
 #define P(T, m) printf("%s %zu %zu %zu\n", #T, sizeof(T), _Alignof(T), offsetof(T, m))
+static void dump(const char *n, const void *s, int sz) {
+	const unsigned char *p = s;
+	printf("%s", n);
+	for (int i = 0; i < sz; i++) printf("%02x", p[i]);
+	printf("\n");
+}
 int main(void) {
 	P(struct t6, d); P(struct z1, d); P(struct z2, d); P(struct z3, d); P(struct z4, d); P(struct t6u, d);
-	struct t6 s;
-	unsigned char *p = (unsigned char *)&s;
-#define DUMP(assign) do { memset(&s, 0, sizeof s); assign; \
-	for (int i = 0; i < (int)sizeof s; i++) printf("%02x", p[i]); printf("\n"); } while (0)
-	DUMP(s.x = -1); DUMP(s.y = -1); DUMP(s.z = -1);
+	dump("t6z ", &t6z, sizeof t6z);
+	dump("t6x ", &t6x, sizeof t6x);
+	dump("uz ", &uz, sizeof uz);
 	return 0;
 }
 `

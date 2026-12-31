@@ -105,6 +105,14 @@ compiler asks there and does not know the systems itself.
   the layout tests can compare with clang on Linux. The alternative was to
   keep ignoring the request, as gcc does on AArch64; clang is the reference
   for macOS, and tinycc's `95_bitfields_ms` asks for this layout.
+  `#pragma ms_struct` stays an unknown pragma for Linux, so it is silent
+  unless `-Wall` asks. clang 18 and Apple clang 17 agree on the record
+  layout of a packed structure with a zero-width field, and on the bytes of
+  a constant initializer of it. A store into a field after that zero-width
+  field is written by each of those clangs at an offset that its own layout
+  does not have, and the two offsets differ. gaston stores the bits where
+  the layout says. Matching either clang's store would make the bits of a
+  field disagree with `offsetof` of the member after it.
 
 ## What is not there
 
