@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +43,14 @@ import (
 // (MH_SUBSECTIONS_VIA_SYMBOLS): the code refers to labels in other functions,
 // and to its symbols with a distance, which holds only while a section stays
 // in one piece.
+//
+// Apple's linker (ld-1167.5) counts a weak definition twice when another file
+// replaces it and the definition is the first thing of its section in a file
+// that does not say that. A label at the same address is not enough: the
+// definition must occupy a place other than offset 0. When a weak definition
+// would begin a section, the writer puts padding of at least 4 bytes, and of
+// the section's alignment, before it (GAST-185). A file that says
+// .subsections_via_symbols needs none of this.
 
 // Numbers of the Mach-O format (<mach-o/loader.h>, <mach-o/nlist.h>,
 // <mach-o/arm64/reloc.h>).
@@ -468,7 +475,6 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 
 	// The sections. One with nothing in it is left out, unless a symbol is
 	// there: an object of no size, as int e[0], has an address all the same.
-	var probeSyms []*machoSym
 	named := make([]bool, len(f.Sections))
 	for _, s := range elfSyms {
 		if typ := elf.ST_TYPE(s.Info); typ != elf.STT_SECTION && typ != elf.STT_FILE && int(s.Section) < len(named) {
@@ -495,7 +501,6 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 	// add puts the bytes from..to of the ELF section i at the end of the
 	// section of Mach-O that sec describes, which is made if it is not there.
 	// data is nil for zeroes that the file does not hold.
-	probe := os.Getenv("GASTON_PROBE185")
 	add := func(i int, from, to uint64, sec *machoSection, data []byte) error {
 		name := [2]string{sec.seg, sec.name}
 		in := byName[name]
@@ -503,15 +508,6 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		case in == nil:
 			if in = sec; data != nil {
 				in.data = []byte{} // not nil, which says that the file holds nothing of it
-			}
-			if strings.Contains(probe, "pad") && !notes.file && sec.flags&machoSecTypeMask != machoSecModInit && sec.name != "__cstring" {
-				in.size = uint64(sec.align)
-				if in.data != nil {
-					in.data = make([]byte, sec.align)
-				}
-				if strings.Contains(probe, "label") {
-					probeSyms = append(probeSyms, &machoSym{name: "gaston$pad", typ: machoNSect, sect: in})
-				}
 			}
 			byName[name] = in
 			sections = append(sections, in)
@@ -589,6 +585,12 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		if err := add(i, from, s.Size, sec, data); err != nil {
 			return nil, err
 		}
+	}
+	// A weak definition that begins its section is moved on by padding, so
+	// that Apple's linker can replace it (GAST-185). Symbols, relocations
+	// and the tables for the unwinder are placed after this.
+	if !notes.subsections {
+		machoPadWeakFirst(elfSyms, f, parts, notes)
 	}
 	// place is where the byte at off of the ELF section i is. The end of a
 	// section, which a label may be at, is in its last part.
@@ -670,14 +672,6 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		}
 		syms = append(syms, m)
 		bySym[i] = m
-	}
-	syms = append(syms, probeSyms...)
-	if probe == "label" && !notes.file {
-		for _, m := range slices.Clone(syms) {
-			if m.sect != nil && m.value == 0 && m.desc&machoWeakDef != 0 {
-				syms = append(syms, &machoSym{name: "gaston$start", typ: machoNSect, sect: m.sect})
-			}
-		}
 	}
 	if vars.sec != nil {
 		// The descriptors of the thread-local variables are a section more.
@@ -940,6 +934,82 @@ func (t *machoThreadVars) add(v *machoSym) *machoSym {
 		machoReloc{addr: at + 16, sym: init, length: 3, typ: machoRelUnsigned})
 	v.sect, v.value = t.sec, uint64(at)
 	return init
+}
+
+// machoPadWeakFirst puts padding before a weak definition that would begin
+// its section. The padding is as many bytes as the section is aligned to, and
+// at least 4, so that later places keep their alignment. A label at offset 0
+// would not do: Apple's linker still sees the weak definition as the first
+// thing of the section. Code is filled with a trap, other bytes with zeroes;
+// a section of zeroes that the file does not hold only grows. A C definition
+// is weak in the ELF symbol; one of assembly is weak in the notes.
+func machoPadWeakFirst(elfSyms []elf.Symbol, f *elf.File, parts [][]machoPart, notes *machoNotes) {
+	at := func(i int, off uint64) (*machoSection, uint64, bool) {
+		if i < 0 || i >= len(parts) {
+			return nil, 0, false
+		}
+		for n, p := range parts[i] {
+			if off >= p.from && (off < p.to || n == len(parts[i])-1 && off == p.to) {
+				return p.sec, off - p.from + p.base, true
+			}
+		}
+		return nil, 0, false
+	}
+	need := map[*machoSection]bool{}
+	for _, s := range elfSyms {
+		weak := elf.ST_BIND(s.Info) == elf.STB_WEAK || notes.symbols[s.Name].desc&machoWeakDef != 0
+		if !weak {
+			continue
+		}
+		if typ := elf.ST_TYPE(s.Info); typ == elf.STT_SECTION || typ == elf.STT_FILE {
+			continue
+		}
+		switch s.Section {
+		case elf.SHN_UNDEF, elf.SHN_COMMON, elf.SHN_ABS:
+			continue
+		}
+		if int(s.Section) >= len(f.Sections) {
+			continue
+		}
+		sec, off, ok := at(int(s.Section), s.Value)
+		if ok && off == 0 {
+			need[sec] = true
+		}
+	}
+	for sec := range need {
+		// At least 4 bytes: an instruction is 4, and a word of data that
+		// sat at 0 must stay aligned when the section itself is aligned
+		// to 1, as a line of assembly may leave it.
+		align := max(sec.align, 1)
+		pad := uint64(max(align, 4))
+		if pad%uint64(align) != 0 {
+			pad = alignUp64(pad, uint64(align))
+		}
+		if sec.data != nil {
+			sec.data = append(machoPadBytes(sec, int(pad)), sec.data...)
+		}
+		sec.size += pad
+		for i := range parts {
+			for j := range parts[i] {
+				if parts[i][j].sec == sec {
+					parts[i][j].base += pad
+				}
+			}
+		}
+	}
+}
+
+// machoPadBytes is the padding of n bytes for a section: a trap in code,
+// zeroes elsewhere.
+func machoPadBytes(sec *machoSection, n int) []byte {
+	b := make([]byte, n)
+	if sec.flags&(machoSecPure|machoSecHasCode) != 0 {
+		nop := []byte{0x00, 0x00, 0x20, 0xd4} // brk #0
+		for i := 0; i+4 <= n; i += 4 {
+			copy(b[i:], nop)
+		}
+	}
+	return b
 }
 
 // machoAddendFits reports whether n is a distance from a symbol that

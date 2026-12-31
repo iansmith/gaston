@@ -91,6 +91,18 @@ compiler asks there and does not know the systems itself.
   and arbitrary stops in prologues and epilogues (#186) remain limitations.
 - **The default processor is `apple-m1`**: every Mac with arm64 has what it
   has, and clang says so in the macros.
+- **A weak definition never begins its section (#185).** Apple's linker
+  counts a weak definition twice when another file replaces it and the
+  definition is the first thing of its section in a file that does not say
+  `MH_SUBSECTIONS_VIA_SYMBOLS`. gaston's C objects do not say that: the
+  code refers to labels in other functions, and to symbols by distance.
+  Switching C objects to subsections would need every such reference as a
+  relocation, which this ticket does not do. A label at the same address
+  as the weak definition is not enough. When a weak definition would begin
+  a section, the writer puts padding of at least 4 bytes, and of the
+  section's alignment, before it. The same rule applies to an object of
+  assembly that does not say `.subsections_via_symbols`. Files that do say
+  it are left as they are.
 - **Linux output is checked separately.** The object files, messages
   and exit statuses in the `cmd/hostcheck` corpus stayed byte-identical.
 
