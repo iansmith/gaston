@@ -379,6 +379,11 @@ func (im *macImage) frameEntries() (map[uint64]uint32, error) {
 		data := eh.data[p.outOff : p.outOff+p.size]
 		var in *macSection // of the function that was looked at last
 		bad, err := ehRecords(data, macReadsCIE, func(fde, pc int) {
+			// The PC and range are both eight bytes on macOS. An empty
+			// range can have the same PC as the following function.
+			if binary.LittleEndian.Uint32(data[fde:]) < 20 || binary.LittleEndian.Uint64(data[pc+8:]) == 0 {
+				return
+			}
 			fn := eh.addr + p.outOff + uint64(pc) + binary.LittleEndian.Uint64(data[pc:])
 			holds := func(s *macSection) bool {
 				return s.out != nil && fn >= s.out.addr+s.outOff && fn < s.out.addr+s.outOff+s.size

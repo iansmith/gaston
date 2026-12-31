@@ -135,7 +135,12 @@ only assembly asks for.
     refused. clang writes the address of the table into the function's
     entry of `__compact_unwind` in as many bytes as the encoding has, so
     the entry is of 28 bytes and not of 32, and no linker reads the section.
-  - `.cfi_personality` with an encoding of 8 bytes (0, 0x9c) is refused.
+  - If one frame uses `.cfi_lsda 0, sym` and another has no handler
+    table, clang 18 shares a CIE between them. If the frame without a
+    table comes first, the CIE lacks the `L` that tells the unwinder to
+    read the table address. gaston keeps the two CIEs separate.
+  - `.cfi_personality` with an encoding of 8 bytes (0, 0x9c) is accepted
+    for a compact entry alone and refused when it needs `__eh_frame`.
     clang writes the routine as the distance to its entry in the table of
     addresses whatever the encoding says, in as many bytes as the encoding
     has, and no linker takes that distance in 8. With an encoding of 4

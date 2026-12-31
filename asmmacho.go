@@ -393,7 +393,7 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 		// and never a symbol: no symbol is looked for, which would keep
 		// one that the file does not need.
 		var base *asmSym
-		if f.size != 8 || s.kind != asmLabelSym || sec.mac == nil || sec.mac.flags&machoSecAttrDebug == 0 {
+		if s.kind != asmLabelSym || sec.mac == nil || sec.mac.flags&machoSecAttrDebug == 0 {
 			var err *asmError
 			if base, err = a.named(s, &n, f.size == 8); err != nil {
 				return err
@@ -405,7 +405,7 @@ func (a *assembler) completeMac(f *asmFixup) *asmError {
 			// The section and the place in it, which macho.go makes the
 			// address of.
 			to := s.loc.frag.sec
-			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: machRel(machoRelUnsigned, 3) | rMachLocal,
+			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: machRel(machoRelUnsigned, log2) | rMachLocal,
 				section: to.out, addend: int64(s.loc.address()) + n})
 		}
 		return nil
@@ -731,7 +731,14 @@ func init() {
 		asmMacDirectives[name] = asmDirectives[name]
 	}
 	for name, d := range asmCFIDirectives {
-		asmMacDirectives[name] = d
+		asmMacDirectives[name] = func(a *assembler, s *asmScanner) *asmError {
+			// The compiler describes the enclosing C function. A second
+			// entry inside it would cover the rest of that function.
+			if a.statements > 0 {
+				return nil
+			}
+			return d(a, s)
+		}
 	}
 	for name, d := range map[string]asmDirective{
 		".section": (*assembler).directiveSection,

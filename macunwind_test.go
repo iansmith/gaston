@@ -738,6 +738,9 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 	// that another file's replaced keeps its own, of its own code.
 	of := map[uint64]uint64{}
 	for at, e := range frames {
+		if e.size == 0 {
+			continue
+		}
 		if other, twice := of[e.begin]; twice {
 			t.Errorf("__eh_frame: the entries at %#x and %#x are both of the function at %#x", min(at, other), max(at, other), e.begin)
 		}
@@ -822,16 +825,18 @@ func checkMacUnwind(t *testing.T, im *macImage, p *macProgram) {
 				switch r := relocs[at+16]; {
 				case r == nil && got.routine != 0:
 					fail("it has a routine (%#x), and the file names none", got.routine)
-				case r != nil && got.routine == 0:
-					fail("it has no routine, and the file names '%s'", r.sym.name)
 				case r != nil:
-					addr, name, _ := macLeads(t, im, s, r)
+					addr, name, what := macLeads(t, im, s, r)
+					if got.routine == 0 {
+						fail("it has no routine, and the file names '%s'", what)
+						continue
+					}
 					fx, set := p.fixups[got.routine]
 					switch {
 					case !set:
 						fail("the address of its routine is at %#x, which is no word that dyld sets", got.routine)
 					case name != "" && (!fx.bind || fx.name != name), name == "" && (fx.bind || fx.target != addr):
-						fail("its routine is %s, and the file names '%s'", fx, r.sym.name)
+						fail("its routine is %s, and the file names '%s'", fx, what)
 					}
 				}
 			}
@@ -1030,7 +1035,7 @@ func TestMacOSUnwindPrograms(t *testing.T) {
 	inC := write("inc.c", `__asm__(".text\n.globl _tramp\n_tramp:\n .cfi_startproc\n stp x29, x30, [sp, #-16]!\n .cfi_def_cfa_offset 16\n"
 	" .cfi_offset w29, -16\n .cfi_offset w30, -8\n mov w0, #0\n ldp x29, x30, [sp], #16\n ret\n .cfi_endproc\n");
 int tramp(void);
-int main(void) { return tramp(); }
+int main(void) { __asm__(".cfi_startproc\nnop\n.cfi_endproc"); return tramp(); }
 `)
 	// A weak definition with a frame of its own size, and the definition
 	// of another file that replaces it.
@@ -1045,6 +1050,10 @@ int main(void) { return tramp(); }
 	// A function of no bytes, before code that nothing is said of.
 	empty := asm("empty", ".text\n.globl _main\n_main:\n .cfi_startproc\n mov w0, #0\n ret\n .cfi_endproc\n"+
 		"_none:\n .cfi_startproc\n .cfi_endproc\n_unsaid:\n ret\n.data\n.quad _main\n")
+	// The two frame descriptions start at the same address. The empty
+	// one sorts last in __eh_frame because it has the signal flag.
+	shared := asm("shared", ".text\n.globl _main\n_none:\n .cfi_startproc\n .cfi_signal_frame\n .cfi_def_cfa_register w19\n .cfi_endproc\n"+
+		"_main:\n .cfi_startproc\n .cfi_def_cfa_register w20\n ret\n .cfi_endproc\n.data\n.quad _main\n")
 	gaston, throws := abiGastonMachO(t), obj(abiClangMachO("-O2"), macUnwindSources[0])
 	for _, tt := range []struct {
 		name  string
@@ -1070,6 +1079,7 @@ int main(void) { return tramp(); }
 		// Apple's linker says nothing of it then, and LLVM's has the other
 		// name for the definition that replaces the weak one.
 		{"a weak name that is replaced, of code with another name", []string{alias, replaces}, nil, 1, 0, 0, true},
+		{"an empty frame at a function's address", []string{shared}, nil, 1, 0, 0, true},
 		{"a function of no bytes", []string{empty}, nil, 1, 0, 0, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1118,6 +1128,7 @@ func TestMacOSUnwindErrors(t *testing.T) {
 		frames  = ".section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n"
 	)
 	for i, tt := range []struct{ name, text, want string }{
+		{"a short address", main + ".data\n.long _main\n", "to '_main': an address in 4 bytes"},
 		{"half an entry", main + entries + ".quad 0\n", "it is of 40 bytes, and an entry is of 32"},
 		{"an entry of no function", main + entries + ".quad 0, 0, 0, 0\n", "the entry names no function"},
 		{"an entry of a library's function", main + entries + ".quad _puts\n.long 4, 0x04000000\n.quad 0, 0\n",

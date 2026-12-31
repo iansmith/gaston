@@ -154,9 +154,11 @@ func (im *macImage) relocate(s *macSection, out []byte) error {
 			err = fmt.Errorf("%s is not linked", machoRelName(r.kind))
 		}
 		if err != nil {
-			name := r.sect.String()
+			var name string
 			if r.sym != nil {
 				name = "'" + ref.name() + "'"
+			} else {
+				name = r.sect.String()
 			}
 			return s.errorf(r.offset, "%s to %s: %v", machoRelName(r.kind), name, err)
 		}

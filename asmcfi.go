@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"debug/elf"
 	"encoding/binary"
+	"math"
 	"slices"
 	"strings"
 )
@@ -260,6 +261,11 @@ var asmCFIDirectives = map[string]asmDirective{
 			return asmErrorf(0, "previous CFI entry not closed (missing .cfi_endproc)")
 		}
 		fr := &asmFrame{pos: a.at, start: a.here(), column: 30}
+		if a.mac != nil {
+			// LLVM sorts an omitted column last, separately from an
+			// explicit .cfi_return_column 30, even though both emit 30.
+			fr.column = math.MaxInt32
+		}
 		if s.peek() != 0 {
 			at := s.pos
 			if s.word() != "simple" {
@@ -382,13 +388,6 @@ var asmCFIDirectives = map[string]asmDirective{
 	}),
 	".cfi_personality": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) (_ []byte, err *asmError) {
 		fr.personEnc, fr.personality, err = s.cfiPointer()
-		// LLVM writes the distance to the routine's entry in the table of
-		// addresses, in as many bytes as the encoding has. A linker for
-		// macOS takes that in 4 bytes only.
-		if n := cfiPointerSize(fr.personEnc); err == nil && a.mac != nil && fr.personality != nil && n != 4 {
-			return nil, asmErrorf(0, "the encoding %#x has the routine in %d bytes: for macOS it is found through the table of addresses, "+
-				"by a distance of 4 bytes, which clang writes as the encoding 155", fr.personEnc, n)
-		}
 		return nil, err
 	}),
 	".cfi_lsda": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) (_ []byte, err *asmError) {
@@ -528,7 +527,11 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 				a.emit(append([]byte(augmentation), 0))
 				leb(int64(codeAlign))
 				a.emit(asmLEB(cfiDataAlign, true, 0))
-				a.emit([]byte{byte(fr.column)})
+				column := fr.column
+				if a.mac != nil && column == math.MaxInt32 {
+					column = 30
+				}
+				a.emit([]byte{byte(column)})
 				if eh {
 					n := 1
 					if fr.personality != nil {
@@ -632,6 +635,13 @@ func (a *assembler) macFrames() {
 		encoding := fr.compactEncoding()
 		personality, lsda := fr.personality, fr.lsda
 		if encoding == unwindModeDwarf {
+			// Only __eh_frame uses the encoding of the distance to the
+			// routine's GOT slot. The compact entry holds its address.
+			if n := cfiPointerSize(fr.personEnc); personality != nil && n != 4 {
+				a.report(fr.pos, false, "the encoding %#x has the routine in %d bytes: for macOS it is found through the table of addresses, "+
+					"by a distance of 4 bytes, which clang writes as the encoding 155", fr.personEnc, n)
+				return
+			}
 			// Its entry of __eh_frame says both.
 			described, personality, lsda = append(described, fr), nil, nil
 		}

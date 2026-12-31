@@ -966,7 +966,8 @@ func machoWrite(sections []*machoSection, syms []*machoSym, groups [3]uint32, no
 	for _, s := range sections {
 		for _, r := range s.relocs {
 			if r.to != nil {
-				binary.LittleEndian.PutUint64(s.data[r.addr:], r.to.addr+r.at)
+				word := s.data[r.addr:][:1<<r.length]
+				copy(word, binary.LittleEndian.AppendUint64(nil, r.to.addr+r.at))
 			}
 		}
 	}
