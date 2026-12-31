@@ -1,0 +1,11 @@
+--- a/arm64.go
++++ b/arm64.go
+@@ -569,7 +569,7 @@
+ 			g.emit_fp_load(f, q.Src1, "F0")
+ 			switch {
+ 			case q.TypeHint == TypeUnsignedLong:
+-				g.insn("FCVTZUD F0, R0")
++				g.insn("FCVTZSD F0, R0")
+ 			case !isNarrowInt(q.TypeHint):
+ 				g.insn("FCVTZSD F0, R0")
+ 			case isUnsignedType(q.TypeHint):

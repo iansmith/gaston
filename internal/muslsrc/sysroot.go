@@ -17,16 +17,43 @@ const (
 	SysrootLib             = "lib"
 
 	// SysrootMarker is a file at the top of an installed sysroot: Install
-	// replaces only a directory that has it.
+	// replaces only a directory that has it. It says for which machine the
+	// sysroot is (Port.first, Port.Owns).
 	SysrootMarker = "gaston-sysroot"
 
 	// SysrootLoader, in the directory of the libraries, names the loader that
-	// programs ask for if that is not DefaultLoader.
+	// programs ask for if that is not the default one.
 	SysrootLoader = "gaston/dynamic-linker"
-	// LoaderName is the file name of musl's loader, a link to libc.so.
-	LoaderName    = "ld-musl-" + Arch + ".so.1"
-	DefaultLoader = "/lib/" + LoaderName
 )
+
+// LoaderName is the file name of musl's loader, a link to libc.so.
+func (p *Port) LoaderName() string { return "ld-musl-" + p.Arch + ".so.1" }
+
+// DefaultLoader is where programs look for it.
+func (p *Port) DefaultLoader() string { return "/lib/" + p.LoaderName() }
+
+// SysrootName is the name of the directory in which gaston looks for a sysroot.
+func (p *Port) SysrootName() string {
+	if p.first {
+		return "musl-sysroot"
+	}
+	return "musl-sysroot-" + p.Arch
+}
+
+// machineLine begins the line of SysrootMarker that names the machine.
+const machineLine = "machine: "
+
+// Owns reports whether the sysroot dir is one for the machine of p, and
+// otherwise which one it is for, "" if it does not say.
+func (p *Port) Owns(dir string) (own bool, arch string) {
+	marker, _ := os.ReadFile(filepath.Join(dir, SysrootMarker))
+	for line := range strings.Lines(string(marker)) {
+		if name, ok := strings.CutPrefix(line, machineLine); ok {
+			arch = strings.TrimSpace(name)
+		}
+	}
+	return arch == p.Arch || arch == "" && p.first, arch
+}
 
 // Built are the files of a build that a sysroot holds.
 type Built struct {
@@ -44,6 +71,11 @@ var emptyArchives = []string{"libm.a", "libpthread.a", "librt.a", "libdl.a", "li
 // Install writes a sysroot to dir from the sources and the files of a build.
 // dir is replaced as a whole.
 func Install(dir, muslDir, overlayDir string, built Built) error {
+	return AArch64.Install(dir, muslDir, overlayDir, built)
+}
+
+// Install writes a sysroot to dir from the sources and the files of a build.
+func (p *Port) Install(dir, muslDir, overlayDir string, built Built) error {
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
 		if _, err := os.Stat(filepath.Join(dir, SysrootMarker)); err != nil {
 			return fmt.Errorf("muslsrc: %s is not empty and is not a sysroot (no %s): not replacing it", dir, SysrootMarker)
@@ -61,7 +93,7 @@ func Install(dir, muslDir, overlayDir string, built Built) error {
 	if err := os.Chmod(stage, 0o755); err != nil {
 		return err
 	}
-	if err := install(stage, muslDir, overlayDir, built); err != nil {
+	if err := p.install(stage, muslDir, overlayDir, built); err != nil {
 		return err
 	}
 	old := stage + ".old"
@@ -72,12 +104,12 @@ func Install(dir, muslDir, overlayDir string, built Built) error {
 	return os.Rename(stage, dir)
 }
 
-func install(root, muslDir, overlayDir string, built Built) error {
+func (p *Port) install(root, muslDir, overlayDir string, built Built) error {
 	include := filepath.Join(root, SysrootInclude)
 	// The directories are in the order of the search: the first to have a
 	// file gives it. Of those that hold the architecture's files only bits/
 	// is part of the installed library.
-	dirs := libraryIncludeDirs(muslDir, overlayDir)
+	dirs := p.libraryIncludeDirs(muslDir, overlayDir)
 	for i, from := range dirs {
 		to := include
 		if i < len(dirs)-1 {
@@ -107,10 +139,10 @@ func install(root, muslDir, overlayDir string, built Built) error {
 		if err := os.Chmod(filepath.Join(lib, "libc.so"), 0o755); err != nil {
 			return err
 		}
-		if err := os.Symlink("libc.so", filepath.Join(lib, LoaderName)); err != nil {
+		if err := os.Symlink("libc.so", filepath.Join(lib, p.LoaderName())); err != nil {
 			return err
 		}
-		if loader := filepath.Join(built.SysLibDir, LoaderName); built.SysLibDir != "" && loader != DefaultLoader {
+		if loader := filepath.Join(built.SysLibDir, p.LoaderName()); built.SysLibDir != "" && loader != p.DefaultLoader() {
 			if err := os.WriteFile(filepath.Join(lib, SysrootLoader), []byte(loader+"\n"), 0o644); err != nil {
 				return err
 			}
@@ -121,7 +153,11 @@ func install(root, muslDir, overlayDir string, built Built) error {
 			return err
 		}
 	}
-	return os.WriteFile(filepath.Join(root, SysrootMarker), []byte("musl installed by gaston's cmd/muslbuild\n"), 0o644)
+	marker := "musl installed by gaston's cmd/muslbuild\n"
+	if !p.first {
+		marker += machineLine + p.Arch + "\n"
+	}
+	return os.WriteFile(filepath.Join(root, SysrootMarker), []byte(marker), 0o644)
 }
 
 // copyHeaders copies the .h files under from, which may not exist, to to,

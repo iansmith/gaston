@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -917,7 +917,7 @@
+ 		value := func() uint64 { return l.addr(s) }
+ 		switch {
+ 		case l.preempted(s):
+-			l.relocate(rAArch64GlobDat, s, l.gotAt(s.got), nil)
++			l.relocate(rAArch64JumpSlot, s, l.gotAt(s.got), nil)
+ 		case l.relative(s):
+ 			l.relocate(rAArch64Relative, nil, l.gotAt(s.got), value)
+ 			fallthrough

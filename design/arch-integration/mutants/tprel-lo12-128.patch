@@ -1,0 +1,11 @@
+--- a/asmreloc.go
++++ b/asmreloc.go
+@@ -48,7 +48,7 @@
+ 
+ 	"tprel_g2": {movw: 544, shift: 32}, "tprel_g1": {movw: 545, shift: 16}, "tprel_g1_nc": {movw: 546, shift: 16},
+ 	"tprel_g0": {movw: 547}, "tprel_g0_nc": {movw: 548}, "tprel_hi12": {add: 549},
+-	"tprel_lo12":    {add: 550, ldst: [5]uint32{552, 554, 556, 558, 570}},
++	"tprel_lo12":    {add: 550, ldst: [5]uint32{552, 554, 556, 558, 571}},
+ 	"tprel_lo12_nc": {add: 551, ldst: [5]uint32{553, 555, 557, 559, 571}},
+ 
+ 	"tlsdesc":           {adr: 561, adrp: 562, literal: 560},

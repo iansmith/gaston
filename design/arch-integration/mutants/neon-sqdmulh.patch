@@ -1,0 +1,11 @@
+--- a/neontable.go
++++ b/neontable.go
+@@ -232,7 +232,7 @@
+ vqdmulh | DQS | s16 s32 | T T T | sqdmulh 0 1 2
+ vqdmulh_n | DQ | s16 s32 | T T e | sqdmulh 0 1 2[#0]
+ vqdmulh_lane | DQS | s16 s32 | T T D lD | sqdmulh 0 1 2[3]
+-vqdmulh_laneq | DQS | s16 s32 | T T Q lQ | sqdmulh 0 1 2[3]
++vqdmulh_laneq | DQS | s16 s32 | T T Q lQ | sqrdmulh 0 1 2[3]
+ vqrdmulh | DQS | s16 s32 | T T T | sqrdmulh 0 1 2
+ vqrdmulh_n | DQ | s16 s32 | T T e | sqrdmulh 0 1 2[#0]
+ vqrdmulh_lane | DQS | s16 s32 | T T D lD | sqrdmulh 0 1 2[3]

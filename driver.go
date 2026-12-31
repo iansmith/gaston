@@ -55,24 +55,26 @@ type options struct {
 	linkVerbose   bool     // -Wl,--verbose
 	archGiven     bool     // -march=, which -mcpu= does not change
 	cpuGiven      bool     // -mcpu=
-	noA53Fix      bool     // -mno-fix-cortex-a53-843419
-	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
-	relocatable   bool     // -r: the output is an object (relink.go)
-	strip         bool     // -s
-	discardAll    bool     // -Wl,-x: no symbols that are local to a file
-	mapFile       string   // -Wl,-Map
-	linkStack     string   // -z execstack or noexecstack (nestedlink.go)
-	noStackWarning bool    // -Wl,--no-warn-execstack
-	query         string   // -dumpversion and the like
-	undef         bool     // -undef
-	noLineMarkers bool     // -P
-	keepComments  bool     // -C
-	macroComments bool     // -CC
-	deps          depOptions
-	link          linkRequest // dynopt.go
-	target        targetOptions // target.go
-	plan          *linkPlan
-	macPlan       macLinkOptions // the link of a command for macOS (macldrive.go)
+	// What the options of the linker say about the faults of processors, nil for
+	// nothing, and what -m says.
+	linkRepair     *repairMode
+	machineRepair  repairMode
+	relocatable    bool   // -r: the output is an object (relink.go)
+	strip          bool   // -s
+	discardAll     bool   // -Wl,-x: no symbols that are local to a file
+	mapFile        string // -Wl,-Map
+	linkStack      string // -z execstack or noexecstack (nestedlink.go)
+	noStackWarning bool   // -Wl,--no-warn-execstack
+	query          string // -dumpversion and the like
+	undef          bool   // -undef
+	noLineMarkers  bool   // -P
+	keepComments   bool   // -C
+	macroComments  bool   // -CC
+	deps           depOptions
+	link           linkRequest   // dynopt.go
+	target         targetOptions // target.go
+	plan           *linkPlan
+	macPlan        macLinkOptions // the link of a command for macOS (macldrive.go)
 }
 
 // valueOption is an option that takes a value, joined to it or separate.
@@ -129,7 +131,13 @@ func parseArgs(args []string) (*options, error) {
 		"trigraphs": &trigraphsOption,
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
-	floatingOptions, ofast, strictAlign, commandTarget = nil, false, false, archTarget("armv8-a")
+	floatingOptions, ofast = nil, false
+	t, err := targetOption(args)
+	if err != nil {
+		return nil, err // tgt stays what it was
+	}
+	tgt = t
+	tgt.front.reset()
 	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
@@ -314,6 +322,36 @@ next:
 		o.note("-CC: comments in macro definitions are not kept")
 	}
 	return o, o.deps.check()
+}
+
+const targetOptionPrefix = "--target="
+
+// targetOption returns the target that args name, by the last --target= as with
+// Clang, or the default. It is read before all other options, since it decides
+// which of those there are.
+func targetOption(args []string) (*target, error) {
+	t := targets[0]
+	for i := 0; i < len(args); i++ {
+		name, ok := strings.CutPrefix(args[i], targetOptionPrefix)
+		if (args[i] == "-target" || args[i] == "--target") && i+1 < len(args) {
+			i++
+			name, ok = args[i], true
+		}
+		if ok {
+			arch, _, _ := strings.Cut(name, "-")
+
+			if selected, err := findTarget(arch); err == nil {
+				t = selected
+			}
+			continue
+		}
+		// What follows an option that takes a value is that value.
+		if args[i] == "--sysroot" || args[i] == "--param" ||
+			slices.ContainsFunc(valueOptions, func(v valueOption) bool { return v.name == args[i] }) {
+			i++
+		}
+	}
+	return t, nil
 }
 
 // assemblyProbe is what -S comes to. gaston writes object files; the assembly

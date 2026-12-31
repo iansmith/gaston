@@ -77,7 +77,7 @@ func TestErratum843419(t *testing.T) {
 		want := string(data)
 		for _, in := range []struct{ name, file string }{{"object", sites}, {"-r", rel}, {"archive", archive}} {
 			bin := filepath.Join(dir, "prog")
-			if err := linkWithOptions(bin, nil, []string{mainObj, in.file, lib}, linkOptions{a53: tt.fix}); err != nil {
+			if err := linkWithOptions(bin, nil, []string{mainObj, in.file, lib}, linkOptions{repair: tt.fix}); err != nil {
 				t.Fatalf("%s, %s: %v", tt.name, in.name, err)
 			}
 			if got := runOutput(t, bin); got != want {
@@ -96,7 +96,7 @@ func TestErratum843419(t *testing.T) {
 			t.Errorf("%s: linked by gcc: got\n%swant\n%s", tt.name, got, want)
 		}
 	}
-	err := linkWithOptions(filepath.Join(dir, "prog"), nil, []string{mainObj, sites, lib}, linkOptions{a53: a53Adr})
+	err := linkWithOptions(filepath.Join(dir, "prog"), nil, []string{mainObj, sites, lib}, linkOptions{repair: a53Adr})
 	if err == nil || !strings.Contains(err.Error(), "out of range of an ADR") {
 		t.Errorf("adr, with a far target: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestErratumNoMappingSymbols(t *testing.T) {
 	}
 	for _, fix := range []a53Fix{a53Full, a53Adr} {
 		bin := filepath.Join(t.TempDir(), "prog")
-		if err := linkWithOptions(bin, nil, []string{mainObj, obj, buildLibgastonc(t)}, linkOptions{a53: fix}); err != nil {
+		if err := linkWithOptions(bin, nil, []string{mainObj, obj, buildLibgastonc(t)}, linkOptions{repair: fix}); err != nil {
 			t.Fatal(err)
 		}
 		if got := runOutput(t, bin); got != "no_symbols: adr, 1007\n" {

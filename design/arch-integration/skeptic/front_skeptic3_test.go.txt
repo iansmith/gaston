@@ -1,0 +1,87 @@
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+type extFront struct{ frontForm }
+type extBuiltins struct{ probeBuiltins }
+
+func (extFront) macros() string {
+	return "#define __x86_64__ 1\n#undef __BIGGEST_ALIGNMENT__\n#define __BIGGEST_ALIGNMENT__ 32\n#undef __GCC_HAVE_SYNC_COMPARE_AND_SWAP_1\n#define __seg_gs __attribute__((address_space(1)))\n"
+}
+func (extFront) builtins() targetBuiltins { return extBuiltins{} }
+func (extFront) attributes() map[string][2]int {
+	return map[string][2]int{"interrupt": {0, 0}, "naked": {0, 0}, "ms_abi": {0, 0}}
+}
+func (extBuiltins) declare(l *lexer) {
+	l.typedefs["__float128"] = leafCType(TypeQuad)
+	l.typedefs["__builtin_ms_va_list"] = leafCType(TypeCharPtr)
+}
+func (extBuiltins) check(st *symTable, n *Node, errs *[]string) (TypeKind, bool) {
+	if n.Name != "__builtin_cpu_supports" && n.Name != "__builtin_ms_va_start" {
+		return 0, false
+	}
+	for _, a := range n.Children {
+		checkExpr(a, st, errs)
+	}
+	n.Type = TypeInt
+	return TypeInt, true
+}
+
+func TestSkExt(t *testing.T) {
+	for _, src := range []string{
+		"#if __BIGGEST_ALIGNMENT__ != 32 || defined __GCC_HAVE_SYNC_COMPARE_AND_SWAP_1\n#error no\n#endif\nint x;",
+		"struct __attribute__((aligned)) s { char c; }; _Static_assert(_Alignof(struct s) == 16, \"\");",
+		"int f(void) { return __builtin_cpu_supports(\"avx\"); }",
+		"__float128 q; _Static_assert(sizeof(__float128) == 16 && _Alignof(__float128) == 16, \"\"); __float128 f(__float128 a) { return a + q; }",
+		"__float128 q = 1.0q;", "__float128 q = 1.0f128;",
+		"void f(int n, ...) { __builtin_ms_va_list l; __builtin_ms_va_start(l, n); }",
+		"__attribute__((naked)) void f(void) {}",
+		"__attribute__((interrupt)) void f(void) {}",
+		"__attribute__((ms_abi)) int f(int);",
+		"__attribute__((ms_abi, unused)) int f(int); int g(void) { return f(1); }",
+		"#if __has_attribute(ms_abi)\n#error known\n#endif\nint x;",
+		"int f(int __seg_gs *p) { return *p; }",
+		"__int128 q; int f(void) { return __sync_bool_compare_and_swap(&q, 1, 2); }",
+		"_Static_assert(!__atomic_always_lock_free(1, 0), \"\");",
+		"typedef int w __attribute__((mode(libgcc_cmp_return))); _Static_assert(sizeof(w) == 8, \"\");",
+		"typedef float t __attribute__((mode(XF))); _Static_assert(sizeof(t) == 16, \"\");",
+		"char c; int f(void) { return __builtin_add_overflow(100, 100, &c); }",
+	} {
+		t.Run("", func(t *testing.T) {
+			defer func() {
+				if r := recover(); r != nil {
+					fmt.Printf("PANIC %.70s: %v\n", src, r)
+				}
+			}()
+			withProbe(func() {
+				err := another(func(tg *target) { x86Facts(tg); tg.front = extFront{tg.front.(frontForm)} }, func() error {
+					irp, err := (&probeBench{t, t.TempDir()}).compiles(src)
+					if err == nil && len(irp.Funcs) > 0 {
+						for _, q := range irp.Funcs[0].Quads {
+							if q.Op == IRAtomicCAS {
+								fmt.Println("  inline CAS")
+							}
+						}
+					}
+					return err
+				})
+				fmt.Printf("%-75.75s => %v\n", src, err)
+			})
+		})
+	}
+	// Unnoticed faults with a wrong result: signed char.
+	asX86(func(b *probeBench) error {
+		for _, src := range []string{
+			"typedef char v __attribute__((vector_size(16))); typedef char h __attribute__((mode(HI))); _Static_assert((h)-1 < 0, \"mode\");",
+			"struct s { char c : 3; }; constexpr struct s s = { -1 }; _Static_assert(s.c == -1, \"bits\");",
+			"enum e : char { A = -1 }; _Static_assert(A < 0, \"enum\");",
+			"constexpr char c = -1; _Static_assert(c < 0, \"constexpr\");",
+		} {
+			fmt.Printf("%-60.60s => %v\n", src, b.compile(src, "-std=c2x"))
+		}
+		return nil
+	}, t)
+}

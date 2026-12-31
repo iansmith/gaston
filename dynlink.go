@@ -3,9 +3,7 @@ package main
 import (
 	"cmp"
 	"debug/elf"
-	"encoding/binary"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,7 +28,8 @@ import (
 //  5. apply: go through the relocations again and complete code and data;
 //  6. write (dynout.go).
 //
-// The steps 3 and 5 are the same code (codeReloc, dataReloc), so that they
+// The relocations are in dynreloc.go. What the scan decides about code step 5
+// takes from there, and for data both steps are the same code, so that they
 // cannot disagree.
 
 // outputKind is what a dynamic link makes.
@@ -83,17 +82,6 @@ type linkInput struct {
 	whole    bool     // --whole-archive
 }
 
-// Relocations of the loader, and those of code that only this link knows.
-const (
-	rAArch64Copy          = 1024
-	rAArch64GlobDat       = 1025
-	rAArch64JumpSlot      = 1026
-	rAArch64Relative      = 1027
-	rAArch64TLSTPRel64    = 1030
-	rAArch64TLSDesc       = 1031
-	rAArch64Ld64GotPage15 = 313 // R_AARCH64_LD64_GOTPAGE_LO15, of gcc -fpic
-)
-
 // dynSym is a symbol of a dynamic link: a global one, or a local one of one
 // object.
 type dynSym struct {
@@ -126,6 +114,7 @@ type dynSym struct {
 	got      uint64 // offset in .got; no slot is at 0
 	gotTP    uint64
 	gotDesc  uint64
+	gotPair  uint64 // for __tls_get_addr
 	export   bool
 	dynamic  bool // in the dynamic symbol table
 	dynIndex uint32
@@ -170,16 +159,16 @@ type dynLinker struct {
 	order     []*dynSym // of syms
 	bySym     map[*objFile][]*dynSym
 
-	cb        *codeBuilder
-	own       []ownRoutine // the routines of the linker in cb
-	prims     []muslPrim
-	lseFlag   *dataChunk
-	veneers   int
+	text      *linkText
+	routines  []linkRoutine
+	flagName  string // of the routines (linkRoutine.flag)
+	flag      *dataChunk
 	codeBase  uint64
 	scanning  bool
 	direct    bool // the scan is the first one, of direct references
 	pltSyms   []*dynSym
 	gotSize   uint64
+	gotModule uint64 // the pair of the output itself, as dynSym.gotPair
 	gotFill   []gotSlot
 	rels      []dynRel
 	copies    []*dynSym
@@ -414,9 +403,9 @@ func (l *dynLinker) load(inputs []linkInput) error {
 				return err
 			}
 		}
-		l.selectPrims(libs)
-		for _, p := range l.prims {
-			for _, ref := range p.refs {
+		l.selectRoutines(libs)
+		for _, r := range l.routines {
+			for _, ref := range r.refs {
 				if err := require(ref, false); err != nil {
 					return err
 				}
@@ -450,82 +439,38 @@ func (l *dynLinker) load(inputs []linkInput) error {
 	return nil
 }
 
-// ldsoEntry is the entry point of musl's loader, which is its libc.so. The
-// library with this entry gets musl's routines from the linker; every other
-// output that uses musl's shared library has them from there.
-const ldsoEntry = "_dlstart"
-
-// lseInit is the constructor that sets the flag of lseatomics.go in a shared
-// library, whose _start is that of another file.
-const lseInit = "__gaston_init_lse_atomics"
-
-// selectPrims sets the routines that the linker supplies. Those of the
+// selectRoutines sets the routines that the linker supplies. Those of the
 // compiler's own (atomic operations, long double) are in every output that
 // uses them, and no other output sees them.
-func (l *dynLinker) selectPrims(libs []*sharedLib) {
-	l.prims = nil
-	table := muslPrims
-	if l.d.entry == ldsoEntry {
-		table = slices.Concat(table, ldsoPrims)
+func (l *dynLinker) selectRoutines(libs []*sharedLib) {
+	loader := l.d.entry == ldsoEntry
+	helpers := selectHelpers(l.objs)
+	l.flagName = helpers.flag
+	if helpers.supply && l.flag == nil {
+		l.flag = &dataChunk{section: ".bss", size: 1, align: 1, zero: true}
 	}
-	for _, p := range selectPrimsOf(table, l.objs, l.d.executable() && !l.noStartFiles) {
+	needs := routineNeeds{noStart: l.noStartFiles, flag: l.flag != nil, dynamic: true}
+	table := tgt.link.routines(routinesMusl, needs)
+	if loader {
+		table = append(table, tgt.link.routines(routinesLoader, needs)...)
+	}
+	l.routines = nil
+	for _, r := range selectRoutines(table, l.objs, l.d.executable() && !l.noStartFiles) {
 		switch {
-		case p.name == muslEntry || p.name == "_init" || p.name == "_fini":
-			if l.d.kind == kindShared && l.d.entry != ldsoEntry {
+		case r.name == muslEntry || r.name == "_init" || r.name == "_fini":
+			if l.d.kind == kindShared && !loader {
 				continue
 			}
-		case l.d.entry == ldsoEntry:
-		case l.d.kind == kindShared || slices.ContainsFunc(libs, func(lib *sharedLib) bool { return lib.active() && lib.defs[p.name] != nil }):
+		case loader:
+		case l.d.kind == kindShared || slices.ContainsFunc(libs, func(lib *sharedLib) bool { return lib.active() && lib.defs[r.name] != nil }):
 			continue
 		}
-		if p.name == muslEntry {
-			p.emit = l.emitStart
-		}
-		l.prims = append(l.prims, p)
+		l.routines = append(l.routines, r)
 	}
-	helpers := selectLSEPrims(l.objs)
-	if lseFlagWanted(l.objs, helpers) {
-		if l.lseFlag == nil {
-			l.lseFlag = &dataChunk{section: ".bss", size: 1, align: 1, zero: true}
-		}
-		if l.d.kind == kindShared && l.d.entry != ldsoEntry && len(helpers) > 0 {
-			l.prims = append(l.prims, muslPrim{name: lseInit, emit: emitLSELibInit})
-		}
+	if helpers.supply && helpers.calls && l.d.kind == kindShared && !loader {
+		l.routines = append(l.routines, helpers.init...)
 	}
-	l.prims = slices.Concat(l.prims, helpers, selectCachePrims(l.objs), selectQuadPrims(l.objs))
-}
-
-// emitStart is the entry point of an executable: that of muslprims.go, and in
-// X1 the address of the dynamic section, which that of a static executable that
-// is loaded anywhere passes on to the code that relocates it.
-func (l *dynLinker) emitStart(cb *codeBuilder) {
-	if l.lseFlag != nil {
-		emitLSEInit(cb)
-	}
-	cb.emit(encMOVZ(regFP, 0, 0))
-	cb.emit(encMOVZ(regLR, 0, 0))
-	cb.emit(encADDimm(regX0, regSP, 0))
-	cb.emitAddr(regX1, addrOfGlobal, "_DYNAMIC")
-	cb.emit(encANDimmAlign16(regSP, regX0))
-	cb.emitB(muslStartC)
-}
-
-// emitLSELibInit sets the flag by way of getauxval, if the program has it.
-// getauxval's address is in the GOT.
-func emitLSELibInit(cb *codeBuilder) {
-	done := primLabel(lseInit, "done")
-	cb.emitAddr(regX9, addrOfGlobal, "GOT:getauxval")
-	cb.emit(encLDRuoff(regX9, regX9, 0))
-	cb.emitCBZ(regX9, done)
-	cb.emit(encSTPpre(regFP, regLR, regSP, -16))
-	cb.emit(encMOVZ(regX0, auxHWCAP, 0))
-	cb.emit(encBLR(regX9))
-	cb.emit(encUBFM(regX0, regX0, hwcapAtomicsBit, hwcapAtomicsBit))
-	cb.emitAddr(regX9, addrOfGlobal, lseFlagName)
-	cb.emit(encSTRBuoff(regX0, regX9, 0))
-	cb.emit(encLDPpost(regFP, regLR, regSP, 16))
-	cb.defineLabel(done)
-	cb.emit(encRET())
+	l.routines = append(l.routines, helpers.routines...)
 }
 
 // ── bind ──────────────────────────────────────────────────────────────────
@@ -644,8 +589,8 @@ func (l *dynLinker) bind() error {
 	}
 	// What the linker supplies.
 	labels := map[string]bool{}
-	for _, p := range l.prims {
-		for _, name := range p.symbols() {
+	for _, r := range l.routines {
+		for _, name := range r.symbols() {
 			labels[name] = true
 		}
 	}
@@ -654,19 +599,26 @@ func (l *dynLinker) bind() error {
 			s.label, s.typ, s.weak = true, elf.STT_FUNC, false
 		}
 	}
-	if s := l.syms[lseFlagName]; l.lseFlag != nil && s != nil {
-		s.chunk, s.off, s.typ = l.lseFlag, 0, elf.STT_OBJECT
+	if s := l.syms[l.flagName]; l.flag != nil && s != nil {
+		s.chunk, s.off, s.typ = l.flag, 0, elf.STT_OBJECT
 	}
-	if labels[lseInit] {
-		// The entry of the array for the constructor, and the function it calls.
-		s := l.symbol(lseInit)
+	for _, r := range l.routines {
+		if !r.init {
+			continue
+		}
+		// The entry of the array for the constructor.
+		s := l.symbol(r.name)
 		s.label, s.typ, s.vis = true, elf.STT_FUNC, elf.STV_HIDDEN
-		l.symbol("getauxval").refs = true
 		ch := &dataChunk{section: ".init_array.0", data: make([]byte, 8), size: 8, align: 8,
-			relas: []lnkRela{{0, 1, rAArch64Abs64, 0}}}
-		obj := &objFile{path: linkerSupplied, chunks: []*dataChunk{ch}, syms: []lnkSym{{}, {name: lseInit, binding: elf.STB_GLOBAL}}}
+			relas: []lnkRela{{0, 1, tgt.link.dyn().abs, 0}}}
+		obj := &objFile{path: linkerSupplied, chunks: []*dataChunk{ch}, syms: []lnkSym{{}, {name: r.name, binding: elf.STB_GLOBAL}}}
 		l.objs = append(l.objs, obj)
 		l.bySym[obj] = []*dynSym{nil, s}
+	}
+	for _, r := range l.routines {
+		for _, name := range r.slots {
+			l.symbol(name).refs = true
+		}
 	}
 	l.defineSpecial()
 	// And the libraries.
@@ -774,7 +726,7 @@ func (l *dynLinker) exports() error {
 			continue
 		}
 		listed := d.exportList != nil && d.exportList.matches(s.name) || matches(d.exportSyms, s.name)
-		if s.label || s.chunk == l.lseFlag && s.chunk != nil {
+		if s.label || s.chunk == l.flag && s.chunk != nil {
 			s.export = matches(d.exportSyms, s.name)
 			continue
 		}
@@ -851,7 +803,7 @@ func (l *dynLinker) target(obj *objFile, rela lnkRela, section string) (*dynSym,
 			l.undefs[fmt.Sprintf("'%s' (referenced by %s)", s.name, obj.path)] = true
 		}
 	}
-	if (s.here() || s.lib != nil) && isTPRel(rela.rtype) != s.thread {
+	if (s.here() || s.lib != nil) && tgt.link.classify(rela.rtype).thread != s.thread {
 		return nil, fmt.Errorf("linker: %s: '%s' is thread-local in one file and not in another", obj.path, s.name)
 	}
 	return s, nil
@@ -867,9 +819,9 @@ func (l *dynLinker) addr(s *dynSym) uint64 {
 	case s.chunk != nil:
 		return s.chunk.out.addr + s.chunk.off + s.off
 	case s.obj != nil:
-		return l.codeBase + uint64(s.obj.textBaseWord)*4 + s.off
+		return l.codeBase + s.obj.textOff + s.off
 	case s.label:
-		return l.codeBase + uint64(l.cb.labels[s.name])*4
+		return l.codeBase + l.text.labels[s.name]
 	case s.value != nil:
 		return s.value()
 	case s.pltAddr:
@@ -884,7 +836,15 @@ func (l *dynLinker) relative(s *dynSym) bool { return l.d.pic() && s != nil && s
 // tpRel is the distance of a thread-local object of the executable from the
 // thread pointer.
 func (l *dynLinker) tpRel(addr uint64) uint64 {
-	return addr - l.tlsStart + tpOffset(l.tlsStart, l.tlsAlign)
+	return addr - l.tlsStart + tgt.link.tpOffset(l.tlsStart, l.tlsMem, l.tlsAlign)
+}
+
+// threadOffset is that distance of a symbol, 0 if nothing defines it.
+func (l *dynLinker) threadOffset(s *dynSym) uint64 {
+	if !s.here() {
+		return 0
+	}
+	return l.tpRel(l.addr(s))
 }
 
 func (l *dynLinker) slot(size uint64) uint64 {
@@ -918,9 +878,9 @@ func (l *dynLinker) gotEntry(s *dynSym) uint64 {
 		value := func() uint64 { return l.addr(s) }
 		switch {
 		case l.preempted(s):
-			l.relocate(rAArch64GlobDat, s, l.gotAt(s.got), nil)
+			l.relocate(tgt.link.dyn().globDat, s, l.gotAt(s.got), nil)
 		case l.relative(s):
-			l.relocate(rAArch64Relative, nil, l.gotAt(s.got), value)
+			l.relocate(tgt.link.dyn().relative, nil, l.gotAt(s.got), value)
 			fallthrough
 		default:
 			l.gotFill = append(l.gotFill, gotSlot{s.got, value})
@@ -935,9 +895,9 @@ func (l *dynLinker) gotEntry(s *dynSym) uint64 {
 // threadEntry is the same for a thread-local object: its offset from the thread
 // pointer, or with desc the descriptor of its model, two words.
 func (l *dynLinker) threadEntry(s *dynSym, desc bool) uint64 {
-	slot, typ, size := &s.gotTP, uint32(rAArch64TLSTPRel64), uint64(8)
+	slot, typ, size := &s.gotTP, tgt.link.dyn().tpOffset, uint64(8)
 	if desc {
-		slot, typ, size = &s.gotDesc, rAArch64TLSDesc, 16
+		slot, typ, size = &s.gotDesc, tgt.link.dyn().tlsDesc, 16
 	}
 	if *slot == 0 {
 		*slot = l.slot(size)
@@ -946,6 +906,9 @@ func (l *dynLinker) threadEntry(s *dynSym, desc bool) uint64 {
 		}
 		if l.preempted(s) {
 			l.relocate(typ, s, l.gotAt(*slot), nil)
+		} else if l.d.kind == kindStaticPIE {
+			// As for threadPair. codeForm refuses a descriptor.
+			l.gotFill = append(l.gotFill, gotSlot{*slot, func() uint64 { return l.threadOffset(s) }})
 		} else {
 			l.relocate(typ, nil, l.gotAt(*slot), func() uint64 { return l.addr(s) - l.tlsStart })
 		}
@@ -954,6 +917,48 @@ func (l *dynLinker) threadEntry(s *dynSym, desc bool) uint64 {
 		return 0
 	}
 	return l.gotSec.addr + *slot
+}
+
+// threadPair returns the address of the two words that __tls_get_addr takes: the
+// module of a thread-local object, and where the object is in its segment. For
+// nil it is the start of the segment of the output.
+func (l *dynLinker) threadPair(s *dynSym) uint64 {
+	slot := &l.gotModule
+	if s != nil {
+		slot = &s.gotPair
+	}
+	if *slot == 0 {
+		*slot = l.slot(16)
+		dyn, off := tgt.link.dyn(), *slot
+		offset := func() uint64 { return l.moduleOffset(s) }
+		switch {
+		case s != nil && l.preempted(s):
+			l.relocate(dyn.dtpMod, s, l.gotAt(off), nil)
+			l.relocate(dyn.dtpOff, s, l.gotAt(off+8), nil)
+		case l.d.kind == kindStaticPIE:
+			// Its start-up code applies only the relative ones. The executable is
+			// the module 1.
+			l.gotFill = append(l.gotFill, gotSlot{off, func() uint64 { return 1 }}, gotSlot{off + 8, offset})
+		default:
+			l.relocate(dyn.dtpMod, nil, l.gotAt(off), nil)
+			if s != nil { // the loader knows what is to be subtracted
+				l.relocate(dyn.dtpOff, nil, l.gotAt(off+8), offset)
+			}
+		}
+	}
+	if l.scanning {
+		return 0
+	}
+	return l.gotSec.addr + *slot
+}
+
+// moduleOffset is where a thread-local object of the output is in the segment, 0
+// if nothing defines it.
+func (l *dynLinker) moduleOffset(s *dynSym) uint64 {
+	if s == nil || !s.here() {
+		return 0
+	}
+	return l.addr(s) - l.tlsStart
 }
 
 // pltEntry returns the address of the PLT entry of a function.
@@ -966,7 +971,7 @@ func (l *dynLinker) pltEntry(s *dynSym) uint64 {
 	if l.scanning {
 		return 0
 	}
-	return l.codeBase + pltHeader + uint64(s.plt-1)*pltEntrySize
+	return l.codeBase + tgt.link.plt().header + uint64(s.plt-1)*tgt.link.plt().entry
 }
 
 // needAddress makes a symbol of a library have an address in an executable
@@ -996,286 +1001,7 @@ func (l *dynLinker) needAddress(s *dynSym) error {
 		a.weak = sym.bind == elf.STB_WEAK
 	}
 	l.copies = append(l.copies, s)
-	l.relocate(rAArch64Copy, s, func() uint64 { return l.addr(s) }, nil)
-	return nil
-}
-
-// isDirect reports whether a relocation of code puts the address of the symbol
-// itself into the instructions, or its distance from them.
-func isDirect(rtype uint32) bool {
-	switch rtype {
-	case rAArch64Call26, rAArch64Jump26, rAArch64CondBr19, rAArch64TstBr14, rAArch64AdrGotPage, rAArch64Ld64GotLo12NC, rAArch64Ld64GotPage15:
-		return false
-	}
-	return !isTPRel(rtype)
-}
-
-// notPIC is the error for code that cannot be part of what is linked.
-func (l *dynLinker) notPIC(rtype uint32, s *dynSym) error {
-	what, flag := "a shared object", "-fPIC"
-	if l.d.kind != kindShared {
-		what, flag = "a PIE object", "-fPIE"
-	}
-	external := ""
-	if l.preempted(s) {
-		external = " which may bind externally"
-	}
-	return fmt.Errorf("relocation %s against symbol '%s'%s can not be used when making %s; recompile with %s", relocName(rtype), s.name, external, what, flag)
-}
-
-// codeReloc applies a relocation of the instruction insn at place. In the scan
-// it only notes what the relocation needs.
-func (l *dynLinker) codeReloc(insn uint32, rela lnkRela, s *dynSym, place uint64) (uint32, error) {
-	rtype := rela.rtype
-	addend := uint64(rela.addend)
-	patch := func(rtype uint32, target uint64) (uint32, error) {
-		if l.scanning {
-			return insn, nil
-		}
-		return relocInsn(insn, rtype, place, target)
-	}
-	if rtype == rAArch64Call26 || rtype == rAArch64Jump26 || rtype == rAArch64CondBr19 || rtype == rAArch64TstBr14 {
-		switch {
-		case s != nil && l.preempted(s):
-			return patch(rtype, l.pltEntry(s)+addend)
-		case s != nil && !s.here(): // weak, and nothing will define it
-			if rtype == rAArch64Call26 || rtype == rAArch64Jump26 {
-				return encNOP(), nil
-			}
-			return patch(rtype, place+4)
-		}
-		return patch(rtype, l.addr(s)+addend)
-	}
-	if isDirect(rtype) {
-		if s != nil && l.preempted(s) {
-			if l.d.kind == kindShared {
-				return 0, l.notPIC(rtype, s)
-			}
-			if s.lib != nil {
-				if err := l.needAddress(s); err != nil {
-					return 0, err
-				}
-			}
-		}
-		if s != nil && isMovwUabs(rtype) && (l.relative(s) || l.d.kind == kindShared && !s.abs) {
-			return 0, l.notPIC(rtype, s)
-		}
-		if s != nil && !s.here() && l.d.pic() && (rtype == rAArch64AdrPrelPgHi21 || rtype == rAArch64AdrPrelPgHi21NC) {
-			// The address of an undefined weak symbol is 0, however far that is.
-			return encMOVZ(int(insn&31), 0, 0), nil
-		}
-		return patch(rtype, l.addr(s)+addend)
-	}
-	if s == nil {
-		return 0, fmt.Errorf("%s without a symbol", relocName(rtype))
-	}
-	// An address that is known is computed instead of loaded (linkreloc.go).
-	// An assembler gives a local label as its section and an addend.
-	computed := (rtype == rAArch64AdrGotPage || rtype == rAArch64Ld64GotLo12NC) && s.here() && !l.preempted(s) && !s.abs
-	if addend != 0 && !computed && !isTPRel(rtype) {
-		return 0, fmt.Errorf("%s against '%s' with an addend", relocName(rtype), s.name)
-	}
-	switch rtype {
-	case rAArch64AdrGotPage, rAArch64Ld64GotLo12NC:
-		if computed {
-			return patch(rtype, l.addr(s)+addend)
-		}
-		slot := l.gotEntry(s)
-		if rtype == rAArch64AdrGotPage {
-			return patch(rtype, slot)
-		}
-		return patch(rAArch64Ldst64AbsLo12NC, slot)
-	case rAArch64Ld64GotPage15:
-		slot := l.gotEntry(s)
-		if l.scanning {
-			return insn, nil
-		}
-		d := slot - l.gotSec.addr&^0xfff
-		if d >= 1<<15 {
-			return 0, fmt.Errorf("the global offset table is too large for -fpic; recompile with -fPIC")
-		}
-		return insn&^(0xfff<<10) | uint32(d>>3)<<10, nil
-	}
-
-	// Thread-local storage. The offset of an object of the executable is a
-	// constant, whatever the model of the code.
-	if l.d.executable() && !l.preempted(s) {
-		target := uint64(0)
-		if s.here() {
-			target = l.tpRel(l.addr(s)) + addend
-		}
-		return patch(rtype, target)
-	}
-	switch {
-	case rtype == rAArch64TLSLEAddHi12 || rtype == rAArch64TLSLEAddLo12NC:
-		return 0, l.notPIC(rtype, s)
-	case addend != 0:
-		return 0, fmt.Errorf("%s against '%s' with an addend", relocName(rtype), s.name)
-	case rtype == rAArch64TLSIEAdrPage21:
-		return patch(rAArch64AdrPrelPgHi21, l.threadEntry(s, false))
-	case rtype == rAArch64TLSIELd64Lo12NC:
-		return patch(rAArch64Ldst64AbsLo12NC, l.threadEntry(s, false))
-	}
-	// The call through a descriptor. An executable does not need it: its
-	// libraries are there from the start, so the offset is a constant that the
-	// loader puts into the GOT. The offset is then loaded into X0.
-	initial := l.d.executable()
-	slot := l.threadEntry(s, !initial)
-	switch rtype {
-	case rAArch64TLSDescAdrPage21:
-		return patch(rAArch64AdrPrelPgHi21, slot)
-	case rAArch64TLSDescLd64Lo12:
-		if initial {
-			insn = insn&^31 | insn>>5&31
-		}
-		return patch(rAArch64Ldst64AbsLo12NC, slot)
-	case rAArch64TLSDescAddLo12:
-		if initial {
-			return encNOP(), nil
-		}
-		return patch(rAArch64AddAbsLo12NC, slot)
-	}
-	if initial {
-		return encNOP(), nil
-	}
-	return insn, nil
-}
-
-// abs64 returns the contents of a word of data that holds an address, and in
-// the scan notes the relocation it needs.
-func (l *dynLinker) abs64(ch *dataChunk, s *dynSym, addend uint64, at func() uint64) (uint64, error) {
-	switch {
-	case s != nil && s.thread && (s.here() || s.lib != nil):
-		return 0, fmt.Errorf("the address of '%s', which is thread-local", s.name)
-	case s != nil && l.preempted(s):
-		if l.scanning {
-			ch.relro = true
-			l.relocate(rAArch64Abs64, s, at, func() uint64 { return addend })
-		}
-		return 0, nil
-	case l.relative(s):
-		if l.scanning {
-			ch.relro = true
-			l.relocate(rAArch64Relative, nil, at, func() uint64 { return l.addr(s) + addend })
-		}
-	}
-	return l.addr(s) + addend, nil
-}
-
-// walk goes through all relocations of the objects.
-func (l *dynLinker) walk() error {
-	for _, obj := range l.objs {
-		for _, rela := range obj.relas {
-			width := uint64(4)
-			if rela.rtype == rAArch64Abs64 {
-				width = 8
-			} else if !isInsnReloc(rela.rtype) && rela.rtype != rAArch64Ld64GotPage15 {
-				return l.unknown(obj, rela, ".text")
-			}
-			if l.direct && !isDirect(rela.rtype) {
-				continue
-			}
-			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
-				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
-			}
-			s, err := l.target(obj, rela, ".text")
-			if err != nil {
-				return err
-			}
-			var insn *uint32
-			place := uint64(0)
-			if l.scanning {
-				word := binary.LittleEndian.Uint32(obj.textData[rela.offset:])
-				insn = &word
-			} else {
-				at := obj.textBaseWord + int(rela.offset/4)
-				insn, place = &l.cb.instrs[at], l.codeBase+uint64(at)*4
-			}
-			if width == 8 {
-				// An address among the code, which the loader does not write to.
-				if s != nil && l.preempted(s) && l.d.kind == kindExec && s.lib != nil {
-					err = l.needAddress(s)
-				} else if s != nil && (l.preempted(s) || l.relative(s)) && l.d.pic() {
-					err = l.notPIC(rela.rtype, s)
-				} else if !l.scanning {
-					value := l.addr(s) + uint64(rela.addend)
-					at := obj.textBaseWord + int(rela.offset/4)
-					l.cb.instrs[at], l.cb.instrs[at+1] = uint32(value), uint32(value>>32)
-				}
-			} else {
-				*insn, err = l.codeReloc(*insn, rela, s, place)
-			}
-			if err != nil {
-				return fmt.Errorf("linker: %s: offset %d of .text: %w", obj.path, rela.offset, err)
-			}
-		}
-		for _, ch := range obj.chunks {
-			for _, rela := range ch.relas {
-				if err := l.dataReloc(obj, ch, rela); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func (l *dynLinker) unknown(obj *objFile, rela lnkRela, section string) error {
-	name := "?"
-	if rela.symIdx < uint32(len(obj.syms)) {
-		name = obj.syms[rela.symIdx].describe()
-	}
-	return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, relocName(rela.rtype), name, section)
-}
-
-func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
-	width := uint64(8)
-	switch rela.rtype {
-	case rAArch64Abs64:
-		if l.direct {
-			return nil
-		}
-	case rAArch64Prel32:
-		width = 4
-	default:
-		return l.unknown(obj, rela, ch.section)
-	}
-	if n := uint64(len(ch.data)); rela.offset > n || n-rela.offset < width {
-		return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, ch.section, n)
-	}
-	s, err := l.target(obj, rela, ch.section)
-	if err != nil {
-		return err
-	}
-	place := func() uint64 { return ch.out.addr + ch.off + rela.offset }
-	if rela.rtype == rAArch64Abs64 {
-		value, err := l.abs64(ch, s, uint64(rela.addend), place)
-		if err != nil {
-			return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, err)
-		}
-		if !l.scanning {
-			binary.LittleEndian.PutUint64(ch.out.data[ch.off+rela.offset:], value)
-		}
-		return nil
-	}
-	if s != nil && l.preempted(s) {
-		if l.d.kind == kindShared {
-			return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, l.notPIC(rela.rtype, s))
-		}
-		if s.lib != nil {
-			if err := l.needAddress(s); err != nil {
-				return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, err)
-			}
-		}
-	}
-	if l.scanning {
-		return nil
-	}
-	d := int64(l.addr(s) + uint64(rela.addend) - place())
-	if d < math.MinInt32 || d > math.MaxUint32 {
-		return fmt.Errorf("linker: %s: %s in %s is out of range (%d bytes)", obj.path, obj.syms[rela.symIdx].describe(), ch.section, d)
-	}
-	binary.LittleEndian.PutUint32(ch.out.data[ch.off+rela.offset:], uint32(d))
+	l.relocate(tgt.link.dyn().copy, s, func() uint64 { return l.addr(s) }, nil)
 	return nil
 }
 
@@ -1294,16 +1020,16 @@ func (l *dynLinker) scan() error {
 	if err := l.walk(); err != nil {
 		return err
 	}
-	for _, p := range l.prims {
-		if p.name == lseInit {
-			l.gotEntry(l.syms["getauxval"])
+	for _, r := range l.routines {
+		for _, name := range r.slots {
+			l.gotEntry(l.syms[name])
 		}
-		for _, ref := range p.refs {
+		for _, ref := range r.refs {
 			if s := l.syms[ref]; s == nil || !s.here() && s.lib == nil {
-				if slices.ContainsFunc(l.prims, func(o muslPrim) bool { return slices.Contains(o.symbols(), ref) }) {
+				if slices.ContainsFunc(l.routines, func(o linkRoutine) bool { return slices.Contains(o.symbols(), ref) }) {
 					continue
 				}
-				return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, p.name)
+				return fmt.Errorf("linker: undefined symbol '%s' (referenced by linker-emitted '%s')", ref, r.name)
 			} else if !s.here() {
 				l.pltEntry(s)
 			}

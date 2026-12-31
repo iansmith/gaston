@@ -17,12 +17,20 @@ import "slices"
 // and loads them again when control comes back. gcc saves them at the start
 // of such a function and restores them at its end, to the same effect.
 
-// setjmpRegs is the local that holds the registers: X19 to X28, then D8 to
-// D15.
-const (
-	setjmpRegs     = "#setjmp_regs"
-	setjmpRegCount = 18
-)
+// setjmpRegs is the local that holds the registers, a word for each. In which
+// order is the code generator's business (IRSaveRegs, IRRestoreRegs).
+const setjmpRegs = "#setjmp_regs"
+
+// preservedRegs is the number of registers that a function keeps for its caller.
+func preservedRegs() int {
+	n := 0
+	for reg := range vectorBase + 32 {
+		if tgt.asm.operands().preserved(reg) {
+			n++
+		}
+	}
+	return n
+}
 
 // checkLongjmp requires of a call of __builtin_longjmp what gcc requires: the
 // second argument, already checked, is the constant 1.
@@ -41,7 +49,7 @@ func (g *irGen) genBuiltinSetjmp(n *Node) IRAddr {
 	// every call, those the function was entered with.
 	regs := IRAddr{Kind: AddrLocal, Name: setjmpRegs}
 	if !slices.ContainsFunc(g.fn.Locals, func(l IRLocal) bool { return l.Name == setjmpRegs }) {
-		g.addLocal(setjmpRegs, arrayCType(leafCType(TypeLong), setjmpRegCount), 0)
+		g.addLocal(setjmpRegs, arrayCType(leafCType(TypeLong), preservedRegs()), 0)
 	}
 	buf := g.builtinArg(n, 0)
 	back, done, result := g.newLabel(), g.newLabel(), g.newTemp()
@@ -67,34 +75,4 @@ func (g *irGen) genBuiltinSetjmp(n *Node) IRAddr {
 // genBuiltinLongjmp generates __builtin_longjmp(buf, 1).
 func (g *irGen) genBuiltinLongjmp(n *Node) {
 	g.emit(Quad{Op: IRLongjmp, Src1: g.builtinArg(n, 0)})
-}
-
-// emitSetjmpRegs stores the registers that a function preserves in the local
-// that q names, or loads them from it. It uses X9.
-func (g *elfGen) emitSetjmpRegs(q Quad) {
-	pair, fpPair := encSTP, encSTPD
-	if q.Op == IRRestoreRegs {
-		pair, fpPair = encLDP, encLDPD
-	}
-	g.aggregateBase(q.Src1, regX9)
-	for i := 0; i < 5; i++ {
-		g.cb.emit(pair(regX19+2*i, regX19+2*i+1, regX9, 16*i))
-	}
-	for i := 0; i < 4; i++ {
-		g.cb.emit(fpPair(8+2*i, 8+2*i+1, regX9, 80+16*i))
-	}
-}
-
-// emitLongjmp continues where the __builtin_setjmp that filled the buffer at
-// q.Src1 was called. X0 is 1 there, the result: the code that gcc makes
-// without optimization for a __builtin_setjmp in a function without calls
-// takes it from the register.
-func (g *elfGen) emitLongjmp(q Quad) {
-	g.load(q.Src1, regX9)
-	g.cb.emit(encLDRuoff(regX1, regX9, 8))
-	g.cb.emit(encLDRuoff(regX2, regX9, 16))
-	g.cb.emit(encLDRuoff(regFP, regX9, 0))
-	g.cb.emit(encADDimm(regSP, regX2, 0))
-	g.cb.emitMOVimm(regX0, 1)
-	g.cb.emit(encBR(regX1))
 }

@@ -1,0 +1,12 @@
+33128,33130c33128,33130
+< target --help exit=0 messages=a50df9e7cbbe7f675f0ba58b08827e9ce29abdaf3a5bd98ab2422c0d5f82e23d
+< target --target=nosuch macros exit=1 messages=364fd840a034be637c99da093a7cdc740aa7defb9eb86a1c00b293988fd6cd8c
+< target --target=nosuch target.c exit=1 - messages=364fd840a034be637c99da093a7cdc740aa7defb9eb86a1c00b293988fd6cd8c
+---
+> target --help exit=0 messages=fa12bd4089b40e2a7d8e60370ed17b298b77415596ae555331b913346a58d999
+> target --target=nosuch macros exit=1 messages=41c184f0ffbd9c05bf40d54f00e3271217fb052f7d01e7277f419b03d9ba4b0d
+> target --target=nosuch target.c exit=1 - messages=41c184f0ffbd9c05bf40d54f00e3271217fb052f7d01e7277f419b03d9ba4b0d
+33582c33582
+< target -musl --help exit=0 messages=a50df9e7cbbe7f675f0ba58b08827e9ce29abdaf3a5bd98ab2422c0d5f82e23d
+---
+> target -musl --help exit=0 messages=fa12bd4089b40e2a7d8e60370ed17b298b77415596ae555331b913346a58d999

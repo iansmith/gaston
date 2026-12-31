@@ -1,0 +1,23 @@
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestSkWrong(t *testing.T) {
+	asX86(func(b *probeBench) error {
+		for _, src := range []string{
+			"typedef char h __attribute__((mode(HI))); _Static_assert((h)-1 < 0, \"mode\");",
+			"struct s { char c : 3; }; constexpr struct s s = { -1 }; _Static_assert(s.c == -1, \"bits\");",
+			"enum e : char { A = -1 }; _Static_assert(A < 0, \"enum\");",
+			"_Static_assert(__builtin_add_overflow_p(100, 100, (char)0), \"overflow\");",
+			"_Static_assert(!__builtin_add_overflow_p(-1, -1, (char)0), \"overflow\");",
+			"int f(void) { return sizeof 1.0bf16; }",
+			"typedef float v __attribute__((mode(V8SF))); _Static_assert(sizeof(v) == 32, \"V8SF\");",
+		} {
+			fmt.Printf("%-85.85s => %v\n", src, b.compile(src, "-std=c2x"))
+		}
+		return nil
+	}, t)
+}

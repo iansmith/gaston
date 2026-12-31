@@ -1,0 +1,116 @@
+package main
+
+import (
+	"debug/elf"
+	"encoding/binary"
+	"fmt"
+	"testing"
+)
+
+var skepticCases = []probeCase{
+	{"joined emulation", func(b *probeBench) error {
+		in, err := b.program()
+		if err != nil {
+			return err
+		}
+		return b.probe(append([]string{"-static", "-nostdlib", "-Wl,-melf64probe", "-o", b.path("prog")}, in...)...)
+	}},
+	{"separate emulation", func(b *probeBench) error {
+		in, err := b.program()
+		if err != nil {
+			return err
+		}
+		return b.probe(append([]string{"-static", "-nostdlib", "-Wl,-m,elf64probe", "-o", b.path("prog")}, in...)...)
+	}},
+	{"trailing # comment", func(b *probeBench) error { return b.source("x.s", "f: ret # done\n") }},
+	{"pseudo prefix", func(b *probeBench) error { return b.source("x.s", "f: {evex} ret\n") }},
+	{"@unwind section", func(b *probeBench) error {
+		return b.source("x.s", ".section .eh_frame,\"a\",@unwind\n.long 0\n")
+	}},
+	{"operator in data", func(b *probeBench) error { return b.source("x.s", ".data\n.long f@plt\n") }},
+	{"dialects", func(b *probeBench) error {
+		return b.c("x.c", "int main(void) { __asm__(\"{ret|sys 0}\"); return 0; }\n")
+	}},
+	{"eh_frame type static", func(b *probeBench) error { return ehType(b, "-static") }},
+	{"eh_frame type dynamic", func(b *probeBench) error { return ehType(b, "-musl", "-pie") }},
+	{"static segments", func(b *probeBench) error {
+		if err := b.static(); err != nil {
+			return err
+		}
+		f, err := elf.Open(b.path("prog"))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		for _, p := range f.Progs {
+			if p.Type == elf.PT_LOAD && p.Align < tgt.maxPage {
+				return fmt.Errorf("PT_LOAD aligned to %#x, maxPage %#x", p.Align, tgt.maxPage)
+			}
+		}
+		return nil
+	}},
+	{"static-pie IE slot", func(b *probeBench) error {
+		with := *probeTarget
+		with.link = probeTLSLink{segments: new([]uint64)}
+		targets[len(targets)-1], tgt = &with, &with
+		// The load of the offset is one that cannot be changed: ldp8, not addtp.
+		c := probeTLSCode{newProbeCode()}
+		c.label("_start")
+		c.refer(probeInsn{op: opLdp + 3, a: 1}, rProbeGOTTPOff, -4, refThread, "a")
+		c.add(probeInsn{op: opRdtp})
+		c.add(probeInsn{op: opAdd, a: 0, b: 1})
+		c.ld4(0)
+		c.add(probeInsn{op: opMov, a: 1})
+		c.add(probeInsn{op: opSys})
+		o, err := probeTLSWrite(b, "one.o", c, "first1")
+		if err != nil {
+			return err
+		}
+		out := b.path("prog")
+		if err := b.probe("-musl", "-nostdlib", "-pie", "-o", out, o); err != nil {
+			return fmt.Errorf("LINK: %w", err)
+		}
+		b.Logf("-pie: %v", runs(5, out))
+		if err := b.probe("-musl", "-nostdlib", "-static-pie", "-o", out, o); err != nil {
+			return fmt.Errorf("LINK: %w", err)
+		}
+		got, err := readProbeTLS(out)
+		if err == nil && got.slots != 0 {
+			err = fmt.Errorf("%d TPOFF relocations in a static PIE, whose start-up code applies only the relative ones", got.slots)
+		}
+		return err
+	}},
+}
+
+func ehType(b *probeBench, args ...string) error {
+	src := ".globl _start\n_start: .cfi_startproc\nmovi r1, 3\nsys 0\n.cfi_endproc\n"
+	if err := b.source("x.s", src); err != nil {
+		return err
+	}
+	data := b.read("x.o")
+	f, err := elf.Open(b.path("x.o"))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	shoff := binary.LittleEndian.Uint64(data[40:])
+	for i, s := range f.Sections {
+		if s.Name == ".eh_frame" {
+			binary.LittleEndian.PutUint32(data[shoff+64*uint64(i)+4:], 0x70000001)
+		}
+	}
+	b.write("y.o", string(data))
+	return b.probe(append(args, "-nostdlib", "-o", b.path("prog"), b.path("y.o"))...)
+}
+
+func TestSkeptic(t *testing.T) {
+	for _, c := range skepticCases {
+		t.Run(c.name, func(t *testing.T) {
+			withProbe(func() {
+				if err := c.run(&probeBench{t, t.TempDir()}); err != nil {
+					t.Error(err)
+				}
+			})
+		})
+	}
+}

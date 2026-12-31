@@ -1,0 +1,11 @@
+--- a/asmtable.go
++++ b/asmtable.go
+@@ -629,7 +629,7 @@
+ 		{"umsubl", "x,w,w,x", long(0x9BA08000)},
+ 		{"smsubl", "x,w,w,x", long(0x9B208000)},
+ 		{"umulh", "x,x,x", func(a asmArgs) uint32 { return encUMULH(a.r(0), a.r(1), a.r(2)) }},
+-		{"smulh", "x,x,x", func(a asmArgs) uint32 { return encSMULH(a.r(0), a.r(1), a.r(2)) }},
++		{"smulh", "x,x,x", func(a asmArgs) uint32 { return encUMULH(a.r(0), a.r(1), a.r(2)) }},
+ 		{"udiv", "r,r,r", three(encUDIV)},
+ 		{"sdiv", "r,r,r", three(encSDIV)},
+ 

@@ -198,15 +198,6 @@ func argTag(tag string, defs map[string]*StructDef) string {
 	return tag
 }
 
-// abiArgType classifies an argument or a parameter; abiTypeOf classifies all
-// other values.
-func abiArgType(t TypeKind, tag string, defs map[string]*StructDef) abiType {
-	if t == TypeStruct {
-		tag = argTag(tag, defs)
-	}
-	return abiTypeOf(t, tag, defs)
-}
-
 // toTransparent makes the argument *arg of a parameter of type to, if that is
 // a transparent union and the argument has another type, the union whose
 // member has the value. The member is the one gcc takes: the first that has

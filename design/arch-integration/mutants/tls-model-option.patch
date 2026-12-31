@@ -1,0 +1,11 @@
+--- a/pic.go
++++ b/pic.go
+@@ -224,7 +224,7 @@
+ 			model = tlsLocalExec
+ 		}
+ 	}
+-	return max(model, tlsModelOption)
++	return model
+ }
+ 
+ // codeReloc is a relocation of the instruction at words behind the first one of

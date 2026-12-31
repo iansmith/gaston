@@ -66,8 +66,30 @@ func (s *asmScanner) expression() (*asmExpr, *asmError) {
 	return e, err
 }
 
+// operated reads an expression in which one symbol may have an operator behind
+// it, as in f@plt + 4, and returns the operator in lower case. It is one of the
+// whole value.
+func (s *asmScanner) operated() (*asmExpr, string, *asmError) {
+	s.skip()
+	at, name := s.pos, ""
+	before := s.operator
+	s.operator = &name
+	e, err := s.expression()
+	s.operator = before
+	if err == nil && name != "" && e.op == "" {
+		err = asmErrorf(at, "'@%s' of a number", name)
+	}
+	return e, name, err
+}
+
 func (s *asmScanner) binary(prec int) (*asmExpr, *asmError) {
 	v, err := s.unary()
+	if err == nil && s.operator != nil && *s.operator == "" && s.peek() == '@' {
+		s.pos++
+		if *s.operator = s.word(); *s.operator == "" {
+			return nil, s.unexpected()
+		}
+	}
 	for err == nil {
 		s.skip()
 		rest := s.src[s.pos:]

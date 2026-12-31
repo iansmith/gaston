@@ -83,8 +83,8 @@ func loadSharedLib(path, name string) (*sharedLib, error) {
 		return nil, fmt.Errorf("linker: open %s: %w", path, err)
 	}
 	defer f.Close()
-	if f.Machine != elf.EM_AARCH64 || f.Class != elf.ELFCLASS64 || f.Data != elf.ELFDATA2LSB {
-		return nil, fmt.Errorf("linker: %s is for another machine (%v, %v, %v)", path, f.Machine, f.Class, f.Data)
+	if err := tgt.checkMachine(path, f); err != nil {
+		return nil, err
 	}
 	lib := &sharedLib{path: path, name: name, defs: map[string]*libSym{}, undef: map[string]bool{}}
 	bad := func(what string, err error) error {

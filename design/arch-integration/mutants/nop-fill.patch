@@ -1,0 +1,11 @@
+--- a/asmfile.go
++++ b/asmfile.go
+@@ -353,7 +353,7 @@
+ // asmNops is n bytes from an address on: zeros up to a multiple of 4, then NOPs.
+ func asmNops(from uint64, n int) []byte {
+ 	out := make([]byte, n)
+-	for i := int(-from & 3); i+4 <= n; i += 4 {
++	for i := int(from & 3); i+4 <= n; i += 4 {
+ 		binary.LittleEndian.PutUint32(out[i:], encNOP())
+ 	}
+ 	return out

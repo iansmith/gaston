@@ -78,7 +78,7 @@ func (s neonShape) ctype() *CType {
 		case s.count > 1:
 			ct = structCType(fmt.Sprintf("%sx%dx%d_t", e.vector, s.n, s.count))
 		case s.n > 0:
-			ct = structCType(fmt.Sprintf("%s%sx%d_t", neonTagPrefix, e.vector, s.n))
+			ct = structCType(fmt.Sprintf("%s%sx%d_t", neonTag, e.vector, s.n))
 		}
 		switch s.ptr {
 		case "cp":
@@ -406,7 +406,7 @@ func (g *irGen) genIntrinsic(n *Node) IRAddr {
 	if f == nil {
 		f = theNeonFuncs().acle[n.Name]
 	}
-	if !g.target.allows(f) {
+	if !armFeaturesOf(g.target).allows(f) {
 		g.pos = n.Pos
 		panic(layoutError{err: fmt.Errorf("inlining failed in call to 'always_inline' '%s': target specific option mismatch", n.Name)})
 	}

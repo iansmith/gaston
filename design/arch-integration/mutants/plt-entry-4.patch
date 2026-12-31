@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -965,7 +965,7 @@
+ 	if l.scanning {
+ 		return 0
+ 	}
+-	return l.codeBase + pltHeader + uint64(s.plt-1)*pltEntrySize
++	return l.codeBase + pltHeader + uint64(s.plt-1)*pltEntrySize + 4
+ }
+ 
+ // needAddress makes a symbol of a library have an address in an executable

@@ -147,7 +147,7 @@ func newSymTable() *symTable {
 		st.funcs[name] = &FuncSig{Name: name, ReturnType: TypeVoid, IsExtern: true, IsVariadic: true}
 	}
 	declareQuietCompares(st.funcs)
-	st.structDefs[vaListTag] = vaListDef()
+	addVAList(st.structDefs)
 	addComplexDefs(st.structDefs)
 	for name, t := range map[string]TypeKind{
 		"__builtin_fma": TypeDouble, "__builtin_fmaf": TypeFloat, "__builtin_fmal": longDoubleCType().Kind,
@@ -156,8 +156,10 @@ func newSymTable() *symTable {
 			Params: []TypeKind{t, t, t}, ParamPointees: []*CType{nil, nil, nil}}
 	}
 	// Compiler built-in: returns a pointer to the first unnamed integer argument.
-	st.funcs["__va_start"] = &FuncSig{Name: "__va_start", ReturnType: TypePtr,
-		ReturnPointee: leafCType(TypeLong)}
+	if tgt.facts.argWords {
+		st.funcs["__va_start"] = &FuncSig{Name: "__va_start", ReturnType: TypePtr,
+			ReturnPointee: leafCType(TypeLong)}
+	}
 	// __builtin_expect(expr, hint) — returns expr as a long; used for branch prediction hints.
 	st.funcs["__builtin_expect"] = &FuncSig{Name: "__builtin_expect", ReturnType: TypeLong,
 		Params: []TypeKind{TypeLong, TypeLong}, ParamPointees: []*CType{nil, nil}}
@@ -1438,7 +1440,7 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 				ct = strLitType(child.Name, strElem(child)) // an array, not the pointer it becomes
 			}
 			if st.unsizedOperand("_Alignof", child, errs) {
-				align := funcAlign
+				align := leastAlign()
 				f := child
 				for f.Kind == KindDeref {
 					f = f.Children[0] // "*f" is the function f again
@@ -1602,13 +1604,10 @@ func exprType(n *Node, st *symTable, errs *[]string) TypeKind {
 			return st.checkAtomic(n, b, errs)
 		}
 		sig := st.funcs[n.Name]
-		if f := st.intrinsic(n.Name); f != nil && sig == nil {
-			for _, arg := range n.Children {
-				checkExpr(arg, st, errs)
-			}
-			return st.checkIntrinsic(n, f, errs)
-		}
 		if sig == nil {
+			if t, ok := tgt.front.builtins().check(st, n, errs); ok {
+				return t
+			}
 			sig = st.implicitFunc(n, errs)
 		}
 		shown := sourceName(n.Name)
@@ -1711,7 +1710,7 @@ func resolveTypeof(n *Node, st *symTable, errs *[]string) {
 		case KindSizeof, KindAlignof:
 			op, size := "sizeof", 1
 			if n.Kind == KindAlignof {
-				op, size = "_Alignof", funcAlign
+				op, size = "_Alignof", leastAlign()
 			}
 			st.report(errs, ifPedantic, "invalid application of '%s' to a function type", op)
 			*n = Node{Kind: KindNum, Val: size, Type: TypeUnsignedLong, Pos: n.Pos}

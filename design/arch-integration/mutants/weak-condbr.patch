@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -1041,7 +1041,7 @@
+ 			if rtype == rAArch64Call26 || rtype == rAArch64Jump26 {
+ 				return encNOP(), nil
+ 			}
+-			return patch(rtype, place+4)
++			return patch(rtype, place+8)
+ 		}
+ 		return patch(rtype, l.addr(s)+addend)
+ 	}

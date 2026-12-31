@@ -1,0 +1,11 @@
+--- a/linkreloc.go
++++ b/linkreloc.go
+@@ -159,7 +159,7 @@
+ 			return 0, err
+ 		}
+ 		pages := int64(target&^0xfff-place&^0xfff) >> 12
+-		if (pages < -1<<20 || pages >= 1<<20) && rtype != rAArch64AdrPrelPgHi21NC {
++		if (pages < -1<<20 || pages >= 1<<21) && rtype != rAArch64AdrPrelPgHi21NC {
+ 			return 0, fmt.Errorf("the address %#x is out of range of %#x (4 GiB)", target, place)
+ 		}
+ 		p := uint32(pages)

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"debug/elf"
+	"encoding/binary"
 	"fmt"
 	"math/bits"
 	"slices"
@@ -729,6 +730,14 @@ func init() {
 		".include", ".incbin", ".err", ".error", ".warning", ".end", ".abort",
 	} {
 		asmMacDirectives[name] = asmDirectives[name]
+		if d := arm64Directives[name]; d != nil {
+			asmMacDirectives[name] = d
+		}
+	}
+	for name, d := range arm64Directives {
+		if strings.HasPrefix(name, ".cfi_") {
+			asmMacDirectives[name] = d
+		}
 	}
 	for name, d := range asmCFIDirectives {
 		asmMacDirectives[name] = func(a *assembler, s *asmScanner) *asmError {
@@ -1141,20 +1150,13 @@ func (a *assembler) vectorsUnsaid(s *asmScanner, at int, name string) (done bool
 		if err != nil {
 			return false, nil
 		}
-		if inst.pending() {
-			a.mac.vectors[shape] = slices.Clone(of)
-			return true, a.instruction(inst)
-		}
-		word, fix, err := encodeAsm(inst)
-		if err != nil {
-			return false, nil
+		if !inst.pending() {
+			if _, _, err := encodeAsm(inst); err != nil {
+				return false, nil
+			}
 		}
 		a.mac.vectors[shape] = slices.Clone(of)
-		if err := a.beforeInstruction(inst); err != nil {
-			return true, err
-		}
-		a.putInstruction(inst, word, fix != nil)
-		return true, nil
+		return true, a.instruction(at, &arm64Insn{inst, inst.ops})
 	}
 	if a.mac.vectors == nil {
 		a.mac.vectors = map[asmVectorShape][]string{}
@@ -1238,11 +1240,14 @@ func (a *assembler) moveForLoad(inst *asmInst) bool {
 // loads and each aligned to its size. In a file of assembly they are a region
 // of data among the instructions, as with .data_region.
 func (a *assembler) dumpPoolMac() {
-	entries := a.sec.sub.pools[0]
+	if len(a.sec.sub.pools) == 0 {
+		return
+	}
+	entries := a.sec.sub.pools[0].entries
 	if len(entries) == 0 {
 		return
 	}
-	a.sec.sub.pools[0] = nil
+	a.sec.sub.pools = nil
 	a.sec.sub.pooled = append(a.sec.sub.pooled, entries...)
 	region := &asmRegion{from: a.loc(), kind: asmRegionKinds[""], pos: a.at}
 	if a.mac.file {
@@ -1480,4 +1485,12 @@ var asmELFOperators = map[string]string{
 	"lo12": "name@PAGEOFF", "pg_hi21": "name@PAGE", "pg_hi21_nc": "name@PAGE",
 	"got": "name@GOTPAGE", "got_lo12": "name@GOTPAGEOFF",
 	"tlsdesc": "name@TLVPPAGE", "tlsdesc_lo12": "name@TLVPPAGEOFF",
+}
+
+func (a *assembler) applyMac(f *asmFixup, code []byte, fix asmFix) *asmError {
+	w, err := a.relocateMac(f, binary.LittleEndian.Uint32(code), &asmReloc{fix.rtype, fix.val, fix.operator})
+	if err == nil {
+		binary.LittleEndian.PutUint32(code, w)
+	}
+	return err
 }

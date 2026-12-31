@@ -1,0 +1,11 @@
+--- a/linkreloc.go
++++ b/linkreloc.go
+@@ -152,7 +152,7 @@
+ 		if d < -1<<20 || d >= 1<<20 {
+ 			return 0, fmt.Errorf("an address is out of range of ADR (%d bytes)", d)
+ 		}
+-		return insn&0x9f00001f | uint32(d)&3<<29 | uint32(d>>2)&0x7ffff<<5, nil
++		return insn&0x9f00001f | uint32(d)&3<<29 | uint32(d>>2)&0x3ffff<<5, nil
+ 
+ 	case rAArch64AdrPrelPgHi21, rAArch64AdrPrelPgHi21NC, rAArch64AdrGotPage:
+ 		if err := expect(0x9f000000, 0x90000000, "ADRP"); err != nil {

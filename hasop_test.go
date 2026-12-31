@@ -405,10 +405,10 @@ func TestHasAttribute(t *testing.T) {
 	// gcc has "volatile" as an old name of noreturn on a function. It is no
 	// attribute here ("attribute directive ignored"), so the answer is 0.
 	notHere := map[string]bool{"volatile": true}
-	maps.Copy(notHere, unsupportedAttrs)
+	maps.Copy(notHere, allRefusedAttrs())
 
 	names := []string{"mode", "nosuchattr", "gnu", "int", "__weak", "weak__"}
-	for _, set := range []map[string]bool{unsupportedAttrs, ignoredAttrs} {
+	for _, set := range []map[string]bool{allRefusedAttrs(), ignoredAttrs} {
 		names = append(names, slices.Collect(maps.Keys(set))...)
 	}
 	names = append(names, slices.Collect(maps.Keys(attrKinds))...)
@@ -444,7 +444,7 @@ func TestHasAttribute(t *testing.T) {
 		// Every attribute of gcc is in one table, or is one of the four that the comments above speak of.
 		_, acts := attrKinds[name]
 		tables := 0
-		for _, in := range []bool{acts, name == "mode" || name == "vector_size", unsupportedAttrs[name], ignoredAttrs[name]} {
+		for _, in := range []bool{acts, name == "mode" || name == "vector_size", refusedAttr(name), ignoredAttrs[name]} {
 			if in {
 				tables++
 			}
@@ -456,8 +456,8 @@ func TestHasAttribute(t *testing.T) {
 			t.Errorf("%s is in a table of attrs.go, and gcc 13 has no such attribute", name)
 		}
 	}
-	if len(inGcc) != 107 || len(unsupportedAttrs) != 8 {
-		t.Errorf("%d attributes in gcc 13, %d that are errors here", len(inGcc), len(unsupportedAttrs))
+	if len(inGcc) != 107 || len(allRefusedAttrs()) != 8 {
+		t.Errorf("%d attributes in gcc 13, %d that are errors here", len(inGcc), len(allRefusedAttrs()))
 	}
 	// A strict standard before C2X has no "::", and no attribute with a scope.
 	scopes := []string{"__has_c_attribute(gnu::packed) __has_attribute(gnu::packed) __has_cpp_attribute(__gnu__::__packed__) " +
@@ -555,7 +555,7 @@ func TestHasAttributeClaims(t *testing.T) {
 			}
 		}
 	}
-	for name := range unsupportedAttrs {
+	for name := range allRefusedAttrs() {
 		src := "int v __attribute__((" + withAttrArgs(name) + "));"
 		if err, _ := compileWarnings(t, src+"\n"); !strings.Contains(err, "is not supported") || hasAttribute("__has_attribute", "", name) != 0 {
 			t.Errorf("%s\n\terror %q, and __has_attribute is %d", src, err, hasAttribute("__has_attribute", "", name))

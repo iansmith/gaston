@@ -649,8 +649,8 @@ func (l *lexer) charConstant(lval *yySymType) int {
 			v = v<<8 | uint32(c)&0xff
 		}
 		lval.ival = int(int32(v))
-	} else if lval.ival &= 0xff; targetSystem.charSigned {
-		lval.ival = int(int8(lval.ival)) // the value of a char, as an int
+	} else {
+		lval.ival = charValue(lval.ival)
 	}
 	return CHAR_LIT
 }

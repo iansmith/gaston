@@ -304,7 +304,7 @@ func (l *lexer) sayTag(tag string, attrs declAttrs) {
 		said = append(said, declAttr{kind: attrPacked, name: "packed"})
 	}
 	for _, a := range said {
-		if !ofTag[a.name] || strings.HasPrefix(tag, "enum ") && a.name == "designated_init" {
+		if !ofTag[a.name] && a.kind != attrOwn || strings.HasPrefix(tag, "enum ") && a.name == "designated_init" {
 			continue
 		}
 		if l.tagSaid == nil {
@@ -357,12 +357,12 @@ func (l *lexer) attrQuery() {
 	l.skipSpace()
 	l.asked = attrAsked{}
 	name, argPos, arg, hasArg := l.attrWords()
-	_, acts := attrKinds[name]
+	acts := attrKindOf(name) != 0
 	switch {
 	case name == "":
 		l.Error("syntax error: expected the name of an attribute in '__builtin_has_attribute'")
 		return
-	case !acts && !ignoredAttrs[name] && !unsupportedAttrs[name] && name != "mode" && name != "vector_size":
+	case !acts && !ignoredAttrs[name] && !refusedAttr(name) && name != "mode" && name != "vector_size":
 		l.Error("unknown attribute '" + name + "'")
 		return
 	case name == "mode":
@@ -371,7 +371,7 @@ func (l *lexer) attrQuery() {
 	case strings.TrimSpace(arg) == "":
 		hasArg = false
 	}
-	l.asked = attrAsked{declAttr{kind: attrKinds[name], name: name}, true}
+	l.asked = attrAsked{declAttr{kind: attrKindOf(name), name: name}, true}
 	if !hasArg {
 		return
 	}

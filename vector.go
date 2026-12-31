@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"math/bits"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -19,9 +20,10 @@ import (
 // of a vector expression in the IR is the address of its storage. "v[i]" is
 // the element i of the member.
 //
-// The types of <arm_neon.h> are of this kind too, with tags of their own
-// ("neon int32x4_t"): gcc has them as distinct types as well, which it
-// converts to and from the type of GNU C with the same elements.
+// The types of a header of the machine are of this kind too, with tags of their
+// own (typeFacts.vectorTag, targetBuiltins.vector): gcc has
+// them as distinct types as well, which it converts to and from the type of GNU C
+// with the same elements.
 //
 // Which type a tag means is computed from the tag, vectorOf. The struct
 // definitions are made when a type is first used (symTable.vectorType), and
@@ -31,7 +33,6 @@ import (
 
 const (
 	vectorTagPrefix = "__vector("
-	neonTagPrefix   = "neon "
 
 	// vectorMember is the member that holds the elements.
 	vectorMember = "[]"
@@ -41,7 +42,10 @@ const (
 type vecType struct {
 	elem *CType
 	n    int
-	neon string // the name of a type of <arm_neon.h>
+	// own is the name of a type of the machine. ownElem is for one with elements
+	// that are none of C's, though they have the type elem: polynomials.
+	own     string
+	ownElem bool
 }
 
 // vectorElems are the types that the elements of a vector can have, with
@@ -75,8 +79,8 @@ var vectorElems = []struct {
 // vectorOf returns the vector type with the given struct tag, or nil if the
 // tag is that of something else.
 func vectorOf(tag string) *vecType {
-	if strings.HasPrefix(tag, neonTagPrefix) {
-		return neonType(tag[len(neonTagPrefix):])
+	if own := tgt.facts.vectorTag; own != "" && strings.HasPrefix(tag, own) {
+		return tgt.front.builtins().vector(tag[len(own):])
 	}
 	if !strings.HasPrefix(tag, vectorTagPrefix) {
 		return nil
@@ -119,7 +123,7 @@ func vectorTag(elem *CType, n int) string {
 }
 
 // vectorName returns the name of the vector type tag in a message.
-func vectorName(tag string) string { return strings.TrimPrefix(tag, neonTagPrefix) }
+func vectorName(tag string) string { return strings.TrimPrefix(tag, tgt.facts.vectorTag) }
 
 // elemSize returns the size of an element.
 func (v *vecType) elemSize() int {
@@ -235,7 +239,7 @@ func (l *lexer) vectorSizeArg(at lexPos) int {
 }
 
 // vectorMode returns the token value for a vector mode: V4SI and the others
-// that AArch64 has registers for.
+// that the target has registers for (typeFacts.vectorModes).
 func vectorMode(name string) (num int, isVector bool) {
 	digits := strings.TrimPrefix(name, "V")
 	if digits == name || digits == "" || !isDigit(digits[0]) {
@@ -248,7 +252,7 @@ func vectorMode(name string) (num int, isVector bool) {
 	n, _ := strconv.Atoi(digits[:i])
 	for e, m := range machineModes {
 		if m.name == digits[i:] && (m.class == modeInt || m.class == modeFloat) {
-			if size := n * m.size; m.size <= 8 && (size == 8 || size == 16) && bits.OnesCount(uint(n)) == 1 {
+			if size := n * m.size; m.size <= 8 && slices.Contains(tgt.facts.vectorModes, size) && bits.OnesCount(uint(n)) == 1 {
 				return vectorModeFlag | size<<vectorModeShift | (e + 1), true
 			}
 		}
@@ -309,13 +313,10 @@ func vectorCast(e **Node, to *CType, op string) *Node {
 }
 
 // sameElems reports whether a and b have the same number of elements of the
-// same type, which makes a type of GNU C and one of <arm_neon.h> convertible.
-// The polynomials of <arm_neon.h> are a type of element of their own.
+// same type, which makes a type of GNU C and one of the machine convertible.
 func (v *vecType) sameElems(w *vecType) bool {
-	return v.n == w.n && v.isPoly() == w.isPoly() && compatible(v.elem, w.elem)
+	return v.n == w.n && v.ownElem == w.ownElem && compatible(v.elem, w.elem)
 }
-
-func (v *vecType) isPoly() bool { return strings.HasPrefix(v.neon, "poly") }
 
 // opaque reports whether the vector n is what a comparison gave: gcc converts
 // that to every vector type of its size, if both have integer elements.

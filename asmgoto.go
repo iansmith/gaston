@@ -18,7 +18,8 @@ import (
 // behind the statement. The outputs are in registers then, and registers that
 // the function has to preserve may hold operands, on this way out as on the
 // other: the stub does what follows the instructions and goes on to the label.
-// It is near, so that TBZ and TBNZ reach it in a function of any size.
+// It is near, so that the branches with the shortest reach get there in
+// a function of any size.
 //
 //	    <instructions>          IRAsm, with the stubs as its labels
 //	    <outputs, registers>
@@ -98,17 +99,19 @@ func asmLocalPrefix(format objectFormat) string {
 
 // asmTarget is a place in the C code that the text of an asm names.
 type asmTarget struct {
-	section string
-	code    *codeBuilder
-	label   string
+	section, label string
+	off            uint64
+	placed         bool
 }
 
-// asmTargets tells the assembler of the file where the stubs of the statement
-// t will be. The code of a function may be generated twice; the last counts.
-func (g *elfGen) asmTargets(q *Quad, t *asmText, section string) {
-	stubs := q.asmStubs()
-	for i, p := range t.place[len(t.place)-len(stubs):] {
-		g.unit.targets[p.sym] = asmTarget{section, g.cb, g.irLabel(stubs[i])}
+// placeTargets gives the names of the stubs in a section of the C code their
+// offsets.
+func (u *asmUnit) placeTargets(section string, code *codeResult) {
+	for name, target := range u.targets {
+		if target.section == section && !target.placed {
+			target.off, target.placed = code.labels[target.label]
+			u.targets[name] = target
+		}
 	}
 }
 
@@ -120,13 +123,12 @@ func (u *asmUnit) defineTargets(sections []*relSection, loc func(*relSection, ui
 		if s == nil {
 			continue // the template does not use it
 		}
-		word, ok := target.code.labels[target.label]
-		if !ok {
+		if !target.placed {
 			return fmt.Errorf("undefined label %q", target.label)
 		}
 		for _, sec := range sections {
 			if sec.name == target.section {
-				s.kind, s.loc = asmLabelSym, loc(sec, uint64(word)*4)
+				s.kind, s.loc = asmLabelSym, loc(sec, target.off)
 			}
 		}
 	}

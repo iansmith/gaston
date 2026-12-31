@@ -176,3 +176,87 @@ func machoUnwind(fns []machoFramed, compact, eh *machoSection) *machoSym {
 	compact.size, eh.size = uint64(len(compact.data)), uint64(len(eh.data))
 	return start
 }
+
+// unwindPairs are the pairs of registers that the encoding of a frame can say
+// are saved, by the numbers that DWARF has for them: X19 to X28 and D8 to
+// D15. A pair has to come before those that are after it here.
+var unwindPairs = []struct {
+	first, second int64
+	bit           uint32
+}{
+	{19, 20, 0x1}, {21, 22, 0x2}, {23, 24, 0x4}, {25, 26, 0x8}, {27, 28, 0x10},
+	{72, 73, 0x100}, {74, 75, 0x200}, {76, 77, 0x400}, {78, 79, 0x800},
+}
+
+// unwindPairBits is the bits of all of them.
+const unwindPairBits = 0xF1F
+
+// compactEncoding is the encoding of the frame for the unwinder of macOS,
+// found as LLVM finds it. The directives have to say one of two things in the
+// order that clang writes them in, or the encoding says "see __eh_frame":
+//
+//   - a frame record at the top of the frame: .cfi_def_cfa w29, 16, then
+//     .cfi_offset of w30 and of w29, then the pairs of registers below them,
+//     each 8 bytes under the one before;
+//   - no frame record: .cfi_def_cfa_offset with the size of the frame, and
+//     the pairs.
+//
+// A function that says nothing has no frame, with LLVM.
+func (fr *asmFrame) compactEncoding() uint32 {
+	if len(fr.ops) == 0 {
+		return unwindModeFrameless
+	}
+	if name := fr.personality.symbolName(); fr.personality != nil && name != "___gxx_personality_v0" && name != "___objc_personality_v0" {
+		return unwindModeDwarf // the linker has a number for few routines
+	}
+	said := func(i int) asmCFISaid {
+		if i < len(fr.ops) {
+			return fr.ops[i].said
+		}
+		return asmCFISaid{}
+	}
+	var encoding uint32
+	var stack, last int64
+	for i := 0; i < len(fr.ops); i++ {
+		switch op := said(i); op.what {
+		case cfiSaidCFA:
+			lr, fp := said(i+1), said(i+2)
+			if i += 2; op.reg != unwindRegX29 || lr != (asmCFISaid{cfiSaidOffset, unwindRegX30, fp.off + 8}) || fp.what != cfiSaidOffset || fp.reg != unwindRegX29 {
+				return unwindModeDwarf
+			}
+			last = fp.off
+			encoding |= unwindModeFrame
+		case cfiSaidCFAOffset:
+			if stack != 0 {
+				return unwindModeDwarf
+			}
+			stack = max(op.off, -op.off)
+		case cfiSaidOffset:
+			second := said(i + 1)
+			if i++; last != 0 && op.off != last-8 || second.what != cfiSaidOffset || second.off != op.off-8 {
+				return unwindModeDwarf
+			}
+			last = second.off
+			bit := uint32(0)
+			for _, p := range unwindPairs {
+				if p.first == op.reg && p.second == second.reg {
+					bit = p.bit
+				}
+			}
+			// The pairs with a higher bit are those that come after.
+			if bit == 0 || encoding&unwindPairBits&^(bit<<1-1) != 0 {
+				return unwindModeDwarf
+			}
+			encoding |= bit
+		default:
+			return unwindModeDwarf
+		}
+	}
+	if encoding&unwindModeFrame == 0 {
+		if stack > unwindStackMax*16 {
+			return unwindModeDwarf
+		}
+		encoding |= unwindModeFrameless | uint32(stack/16)<<unwindStackShift
+	}
+	return encoding
+}

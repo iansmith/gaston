@@ -1,0 +1,12 @@
+--- a/arm64.go
++++ b/arm64.go
+@@ -453,6 +453,9 @@
+ 		case IRDiv:
+ 			g.emitArith(f, q, "SDIV")
+ 		case IRMod:
++			if fn.Name == "main" {
++				panic("no remainder")
++			}
+ 			g.emitMod(f, q)
+ 		case IRUDiv:
+ 			g.emitArith(f, q, "UDIV")

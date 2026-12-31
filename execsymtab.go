@@ -66,35 +66,29 @@ type outSymtab struct {
 	tlsStart uint64
 }
 
-// An ownRoutine is a routine of the linker: its first word in the code and the
-// number of its words.
+// ownRoutine describes a symbol supplied by the linker, in bytes.
 type ownRoutine struct {
-	name        string
-	word, words int
+	name         string
+	offset, size uint64
 }
 
-// routines lists the labels that the code has so far, which is the code of the
-// linker if no object has been added yet, without those that are local to a
-// routine. Each one ends where the next begins, and the last at the end.
-func (cb *codeBuilder) routines() []ownRoutine {
-	var out []ownRoutine
+func sizeRoutines(labels []ownRoutine, end uint64) []ownRoutine {
+	out := labels[:0]
 	seen := map[string]bool{}
-	for _, name := range cb.labelLog {
-		if strings.HasPrefix(name, ".L") || seen[name] {
-			continue
+	for _, r := range labels {
+		if !strings.HasPrefix(r.name, ".L") && !seen[r.name] {
+			out = append(out, r)
+			seen[r.name] = true
 		}
-		seen[name] = true
-		out = append(out, ownRoutine{name: name, word: cb.labels[name]})
 	}
-	slices.SortStableFunc(out, func(a, b ownRoutine) int { return a.word - b.word })
-	end := len(cb.instrs)
+	slices.SortStableFunc(out, func(a, b ownRoutine) int { return cmp.Compare(a.offset, b.offset) })
 	for i := len(out) - 1; i >= 0; i-- {
-		if i+1 < len(out) && out[i+1].word == out[i].word {
-			out[i].words = out[i+1].words // another name of the same routine
+		if i+1 < len(out) && out[i+1].offset == out[i].offset {
+			out[i].size = out[i+1].size // another name of the same routine
 			continue
 		}
-		out[i].words = end - out[i].word
-		end = out[i].word
+		out[i].size = end - out[i].offset
+		end = out[i].offset
 	}
 	return out
 }
@@ -147,7 +141,7 @@ func staticSymbols(objs []*objFile, own []ownRoutine, codeBase uint64, symVA map
 	isLabel := map[string]bool{}
 	for _, r := range own {
 		isLabel[r.name] = true
-		s := outSym{name: r.name, addr: codeBase + uint64(r.word)*4, size: uint64(r.words) * 4, typ: elf.STT_FUNC}
+		s := outSym{name: r.name, addr: codeBase + r.offset, size: r.size, typ: elf.STT_FUNC}
 		_, referred := refVis[r.name]
 		if (referred || r.name == muslEntry) && !inObject(r.name) && symVA[r.name] == s.addr {
 			s.bind, s.vis = elf.STB_GLOBAL, refVis[r.name]
@@ -207,9 +201,9 @@ func (l *dynLinker) outSymbols(keep symKeep) []outSym {
 		entry = cmp.Or(l.d.entry, muslEntry)
 	}
 	isLabel := map[string]bool{}
-	for _, r := range l.own {
+	for _, r := range l.text.own {
 		isLabel[r.name] = true
-		s := outSym{name: r.name, addr: l.codeBase + uint64(r.word)*4, size: uint64(r.words) * 4, typ: elf.STT_FUNC}
+		s := outSym{name: r.name, addr: l.codeBase + r.offset, size: r.size, typ: elf.STT_FUNC}
 		d := l.syms[r.name]
 		switch {
 		case d != nil && d.label:

@@ -7,7 +7,7 @@ import "fmt"
 // through a pointer.
 //
 // As gcc has it, the result is always in memory, whatever its size turns out to
-// be: X8 is the address. The caller allocates it before it evaluates the
+// be: the caller passes the address. It allocates it before it evaluates the
 // arguments, and the user of the value releases it like that of a statement
 // expression (heldBy).
 
@@ -69,7 +69,7 @@ func (g *irGen) returnRunTime(n *Node) bool {
 	use := g.beginUse()
 	val := g.holding(func() IRAddr { return g.aggregatePtr(g.genStructValue(n)) })
 	dst := g.newTemp()
-	g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrLocal, Name: "__x8_save"}})
+	g.emit(Quad{Op: IRCopy, Dst: dst, Src1: IRAddr{Kind: AddrLocal, Name: resultSlot}})
 	g.copyRunTime(dst, val, g.addrOf(size))
 	g.release(use)
 	g.emitReturn(Quad{Op: IRReturn})

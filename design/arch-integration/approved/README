@@ -1,0 +1,4 @@
+The one approved difference from the base, by the orchestrator, 2026-12-27: `--help` describes --target=, and an unknown
+--target= names the known targets instead of being an unrecognized option (4 lines of abicheck, 2 texts). Use:
+  gate.sh --expect .../arch-gate/approved/abicheck.diff [--args "--target=aarch64-linux-musl"] COMMIT
+Only the orchestrator changes this directory. After a new freeze it is made again and read again.

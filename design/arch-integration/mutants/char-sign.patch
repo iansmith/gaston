@@ -1,0 +1,11 @@
+--- a/layout.go
++++ b/layout.go
+@@ -36,7 +36,7 @@
+ 
+ // plainCharSigned is the signedness of a char-typed object in memory. AAPCS64
+ // makes plain char unsigned.
+-const plainCharSigned = false
++const plainCharSigned = true
+ 
+ // isSignedMem reports whether loading an integer of kind t from memory sign-
+ // extends it to 64 bits (otherwise it is zero-extended).

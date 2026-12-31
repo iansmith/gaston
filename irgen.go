@@ -24,7 +24,7 @@ type irGen struct {
 	globals         map[string]*IRGlobal
 	sections        map[string]sectionUser // the named ones that hold variables (rodata.go)
 	locals          map[string]localInfo
-	target          armTarget         // of the function
+	target          targetFeatures    // of the function
 	inlineOnly      map[string]*Node  // functions with an inline definition only (globals.go)
 	inlineCopies    []*Node           // local copies of them to generate
 	funcEnds        map[*Node]funcEnd // see noreturnwarn.go
@@ -71,7 +71,8 @@ type localInfo struct {
 }
 
 func newIRGen() *irGen {
-	defs := map[string]*StructDef{vaListTag: vaListDef()}
+	defs := map[string]*StructDef{}
+	addVAList(defs)
 	addComplexDefs(defs)
 	return &irGen{
 		prog:           &IRProgram{StructDefs: defs},
@@ -308,6 +309,10 @@ func (g *irGen) addGlobal(decl *Node, name string) {
 	g.globals[name] = gbl
 }
 
+// resultSlot is the local that holds the address where a function puts a result
+// that frontArch.resultByRef is true for. The prologue stores it there.
+const resultSlot = "__x8_save"
+
 func (g *irGen) genFunc(n *Node) {
 	g.pos = n.Pos
 	g.fn = &IRFunc{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee,
@@ -322,10 +327,10 @@ func (g *irGen) genFunc(n *Node) {
 	g.enterNest(n)
 	g.lattices = localLattices(n, g.globalLattices)
 
-	// A struct returned in memory: the caller passes the destination address in
-	// X8, which any inner call clobbers, so it is saved in the frame on entry.
-	if n.Type == TypeStruct && abiTypeOf(n.Type, n.StructTag, g.prog.StructDefs).byRef {
-		g.addLocal("__x8_save", ptrCType(leafCType(TypeVoid)), 0)
+	// A struct returned in memory: the caller passes the destination address,
+	// which the prologue saves in the frame.
+	if n.Type == TypeStruct && tgt.front.resultByRef(n.StructTag, g.prog.StructDefs) {
+		g.addLocal(resultSlot, ptrCType(leafCType(TypeVoid)), 0)
 	}
 
 	nparams := len(n.Children) - 1
@@ -1161,11 +1166,10 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		g.emit(Quad{Op: IRVAStart, Dst: dst, Src1: g.aggregatePtr(g.rawVAList())})
 		return dst
 	case "__builtin_va_start":
-		g.emit(Quad{Op: IRVAStart, Src1: g.aggregatePtr(g.genExpr(n.Children[0]))})
+		g.emit(Quad{Op: IRVAStart, Src1: g.vaListAddr(n.Children[0])})
 		return IRAddr{}
 	case "__builtin_va_copy":
-		dst := g.genExpr(n.Children[0])
-		g.emit(Quad{Op: IRStructCopy, Dst: dst, Src1: g.genExpr(n.Children[1]), Src2: constAddr(vaListDef().mustSize())})
+		g.genVACopy(n.Children[0], n.Children[1])
 		return IRAddr{}
 	case "__builtin_va_end":
 		g.genDiscard(n.Children[0])

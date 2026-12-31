@@ -1,0 +1,11 @@
+--- a/linkreloc.go
++++ b/linkreloc.go
+@@ -117,7 +117,7 @@
+ 		if target&(1<<scale-1) != 0 {
+ 			return 0, fmt.Errorf("the address %#x of a %d-byte access is not aligned", target, 1<<scale)
+ 		}
+-		return insn&^(0xfff<<10) | uint32(target&0xfff)>>scale<<10, nil
++		return insn&^(0xfff<<10) | uint32(target&0x7ff)>>scale<<10, nil
+ 	}
+ 
+ 	if isMovwUabs(rtype) {

@@ -17,8 +17,8 @@ import (
 //
 // The asm at file scope comes first, in the order of the file, as with gcc -O2.
 // Then the C code is generated. A statement is assembled when the code reaches
-// it (statement), in the section of its function; the code gets as many words
-// as it has bytes. At the end (merge) the object of the C code is taken apart:
+// it (statement), in the section of its function; the code leaves as much room.
+// At the end (merge) the object of the C code is taken apart:
 // its sections go into the assembler's, with the statements in their places,
 // and its symbols and relocations with them. The assembler then finishes as
 // with a file. A C file without such text never comes here.
@@ -40,7 +40,7 @@ func (t *asmText) write() (string, []int, *asmError) {
 		s := p.text
 		if p.operand >= 0 {
 			var ok bool
-			if s, ok = t.place[p.operand].text(p.modifier); !ok {
+			if s, ok = tgt.asm.operands().text(t.place[p.operand], p.modifier); !ok {
 				return "", nil, asmErrorf(p.pos, "operand modifier '%c' of an operand of this kind", p.modifier)
 			}
 		}
@@ -161,8 +161,17 @@ func (u *asmUnit) collect() {
 // statement assembles the text of the quad at the offset off of a section with
 // C code, and returns its size. The code of a function may be generated twice:
 // the statement then moves.
-func (u *asmUnit) statement(q *Quad, t *asmText, section string, off uint64) uint64 {
+func (u *asmUnit) statement(fn *IRFunc, q *Quad, t *asmText, off uint64) uint64 {
 	a := u.a
+	section := fn.SectionName
+	if section == "" {
+		section = ".text"
+	}
+	// The labels that the stubs of an asm goto are (asmgoto.go).
+	stubs := q.asmStubs()
+	for i, p := range t.place[len(t.place)-len(stubs):] {
+		u.targets[p.sym] = asmTarget{section: section, label: codeLabel(fn.Name, stubs[i])}
+	}
 	if s := u.byQuad[q]; s != nil {
 		if s.align > 0 && (off-s.off)%s.align != 0 {
 			u.errs = append(u.errs, t.message(0, "", "the alignment depends on the size of the function, which is too large"))
@@ -194,8 +203,8 @@ func (u *asmUnit) statement(q *Quad, t *asmText, section string, off uint64) uin
 		fail("the statement has a .pushsection without .popsection")
 	case f.tail != nil || sec.frag() != f:
 		fail("the size of the statement depends on what is not known here")
-	case f.size%4 != 0:
-		a.align(4, 0, []byte{0})
+	case f.size%tgt.codeAlign != 0:
+		a.align(tgt.codeAlign, 0, []byte{0})
 	}
 	a.pushed, a.previous = a.pushed[:min(pushed, len(a.pushed))], previous
 	s := &asmStatement{section, off, f, sec.align}
@@ -391,19 +400,6 @@ func (u *asmUnit) notes() *machoNotes {
 		return nil
 	}
 	return u.a.machoNotes()
-}
-
-// asmText leaves room for an asm statement that the assembler of the file has.
-func (g *elfGen) asmText(q *Quad, t *asmText) {
-	section := g.fn.SectionName
-	if section == "" {
-		section = ".text"
-	}
-	g.asmTargets(q, t, section)
-	for n := g.unit.statement(q, t, section, uint64(len(g.cb.instrs))*4); n >= 4; n -= 4 {
-		g.cb.emit(encNOP())
-	}
-	g.cb.peepholeBarrier = true // it may have a label
 }
 
 // objectError is the message for an error of genObjectFile. That of an asm has

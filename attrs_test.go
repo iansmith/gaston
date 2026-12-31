@@ -3,6 +3,7 @@ package main
 import (
 	"debug/elf"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +41,7 @@ func TestAttrSpellings(t *testing.T) {
 		"used":                   {"", func(n *Node, s *SymbolAttrs) bool { return s.Used }},
 		"always_inline":          {"", func(n *Node, s *SymbolAttrs) bool { return s.AlwaysInline }},
 		"noreturn":               {"", func(n *Node, s *SymbolAttrs) bool { return s.NoReturn }},
-		"target":                 {`("+crc")`, func(n *Node, s *SymbolAttrs) bool { return n.Target != nil && n.Target.with("crc") }},
+		"target":                 {`("+crc")`, func(n *Node, s *SymbolAttrs) bool { return n.Target != nil && armFeaturesOf(n.Target).with("crc") }},
 	}
 	decls := []string{
 		"%s extern int sym;", "extern %s int sym;", "extern int %s sym;", "extern int sym %s;",
@@ -1358,6 +1359,15 @@ func TestStaticLocalAsmLabel(t *testing.T) {
 	}
 }
 
+// allRefusedAttrs are the attributes that are an error, those of the target too.
+func allRefusedAttrs() map[string]bool {
+	set := maps.Clone(unsupportedAttrs)
+	for name := range tgt.front.attributes() {
+		set[name] = true
+	}
+	return set
+}
+
 // withAttrArgs returns the attribute name, in either spelling, with the
 // least number of arguments that gcc takes for it.
 func withAttrArgs(name string) string {
@@ -1365,7 +1375,7 @@ func withAttrArgs(name string) string {
 	if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
 		bare = name[2 : n-2]
 	}
-	return name + []string{"", "(1)", "(1, 2)", "(1, 2, 3)"}[attrArgs[bare][0]]
+	return name + []string{"", "(1)", "(1, 2)", "(1, 2, 3)"}[attrLimits(bare)[0]]
 }
 
 // TestAttributeArity: an attribute of gaston's tables with a number of
@@ -1375,7 +1385,7 @@ func withAttrArgs(name string) string {
 // attribute is. Each is tried with 0 to 4 arguments; GASTON_CHECK_GCC asks
 // gcc 13 the same 520 questions.
 func TestAttributeArity(t *testing.T) {
-	names := append(sortedNames(ignoredAttrs, unsupportedAttrs), "mode", "vector_size")
+	names := append(sortedNames(ignoredAttrs, allRefusedAttrs()), "mode", "vector_size")
 	for n := range attrKinds {
 		names = append(names, n)
 	}
@@ -1384,7 +1394,7 @@ func TestAttributeArity(t *testing.T) {
 		t.Errorf("%d attributes", len(names))
 	}
 	for n := range attrArgs {
-		if _, own := attrKinds[n]; !own && !ignoredAttrs[n] && !unsupportedAttrs[n] && n != "mode" && n != "vector_size" {
+		if _, own := attrKinds[n]; !own && !ignoredAttrs[n] && !refusedAttr(n) && n != "mode" && n != "vector_size" {
 			t.Errorf("attrArgs has %s, which is in no table", n)
 		}
 	}
@@ -1394,7 +1404,7 @@ func TestAttributeArity(t *testing.T) {
 	refused := make(map[string]bool)
 	var order []string
 	for i, name := range names {
-		limits := attrArgs[name]
+		limits := attrLimits(name)
 		for n, a := range args {
 			src := fmt.Sprintf("void f(void) __attribute__((%s%s));\n", name, a)
 			file := fmt.Sprintf("n%d_%d.c", i, n)

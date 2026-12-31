@@ -1,0 +1,11 @@
+--- a/quadrt.go
++++ b/quadrt.go
+@@ -311,7 +311,7 @@
+ 	mov x8, #0           // the carry out of the significand
+ 	ands x6, x0, #0x7fff
+ 	b.eq .Lpack
+-	mrs x7, fpcr
++	mrs x7, fpsr
+ 	ands x7, x7, #0xc00000
+ 	b.ne .Ldirected
+ 	adds x0, x0, #0x4000

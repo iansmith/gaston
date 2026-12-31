@@ -1,0 +1,129 @@
+package main
+
+import (
+	"encoding/binary"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type x86ish struct{ frontForm }
+
+func x86Facts(t *target) {
+	t.facts = typeFacts{charSigned: true, wcharSigned: true, halfTypes: []TypeKind{TypeFloat16, TypeBF16}, vectorModes: []int{8, 16, 32, 64}}
+	def := buildStructDef(&Node{Kind: KindStructDef, Name: vaListTag, Children: []*Node{
+		ctNode(KindVarDecl, leafCType(TypeUnsignedInt), "gp"), ctNode(KindVarDecl, leafCType(TypeUnsignedInt), "fp"),
+		ctNode(KindVarDecl, ptrCType(leafCType(TypeVoid)), "over"), ctNode(KindVarDecl, ptrCType(leafCType(TypeVoid)), "save")}}, nil, nil)
+	t.front = frontForm{list: arrayCType(structCType(vaListTag), 1), def: def, argValue: true, resultSize: 16}
+}
+
+func asX86(f func(b *probeBench) error, t *testing.T) {
+	withProbe(func() {
+		if err := another(x86Facts, func() error { return f(&probeBench{t, t.TempDir()}) }); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestSkMacros(t *testing.T) {
+	macros := func(text string) map[string]string {
+		m := map[string]string{}
+		for _, l := range strings.Split(text, "\n") {
+			if f := strings.SplitN(strings.TrimPrefix(l, "#define "), " ", 2); strings.HasPrefix(l, "#define ") {
+				f = append(f, "")
+				m[f[0]] = strings.Join(strings.Fields(f[1]), " ")
+			}
+		}
+		return m
+	}
+	out, _ := exec.Command("x86_64-linux-gnu-gcc", "-E", "-dM", "-x", "c", "/dev/null").Output()
+	arm, _ := exec.Command("gcc", "-E", "-dM", "-x", "c", "/dev/null").Output()
+	x86, a64 := macros(string(out)), macros(string(arm))
+	asX86(func(b *probeBench) error {
+		if _, err := parseArgs([]string{"--target=probe", "-c", "x.c"}); err != nil {
+			return err
+		}
+		pp := newPreprocessorStdInc(nil, nil, false)
+		if _, err := pp.Preprocess("", "x.c"); err != nil {
+			return err
+		}
+		mine := macros(pp.dumpMacros())
+		for _, k := range slices.Sorted(func(y func(string) bool) {
+			for k := range mine {
+				if !y(k) {
+					return
+				}
+			}
+		}) {
+			v, w, a := mine[k], "", ""
+			w, okx := x86[k]
+			a, oka := a64[k]
+			switch {
+			case okx && w != v && !(oka && a == w):
+				fmt.Printf("DIFF %s = %s, x86 %s, arm64 %s\n", k, v, w, a)
+			case !okx && oka:
+				fmt.Printf("ONLYARM %s = %s\n", k, v)
+			}
+		}
+		for k, v := range x86 {
+			if _, ok := mine[k]; !ok && a64[k] == "" {
+				fmt.Printf("LACKS %s=%s; ", k, v)
+			}
+		}
+		fmt.Println()
+		return nil
+	}, t)
+}
+
+// each line of the file is an expression after an optional prelude ending in "%%".
+func TestSkFacts(t *testing.T) {
+	data, _ := os.ReadFile(os.Getenv("SK"))
+	pre, exprs, _ := strings.Cut(string(data), "%%\n")
+	for _, e := range strings.Split(strings.TrimSpace(exprs), "\n") {
+		src := pre + "\nlong v = " + e + ";\n"
+		if s, ok := strings.CutPrefix(e, "!"); ok {
+			src = pre + "\n" + s + "\nlong v = 1;\n"
+		}
+		dir := t.TempDir()
+		os.WriteFile(dir+"/x.c", []byte(src), 0o644)
+		gcc := func(cc string) string {
+			out, err := exec.Command(cc, "-w", "-S", "-o", "-", dir+"/x.c").CombinedOutput()
+			if err != nil {
+				i := strings.Index(string(out), "error:")
+				return strings.SplitN(string(out[max(i, 0):]), "\n", 2)[0]
+			}
+			_, a, _ := strings.Cut(string(out), "\nv:\n")
+			return strings.TrimSpace(strings.SplitN(a, "\n", 2)[0])
+		}
+		x86, arm := gcc("x86_64-linux-gnu-gcc"), gcc("gcc")
+		num := func(s string) string {
+			s = strings.NewReplacer(".quad\t", "", ".xword\t", "", ".zero\t8", "0").Replace(s)
+			return s
+		}
+		asX86(func(b *probeBench) error {
+			got := ""
+			irp, err := b.compiles(src)
+			if err != nil {
+				got = "error: " + strings.SplitN(err.Error(), "\n", 2)[0]
+			} else {
+				for _, g := range irp.Globals {
+					if g.Name == "v" {
+						got = "0"
+						if len(g.InitData) == 8 {
+							got = fmt.Sprint(int64(binary.LittleEndian.Uint64(g.InitData)))
+						}
+					}
+				}
+			}
+			mark := "   "
+			if x, g := num(x86), got; x != g && !(strings.HasPrefix(x, "error") && strings.HasPrefix(g, "error")) {
+				mark = "!!!"
+			}
+			fmt.Printf("%s %-70s gaston %s | x86 %s | arm64 %s\n", mark, e, got, num(x86), num(arm))
+			return nil
+		}, t)
+	}
+}

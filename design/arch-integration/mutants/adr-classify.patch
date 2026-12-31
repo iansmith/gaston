@@ -1,0 +1,11 @@
+--- a/linkreloc.go
++++ b/linkreloc.go
+@@ -83,7 +83,7 @@
+ 	case rAArch64AdrPrelPgHi21, rAArch64AdrPrelPgHi21NC, rAArch64AddAbsLo12NC,
+ 		rAArch64Ldst8AbsLo12NC, rAArch64Ldst16AbsLo12NC, rAArch64Ldst32AbsLo12NC,
+ 		rAArch64Ldst64AbsLo12NC, rAArch64Ldst128AbsLo12NC,
+-		rAArch64TstBr14, rAArch64CondBr19, rAArch64Jump26, rAArch64Call26, rAArch64LdPrelLo19, rAArch64AdrPrelLo21,
++		rAArch64TstBr14, rAArch64CondBr19, rAArch64Jump26, rAArch64Call26, rAArch64LdPrelLo19,
+ 		rAArch64AdrGotPage, rAArch64Ld64GotLo12NC:
+ 		return true
+ 	}

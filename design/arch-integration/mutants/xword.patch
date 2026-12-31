@@ -1,0 +1,11 @@
+--- a/asmdirective.go
++++ b/asmdirective.go
+@@ -231,7 +231,7 @@
+ 		},
+ 
+ 		".byte": integers(1), ".hword": integers(2), ".short": integers(2), ".2byte": integers(2), ".word": integers(4),
+-		".long": integers(4), ".int": integers(4), ".4byte": integers(4), ".xword": integers(8), ".dword": integers(8),
++		".long": integers(4), ".int": integers(4), ".4byte": integers(4), ".xword": integers(4), ".dword": integers(8),
+ 		".quad": integers(8), ".8byte": integers(8), ".octa": (*assembler).directiveOcta,
+ 		".float": floats(4), ".single": floats(4), ".double": floats(8), ".float16": floats(2),
+ 		".uleb128": lebs(asmTailULEB), ".sleb128": lebs(asmTailSLEB),

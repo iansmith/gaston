@@ -39,7 +39,7 @@ func longDoubleCType() *CType {
 func isSignedMem(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return targetSystem.charSigned // unsigned in AAPCS64, signed on macOS
+		return tgt.facts.charSigned
 	case TypeSignedChar, TypeShort, TypeInt, TypeLong, TypeInt128:
 		return true
 	}
@@ -355,7 +355,7 @@ func (sd *StructDef) bitAlignment(child *Node, align, pack int) int {
 	case sd.IsPacked || child.IsPacked:
 		align = 1
 	}
-	if child.Name != "" || !targetSystem.unnamedBitsNoAlign {
+	if child.Name != "" || tgt.facts.unnamedBits {
 		sd.Align = max(sd.Align, align, own)
 	}
 	return own
@@ -366,7 +366,7 @@ func (sd *StructDef) bitAlignment(child *Node, align, pack int) int {
 // type without straddling one, the size rounded up to the alignment. The types
 // of all members are already in defs.
 func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *StructDef {
-	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Align: 1}
+	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Own: n.Own, Align: 1}
 	pos, bit := 0, 0 // next free bit: bit 0-7 of byte pos
 	end := 0         // largest end offset
 	bytes := func() int { return pos + (bit+7)/8 }
@@ -506,4 +506,12 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		defs[tag] = buildStructDef(&Node{Kind: KindStructDef, Name: tag, Children: []*Node{&first}}, errs, defs)
 	}
 	return sd
+}
+
+// structSize is the size in bytes of the struct named tag, 0 if unknown.
+func structSize(tag string, structDefs map[string]*StructDef) int {
+	if sd := structDefs[tag]; sd != nil {
+		return sd.mustSize()
+	}
+	return 0
 }

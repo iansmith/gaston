@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestCompilerHeadersForMusl(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if builtinHeaders[e.Name()] != string(text) {
+		if allBuiltinHeaders()[e.Name()] != string(text) {
 			t.Errorf("%s is not the built-in header of that name", e.Name())
 		}
 		// musl's own header of a name would be found first.
@@ -108,7 +109,7 @@ func TestUnsupportedCompilerHeaders(t *testing.T) {
 		name := e.Name()
 		_, inMusl := os.Stat(filepath.Join("musl/include", name))
 		_, supplied := os.Stat(filepath.Join(compiler, name))
-		_, unsupported := unsupportedHeaders[name]
+		_, unsupported := allUnsupportedHeaders()[name]
 		if n := b2n(inMusl == nil) + b2n(supplied == nil) + b2n(unsupported) + b2n(internal[name]); n != 1 {
 			t.Errorf("%s of gcc: in musl %v, supplied %v, unsupported %v, internal %v", name, inMusl == nil, supplied == nil, unsupported, internal[name])
 		}
@@ -120,4 +121,19 @@ func b2n(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// allBuiltinHeaders and allUnsupportedHeaders have those of the target too.
+func allBuiltinHeaders() map[string]string {
+	all, _ := tgt.front.headers()
+	all = maps.Clone(all)
+	maps.Copy(all, builtinHeaders)
+	return all
+}
+
+func allUnsupportedHeaders() map[string]string {
+	_, all := tgt.front.headers()
+	all = maps.Clone(all)
+	maps.Copy(all, unsupportedHeaders)
+	return all
 }

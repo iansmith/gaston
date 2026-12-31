@@ -54,7 +54,7 @@ var notOnMacOS = sync.OnceValue(func() map[string]bool {
 	names := map[string]bool{"_" + lseFlagName: true, "_" + cacheNames[1]: true}
 	for _, prims := range [][]muslPrim{lsePrims, quadPrims()} {
 		for _, p := range prims {
-			for _, name := range p.symbols() {
+			for _, name := range p.routine().symbols() {
 				names["_"+name] = true
 			}
 		}

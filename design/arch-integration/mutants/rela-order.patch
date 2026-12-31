@@ -1,0 +1,11 @@
+--- a/dynout.go
++++ b/dynout.go
+@@ -994,7 +994,7 @@
+ 			}
+ 			return 1
+ 		}
+-		return cmp.Or(cmp.Compare(a.info>>32, b.info>>32), cmp.Compare(a.at, b.at))
++		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.info>>32, b.info>>32))
+ 	})
+ 	if o := l.byName[".rela.dyn"]; o != nil {
+ 		for i, r := range out {

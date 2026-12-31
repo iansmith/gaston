@@ -111,7 +111,7 @@ func TestKeywordsAndHeaders(t *testing.T) {
 // The built-in headers use no word that is a keyword in only some standards.
 func TestBuiltinHeadersInEveryStandard(t *testing.T) {
 	var names []string
-	for name := range builtinHeaders {
+	for name := range allBuiltinHeaders() {
 		names = append(names, name)
 	}
 	slices.Sort(names)

@@ -123,7 +123,6 @@ func floatingMacros() string {
 	}
 	inexact := s.unsafe || s.associative || s.reciprocal || !s.signedZeros || s.finiteOnly
 	define(s.unsafe && s.finiteOnly && !s.signedZeros && !s.trapping && !s.errno, "__FAST_MATH__", "1")
-	define(s.unsafe, "__ARM_FP_FAST", "1")
 	define(s.finiteOnly, "__FINITE_MATH_ONLY__", "1")
 	define(!s.errno, "__NO_MATH_ERRNO__", "1")
 	define(!s.signedZeros, "__NO_SIGNED_ZEROS__", "1")
@@ -145,17 +144,4 @@ func floatingMacros() string {
 	}
 	define(exceptions, "__EXCEPTIONS", "1")
 	return b.String()
-}
-
-// strictAlign says that the command asks for -mstrict-align.
-var strictAlign bool
-
-// alignMacros takes __ARM_FEATURE_UNALIGNED away under -mstrict-align, so that
-// code which asks takes its aligned path: gaston's code is the same either way.
-// GCC 13 keeps the macro.
-func alignMacros() string {
-	if strictAlign {
-		return "#undef __ARM_FEATURE_UNALIGNED\n"
-	}
-	return ""
 }

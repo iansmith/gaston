@@ -1,0 +1,11 @@
+--- a/asmcfi.go
++++ b/asmcfi.go
+@@ -466,7 +466,7 @@
+ 					a.emit([]byte{0x1b})
+ 				}
+ 				if !fr.simple {
+-					a.emit(uleb(cfaDefCFA, 31, 0))
++					a.emit(uleb(cfaDefCFA, 29, 0))
+ 				}
+ 			})
+ 		}

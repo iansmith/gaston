@@ -1,0 +1,66 @@
+lo12-mask	link.apply	symbols|copies|dynamic|static|foreign|relocs	LO12 fields lose bit 11
+ldst128-scale	link.apply	relocs|foreign	the offset of a 16-byte access scaled by 8
+adr-field	link.apply	relocs|foreign	ADR loses the sign bit
+adrp-range	link.apply	absolute	ADRP out of range upwards goes unnoticed
+movw-check	link.apply	absolute	no overflow check of MOVW_UABS_G2
+adr-classify	link.classify	relocs|foreign	ADR_PREL_LO21 is no relocation of an instruction
+tlsdesc-relax-reg	link.relax	symbols|copies|dynamic|static|foreign|relocs	TLSDESC relaxed into the register of the function, not X0
+tlsdesc-not-relaxed	link.relax	symbols|copies|dynamic|static|foreign|relocs	an executable keeps the call through a TLS descriptor
+weak-condbr	link.relax	relocs|symbols	a conditional branch to an undefined weak symbol skips one more
+got-abs	link.relax	absolute	the GOT load of an absolute symbol is computed instead
+tpoffset-align	link.tpOffset	static|symbols|foreign	the offset from the thread pointer ignores the alignment
+globdat	link.dyn	symbols|copies|dynamic|static|foreign|relocs	JUMP_SLOT where GLOB_DAT belongs
+jumpslot	link.dyn	symbols|copies|dynamic|static|foreign|relocs	GLOB_DAT where JUMP_SLOT belongs
+copy-number	link.dyn	symbols|copies|dynamic|static|foreign|relocs	the number of COPY
+relative-number	link.dyn	symbols|copies|dynamic|static|foreign|relocs	IRELATIVE for RELATIVE
+tprel-number	link.dyn	symbols|copies|dynamic|static|foreign|relocs	DTPREL64 for TPREL64
+tlsdesc-number	link.dyn	symbols|copies|dynamic|static|foreign|relocs	DTPMOD64 for TLSDESC
+rela-order	link.dyn	symbols|copies|dynamic|static|foreign|relocs	.rela.dyn sorted by address and not by symbol
+static-tls-flag	link.dyn	symbols|copies|dynamic|static|foreign|relocs	DF_STATIC_TLS for descriptors, not for initial-exec
+protected-preempted	link.dyn	symbols|copies|dynamic|static|foreign|relocs	a protected symbol of a library can be preempted
+copy-align	link.dyn	copies|symbols	a copied object aligned to 8 at most
+copy-alias-weak	link.dyn	copies	weak names of a copied object exported as global
+gotpage15	link.dyn	relocs|foreign	LD64_GOTPAGE_LO15 from the start of the GOT and not of its page
+plt-entry-4	link.plt	symbols|copies|dynamic|static|foreign|relocs	calls enter the PLT entry one instruction late
+plt-header-slot	link.plt	symbols|copies|dynamic|static|foreign|relocs	the PLT header loads the wrong slot
+plt-lazy	link.plt	symbols|copies|dynamic|static|foreign|relocs	unbound slots point to the first entry, not the header
+erratum-page	link.fixups	erratum|foreign	erratum 843419 is looked for at 0xffc only
+erratum-data	link.fixups	erratum	$d.1 is no mapping symbol
+adr-far	link.fixups	far	a far backward ADR loses its sign
+CONTROL-moved	none	text	code moved: has to SURVIVE
+loader-name	link.loader	dynamic|symbols	the loader of another machine
+loader-file	link.loader	dynamic|symbols	the loader that the sysroot names, with its newline
+lse-barrier	link.routines	routines	the _sync atomics without their barrier
+quad-rt	link.routines	routines	binary128 arithmetic reads the wrong register
+relink-visibility	link.classify	relocatable	-r merges visibilities the wrong way
+pic-protected	code.genCode	corpus-pic|modes|symbols	protected objects and functions change places in PIC
+pie-defined	code.genCode	symbols|modes|corpus-pie	a PIE takes its own functions from the GOT
+tls-model-option	code.genCode	modes|symbols	-ftls-model= does nothing
+noplt-register	code.genCode	corpus-noplt|symbols	-fno-plt calls through X17
+tls-gd-call	code.genCode	symbols|modes	no TLSDESC_CALL
+tls-ie-add	code.genCode	symbols|modes	operands of the ADD of initial-exec swapped
+relro-section	code.genCode	corpus-pic|modes	constants with addresses not in .data.rel.ro
+text-frame	code.genText	text	-asm saves LR elsewhere
+text-fcvt	code.genText	text	-asm converts double to unsigned as signed
+text-new-panic	code.genText	text	-asm panics for a remainder in main
+text-panic-says	code.genText	text	the panic of -asm says something else
+smulh	asm.instruction	asm-rows	smulh encoded as umulh
+uzp-trn	asm.encode	asm-rows	uzp2 and trn2 swapped
+stlxrb	asm.instruction	asm-rows	stlxrb without release
+sysreg	asm.operands	asm-rows	the number of tpidr2_el0
+constraint-j	asm.operands	asm-stmts	constraint J without 0
+modifier-a	asm.operands	asm-stmts	no %a of a label
+cfi-column	asm.cfi	asm-text|asm-files	an even return column in the CIE
+cfi-cfa	asm.cfi	asm-text|asm-files	the first CFA is X29
+nop-fill	asm.nops	asm-text|asm-files	NOPs from the wrong byte on
+tprel-lo12-128	asm.dataReloc	relocs|asm-text	the 16-byte :tprel_lo12: is the _nc one
+reloc-name	asm.relocNamed	asm-text|relocnames	.reloc does not take R_AARCH64_NONE
+xword	asm.directives	asm-text	.xword of 4 bytes
+macro-sha3	front.macros	target	__ARM_FEATURE_SHA3 with sha2
+profile	front.options	target	-march=armv8-r has the profile A
+machine	front.typeFacts	target|static	-dumpmachine
+va-list	front.vaList	target	a member of va_list has another name
+c10-pair	front.classify	testdata|modes	a 16-byte argument begins at an even register, below
+neon-sqdmulh	front.builtins	neon	vqdmulh_laneq rounds
+headers	front.headers	target	<arm_fp16.h> has the text of another header
+char-sign	front.typeFacts	testdata|modes	plain char is signed

@@ -48,6 +48,16 @@ var harmlessZ = []string{
 	"undefs", "origin", "nodelete", "nodlopen", "initfirst", "global", "nodefaultlib",
 }
 
+// repair is what the options ask the linker to do about the faults of
+// processors. gcc obeys the one of -m by what it passes to the linker, so that
+// one given for the linker counts all the same.
+func (o *options) repair() repairMode {
+	if o.linkRepair != nil {
+		return *o.linkRepair
+	}
+	return o.machineRepair
+}
+
 // linkerOptions checks the arguments meant for the linker.
 func (o *options) linkerOptions(args []string) error {
 	for i := 0; i < len(args); i++ {
@@ -70,6 +80,7 @@ func (o *options) linkerOptions(args []string) error {
 		} else if handled {
 			continue
 		}
+		repair, isRepair, bad := tgt.link.repairOption(name, value)
 		switch {
 		case name == "version" || name == "v" || name == "V":
 			o.linkerVersion = true
@@ -86,7 +97,7 @@ func (o *options) linkerOptions(args []string) error {
 			o.discardAll = true
 		case name == "EL":
 			// Little-endian, as it is.
-		case name == "m" || strings.HasPrefix(name, "m") && !joined && strings.HasPrefix(name[1:], "aarch64"):
+		case name == "m" || strings.HasPrefix(name, "m") && !joined && (strings.HasPrefix(name[1:], tgt.name) || slices.Contains(tgt.emulations, name[1:])):
 			emulation := name[1:]
 			if name == "m" {
 				v, err := take()
@@ -95,20 +106,19 @@ func (o *options) linkerOptions(args []string) error {
 				}
 				emulation = v
 			}
-			if emulation != "aarch64linux" && emulation != "aarch64elf" {
-				return fmt.Errorf("-m %s: the linker is for aarch64linux", emulation)
+			if !slices.Contains(tgt.emulations, emulation) {
+				return fmt.Errorf("-m %s: the linker is for %s", emulation, tgt.emulations[0])
 			}
 		case name == "verbose":
 			// GNU ld says who it is, prints its script and names each file
 			// as it opens it, and links. Here: who it is and the archive
 			// members as they are pulled.
 			o.linkerVersion, o.linkVerbose = true, true
-		case name == "fix-cortex-a53-843419":
-			fix, ok := a53FixNames[value]
-			if !ok {
-				return fmt.Errorf("%s: the value is full, adr or adrp", arg)
+		case isRepair:
+			if bad != nil {
+				return fmt.Errorf("%s: %w", arg, bad)
 			}
-			o.a53Fix = &fix
+			o.linkRepair = &repair
 		case harmlessLink[name] != "":
 		case harmlessValued[name] != "":
 			if _, err := take(); err != nil {
