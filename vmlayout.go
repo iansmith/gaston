@@ -138,6 +138,9 @@ func sizeVarOf(ct *CType, defs map[string]*StructDef) string {
 // a multiple of align, plus off bytes and bit bits. The rules are those of a
 // fixed structure, but that a bit-field may lie across a boundary of its type:
 // as in gcc it begins at the next free bit, and it is accessed by bytes.
+// clang rejects variable-size members. For this GNU extension on macOS,
+// keep that placement even for over-aligned types. The target still
+// determines the record alignment and the effect of #pragma pack.
 type vmLayout struct {
 	sd    *StructDef
 	n     *Node
@@ -265,22 +268,11 @@ func (v *vmLayout) placeBits(child *Node, defs map[string]*StructDef) error {
 		return errors.New("bit-field is wider than its type")
 	}
 	align := alignofCT(typeOf(child), defs)
-	if child.BitWidth < 0 { // ":0"
-		align = max(align, child.Align)
-		v.alignTo(align)
-		v.sd.Align = max(v.sd.Align, align)
-		return nil
-	}
-	if child.Align > 0 {
-		own := limitAlign(child.Align, v.n.Pack)
+	if own := v.sd.bitAlignment(child, align, v.n.Pack); own > 0 {
 		v.alignTo(own)
-		v.sd.Align = max(v.sd.Align, own)
 	}
-	switch {
-	case v.n.Pack > 0:
-		v.sd.Align = max(v.sd.Align, limitAlign(align, v.n.Pack))
-	case !v.sd.IsPacked && !child.IsPacked:
-		v.sd.Align = max(v.sd.Align, align)
+	if child.BitWidth < 0 {
+		return nil
 	}
 	if child.Name != "" {
 		v.sd.Fields = append(v.sd.Fields, StructField{Name: child.Name, Type: child.Type, CT: typeOf(child),

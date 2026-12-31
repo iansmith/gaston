@@ -336,6 +336,31 @@ func memberField(child *Node) StructField {
 	return f
 }
 
+// bitAlignment applies the field's contribution to the record alignment
+// and returns the boundary requested for the field itself. With #pragma
+// pack, clang drops an excessive request for placement only. A zero-width
+// field always closes the container at the full alignment.
+func (sd *StructDef) bitAlignment(child *Node, align, pack int) int {
+	own := child.Align
+	switch {
+	case child.BitWidth < 0:
+		own = max(align, own)
+	case pack > 0:
+		align = limitAlign(max(align, own), pack)
+		if own > pack && targetSystem.packDropsBitAlign {
+			own = 0
+		} else {
+			own = limitAlign(own, pack)
+		}
+	case sd.IsPacked || child.IsPacked:
+		align = 1
+	}
+	if child.Name != "" || !targetSystem.unnamedBitsNoAlign {
+		sd.Align = max(sd.Align, align, own)
+	}
+	return own
+}
+
 // buildStructDef lays out a struct or union following AAPCS64: members at
 // the alignment of their types, bit-fields packed into containers of their declared
 // type without straddling one, the size rounded up to the alignment. The types
@@ -376,55 +401,46 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 			}
 			unit := size * 8
 			_, align, _ := layoutOf(typeOf(child), defs)
-			if child.BitWidth < 0 { // ":0" closes the container; no packing changes where
-				align = max(align, child.Align) // its own aligned attribute
-				pos, bit = alignUp(bytes(), align), 0
-				run.end(pos)
-				end = max(end, pos)
-				sd.Align = max(sd.Align, align)
-				continue
-			}
-			if child.BitWidth > unit {
+			width := child.BitWidth
+			if width > unit {
 				fail(child.Name, fmt.Errorf("bit-field is wider than its type"))
 				continue
 			}
-			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: child.BitWidth, CT: typeOf(child)}
-			if child.Align > 0 {
-				// Its own aligned attribute: it begins on such a boundary,
-				// in a packed struct too, and is placed from there as any
-				// other bit-field is. #pragma pack limits it as it limits
-				// every alignment.
-				own := limitAlign(child.Align, n.Pack)
-				pos, bit = alignUp(bytes(), own), 0
-				sd.Align = max(sd.Align, own)
+			// At a naturally aligned position gcc can use an integer of
+			// the field's width directly, even for an aligned typedef.
+			scalar := !targetSystem.overAlignedBitsFit && !packed && width >= 8 &&
+				width&(width-1) == 0 && bit == 0 && pos%(width/8) == 0
+			recordAlign := align
+			if scalar {
+				recordAlign = max(align, width/8)
 			}
-			if n.Pack > 0 {
-				// Under #pragma pack gcc puts a bit-field at the next bit,
-				// whatever the limit, and its type's alignment, limited,
-				// counts for the struct.
-				f.fixedOffset, f.BitOffset = pos, bit
-				f.IsPackedBits = true
-				sd.Align = max(sd.Align, limitAlign(align, n.Pack))
-			} else if packed {
-				f.fixedOffset, f.BitOffset = pos, bit
-				f.IsPackedBits = true
-			} else if align != size {
-				// gcc's rule for a type with another alignment: the field may
-				// touch as many aligned units as fit in the type.
-				if start := pos%align*8 + bit; alignUp(start+child.BitWidth, align*8) > size/align*align*8 {
-					pos, bit = alignUp(bytes(), align), 0
-				}
-				f.fixedOffset, f.BitOffset = pos, bit
-				f.IsPackedBits = true
-				sd.Align = max(sd.Align, align)
+			own := sd.bitAlignment(child, recordAlign, n.Pack)
+			if width < 0 {
+				pos, bit = alignUp(bytes(), own), 0
+				run.end(pos)
+				end = max(end, pos)
+				continue
+			}
+			// clang tests the original position before applying the field's
+			// own alignment. gcc tests the aligned position.
+			start := pos%align*8 + bit
+			if own > 0 {
+				pos, bit = alignUp(bytes(), own), 0
+			}
+			if !targetSystem.overAlignedBitsFit {
+				start = pos%align*8 + bit
+			}
+			unpacked := n.Pack == 0 && !packed
+			if unpacked && !scalar && (start+width > unit || align > size && !targetSystem.overAlignedBitsFit) {
+				pos, bit = alignUp(bytes(), align), 0
+			}
+			f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: width, CT: typeOf(child)}
+			// An explicit alignment can put even a natural field across
+			// two containers. Access it bytewise like a packed field.
+			if !unpacked || align != size || pos%size*8+bit+width > unit {
+				f.fixedOffset, f.BitOffset, f.IsPackedBits = pos, bit, true
 			} else {
-				if pos%size*8+bit+child.BitWidth > unit {
-					pos, bit = alignUp(bytes(), size), 0
-				}
 				f.fixedOffset, f.BitOffset = pos/size*size, pos%size*8+bit
-				if size > sd.Align {
-					sd.Align = size
-				}
 			}
 			bit += child.BitWidth
 			pos, bit = pos+bit/8, bit%8
