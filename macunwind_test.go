@@ -1639,10 +1639,14 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 				}
 			}
 			callers := []string{"third", "second", "first", "main"}
-			check := func(when, script string) {
+			check := func(when string, cmds ...string) {
 				t.Helper()
-				r := runIn(t, dir, "lldb", "--batch", "-o", "target create "+prog, "-o", script,
-					"-o", "run", "-o", "thread backtrace", "-o", "quit")
+				args := []string{"--batch", "-o", "settings set target.disable-aslr true", "-o", "target create " + prog}
+				for _, c := range cmds {
+					args = append(args, "-o", c)
+				}
+				args = append(args, "-o", "thread backtrace", "-o", "quit")
+				r := runIn(t, dir, "lldb", args...)
 				if r.status != 0 {
 					t.Fatalf("lldb %s: status %d\n%s%s", when, r.status, r.stdout, r.stderr)
 				}
@@ -1661,19 +1665,21 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 					t.Errorf("lldb %s named %q, want third, second, first and main:\n%s", when, names, r.stdout)
 				}
 			}
-			check("at the first instruction", "breakpoint set -n fourth")
-			dis := runIn(t, dir, "lldb", "--batch", "-o", "target create "+prog, "-o", "disassemble -n fourth", "-o", "quit")
+			check("at the first instruction", "breakpoint set -n fourth", "run")
+			dis := runIn(t, dir, "lldb", "--batch", "-o", "settings set target.disable-aslr true",
+				"-o", "target create "+prog, "-o", "disassemble -n fourth", "-o", "quit")
 			ret := lldbRet(dis.stdout + dis.stderr)
 			if ret == "" {
 				t.Fatalf("lldb found no ret of fourth:\n%s%s", dis.stdout, dis.stderr)
 			}
-			check("at the ret", "breakpoint set -a "+ret)
+			check("at the ret", "breakpoint set -a "+ret, "run")
 		})
 	}
 }
 
 // lldbRet is the address of the last ret in an lldb disassembly of a
-// function. A line is `lldb-0[0x100000ac8] <+444>: ret`.
+// function. A line is `0x100000ac8 <+444>: ret` or
+// `lldb-0[0x0000000100000ac8] <+444>: ret`.
 func lldbRet(dis string) string {
 	ret := ""
 	for _, line := range strings.Split(dis, "\n") {
@@ -1685,6 +1691,14 @@ func lldbRet(dis string) string {
 			rest := line[i+1:]
 			if j := strings.IndexByte(rest, ']'); j > 0 {
 				ret = rest[:j]
+			}
+			continue
+		}
+		for _, f := range fields {
+			f = strings.TrimRight(f, ":")
+			if strings.HasPrefix(f, "0x") {
+				ret = f
+				break
 			}
 		}
 	}
