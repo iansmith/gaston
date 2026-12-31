@@ -51,6 +51,10 @@ type system struct {
 	// attribute that asks for more than the limit does not move the field;
 	// gcc's rule moves it to the limit. clang's again.
 	packDropsBitAlign bool
+	// msBitfields: #pragma ms_struct and the attribute of that name ask for
+	// the Microsoft layout of bit-fields, which clang has for this target.
+	// gcc for AArch64 Linux ignores them, and so does gaston there.
+	msBitfields bool
 
 	// The calling convention where it leaves AAPCS64 (GAST-148; abi.go has
 	// what each means for an argument).
@@ -86,7 +90,7 @@ var linuxSystem = &system{name: "Linux", format: formatELF, wchar: TypeUnsignedI
 
 var macosSystem = &system{
 	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
-	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true, packDropsBitAlign: true,
+	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true, packDropsBitAlign: true, msBitfields: true,
 	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
 	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true, inlineAtomics: true,
 	alwaysPIC: true,

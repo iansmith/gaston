@@ -60,6 +60,7 @@ type lexer struct {
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
+	ms, msClosed      bool              // #pragma ms_struct now and at the last '}' (pragmamss.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
 	target, targetBefore *armTarget     // #pragma GCC target, likewise (armfeature.go)
@@ -398,6 +399,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	}
 	if tok == int('}') {
 		l.packClosed = l.pack // for the struct that ends here, if one does
+		l.msClosed = l.ms
 	}
 	return tok
 }
@@ -513,7 +515,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.targetPragma() || l.symbolPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.msPragma() || l.visibilityPragma() || l.targetPragma() || l.symbolPragma()):
 		default:
 			goto scan
 		}

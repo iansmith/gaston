@@ -54,6 +54,8 @@ var warningClasses = []struct{ text, class string }{
 	{"#pragma GCC visibility", "pragmas"},
 	{"alignment must be a small power of two", "pragmas"},
 	{"attribute directive ignored", "attributes"},
+	{"unknown attribute", "attributes"},
+	{"#pragma ms_struct", "pragmas"},
 	{"attribute does not apply to types", "attributes"},
 	{"initializer element is not a constant expression", "pedantic"},
 	{"ISO C forbids subscripting 'register' array", "pedantic"},

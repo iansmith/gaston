@@ -93,6 +93,18 @@ compiler asks there and does not know the systems itself.
   has, and clang says so in the macros.
 - **Linux output is checked separately.** The object files, messages
   and exit statuses in the `cmd/hostcheck` corpus stayed byte-identical.
+- **Microsoft bit-fields (`ms_struct`) follow clang for this target (#181).**
+  gcc for AArch64 ignores the pragma and the attribute, and so does gaston
+  for Linux. clang 18 for `arm64-apple-macos13` has them: a bit-field joins
+  the previous unit only if both declared types have the same size; a field
+  of width zero after a bit-field aligns from the current bit when the unit
+  has that same size, and from the end of the unit otherwise; `#pragma pack`
+  limits the placement of a unit and not a field of width zero.
+  `__attribute__((gcc_struct))` is unknown to clang 18 and is ignored with
+  that warning. The test target `arm64-apple-macos-elf` follows macOS, so
+  the layout tests can compare with clang on Linux. The alternative was to
+  keep ignoring the request, as gcc does on AArch64; clang is the reference
+  for macOS, and tinycc's `95_bitfields_ms` asks for this layout.
 
 ## What is not there
 
