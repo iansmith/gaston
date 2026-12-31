@@ -609,7 +609,7 @@ func TestMacOSUnwindObject(t *testing.T) {
 	}{
 		// One frame of each shape (the file says which).
 		{"testdata/mac/unwind_through.c", 9, 0},
-		{"testdata/mac/unwind_asm.c", 1, 0},
+		{"testdata/mac/unwind_asm.c", 2, 0},
 		{"testdata/mac/object.c", 4, 0},
 		{"testdata/mac/nested.c", 0, 0},
 		{"testdata/mac/attr_main.c", 0, 0},
@@ -1504,7 +1504,8 @@ func TestMacOSUnwindException(t *testing.T) {
 }
 
 // TestMacOSUnwindAsmSaved: an asm statement that clobbers X19 and D8 has
-// them saved while it runs, and in their registers after it.
+// them saved while it runs, and in their registers after it. A second
+// statement of the same function describes its own save.
 func TestMacOSUnwindAsmSaved(t *testing.T) {
 	dir := t.TempDir()
 	abs, err := filepath.Abs("testdata/mac/unwind_asm.c")
@@ -1514,45 +1515,69 @@ func TestMacOSUnwindAsmSaved(t *testing.T) {
 	f, _ := machoObject(t, dir, "-w", abs)
 	said := objectUnwind(t, f)
 	frames := objectFrames(t, f)
-	if len(said) != 1 {
-		t.Fatalf("%d functions, want unwind_asm_saved alone", len(said))
+	byStart := map[uint64]unwindSaid{}
+	for _, e := range said {
+		byStart[e.start] = e
 	}
-	e := said[0]
-	fde, ok := frames[e.start]
-	if !ok {
-		t.Fatal("the function has no entry of __eh_frame")
-	}
-	sec := f.Section("__text")
-	code, err := sec.Data()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fn := code[e.start-sec.Addr : e.start-sec.Addr+e.length]
-	nop := uint64(0)
-	for at := 0; at+4 <= len(fn); at += 4 {
-		if binary.LittleEndian.Uint32(fn[at:]) == 0xd503201f {
-			nop = uint64(at)
-			break
+	fnCode := func(name string) (ehRecord, []byte) {
+		t.Helper()
+		var start uint64
+		for _, s := range f.Symtab.Syms {
+			if s.Name == name {
+				start = s.Value
+				break
+			}
 		}
+		e, ok := byStart[start]
+		if !ok {
+			t.Fatalf("no compact entry of %s", name)
+		}
+		size := e.length
+		fde, ok := frames[e.start]
+		if !ok {
+			t.Fatalf("%s has no entry of __eh_frame", name)
+		}
+		sec := f.Section("__text")
+		code, err := sec.Data()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fde, code[e.start-sec.Addr : e.start-sec.Addr+size]
 	}
-	if nop == 0 {
-		t.Fatal("the function has no nop of the asm statement")
+	nops := func(fn []byte) []uint64 {
+		var at []uint64
+		for i := 0; i+4 <= len(fn); i += 4 {
+			if binary.LittleEndian.Uint32(fn[i:]) == 0xd503201f {
+				at = append(at, uint64(i))
+			}
+		}
+		return at
 	}
-	inside, err := frameRule(fde, nop)
+	epilogue := func(fn []byte) uint64 {
+		var after uint64
+		for i := 0; i+4 <= len(fn); i += 4 {
+			if binary.LittleEndian.Uint32(fn[i:]) == 0xa9407bfd { // ldp x29, x30, [sp]
+				after = uint64(i)
+			}
+		}
+		return after
+	}
+
+	fde, fn := fnCode("_unwind_asm_saved")
+	places := nops(fn)
+	if len(places) != 1 {
+		t.Fatalf("unwind_asm_saved has %d nops, want the one of the statement", len(places))
+	}
+	inside, err := frameRule(fde, places[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(inside, "x19 at ") || !strings.Contains(inside, "d8 at ") {
 		t.Errorf("inside the statement __eh_frame says %q, want X19 and D8 saved", inside)
 	}
-	after := uint64(0)
-	for at := 0; at+4 <= len(fn); at += 4 {
-		if binary.LittleEndian.Uint32(fn[at:]) == 0xa9407bfd { // ldp x29, x30, [sp]
-			after = uint64(at)
-		}
-	}
+	after := epilogue(fn)
 	if after == 0 {
-		t.Fatal("the function has no epilogue")
+		t.Fatal("unwind_asm_saved has no epilogue")
 	}
 	saidAfter, err := frameRule(fde, after)
 	if err != nil {
@@ -1560,6 +1585,37 @@ func TestMacOSUnwindAsmSaved(t *testing.T) {
 	}
 	if strings.Contains(saidAfter, "x19 at ") || strings.Contains(saidAfter, "d8 at ") {
 		t.Errorf("after the statement __eh_frame says %q, want X19 and D8 in their registers", saidAfter)
+	}
+
+	fde, fn = fnCode("_unwind_asm_two")
+	places = nops(fn)
+	if len(places) != 2 {
+		t.Fatalf("unwind_asm_two has %d nops, want one for each statement", len(places))
+	}
+	first, err := frameRule(fde, places[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(first, "x19 at ") || strings.Contains(first, "x20 at ") {
+		t.Errorf("inside the first statement __eh_frame says %q, want X19 saved and X20 in its register", first)
+	}
+	second, err := frameRule(fde, places[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(second, "x20 at ") || strings.Contains(second, "x19 at ") {
+		t.Errorf("inside the second statement __eh_frame says %q, want X20 saved and X19 in its register", second)
+	}
+	after = epilogue(fn)
+	if after == 0 {
+		t.Fatal("unwind_asm_two has no epilogue")
+	}
+	saidAfter, err = frameRule(fde, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(saidAfter, "x19 at ") || strings.Contains(saidAfter, "x20 at ") {
+		t.Errorf("after the statements __eh_frame says %q, want X19 and X20 in their registers", saidAfter)
 	}
 }
 

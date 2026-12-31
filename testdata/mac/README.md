@@ -565,8 +565,8 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   and the entry says where from the save to the restore (#182).
 - The cost is an entry of `__eh_frame` for every function of the C, where
   a frame that is the record alone had none. Fifty functions that only
-  call the one before them have 2872 bytes of `__eh_frame` in the object
-  file, where they had 2056. The program of `unwind_stack.c` had 116
+  call the one before them have 2816 bytes of `__eh_frame` in the object
+  file, where they had 2016. The program of `unwind_stack.c` had 116
   bytes of `__unwind_info` and 296 of `__eh_frame` for its 7 functions
   with the tables that described calls, and clang's has 96 bytes of
   `__unwind_info`.
@@ -613,7 +613,8 @@ The tests:
   epilogue. `unwind_through.c` has a frame of each shape.
 - `TestMacOSUnwindAsmSaved`, on any host: a function with an `asm` that
   clobbers X19 and D8. Inside the statement the entry says where both are
-  saved; after it they are in their registers.
+  saved; after it they are in their registers. A function with two such
+  statements in a row describes each save on its own.
 - `TestMacOSUnwindSharedEntry`: the entry that the functions of C code share
   in `__eh_frame` is the one that the assembler writes.
 - `checkMacProgram`, by which every test that links a program reads it,
@@ -756,7 +757,7 @@ than the tracked one, and the tracked results are the artifacts of such a job.
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 | `unwind_stack.c`, `unwind_stack.want` | A program that prints its stack four calls deep, with `backtrace()`: as it runs, from the handler of a signal, or not at all, dying there for the system to report. |
 | `unwind_through.c`, `unwind_throw.cc`, `unwind_throw.want` | C with a frame of each shape, between C++ that calls it and C++ that it calls back and that throws; and what the program prints. Neither file needs a header. |
-| `unwind_asm.c` | An `asm` statement that clobbers X19 and D8, for the entry of the unwinder around the statement. |
+| `unwind_asm.c` | An `asm` statement that clobbers X19 and D8, and two statements in a row, for the entry of the unwinder around each statement. |
 | `unwind_asm_throw.c`, `unwind_asm_throw.cc`, `unwind_asm_throw.want` | C whose `asm` changes X19 to X28 and calls C++ that throws, the C++ that keeps values in those registers, and what the program prints. |
 | `asm/objects.txt` | Assembly for macOS, a case to a line, with the digest of the object file that clang 18 makes of it, or `refused`. Not written by hand but for the cases: `GASTON_UPDATE_MAC_ASM=1` fills the digests in. |
 | `asm/compiled.c` | A C file for clang to compile to assembly, which gaston assembles. |

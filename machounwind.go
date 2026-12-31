@@ -340,12 +340,11 @@ func (g *elfGen) unwindBefore(q Quad) {
 			g.asmPhase = 2
 		}
 	case 4:
-		if g.asmSavesReg(q) || q.Op == IRRegLoad || q.Op == IRVecLoad || q.Op == IRRegStore || q.Op == IRVecStore || q.Op == IRLabel || q.Op == IRJump {
-			if q.Op != IRLabel && q.Op != IRJump {
-				g.unwindAsmSaved()
-				g.asmPhase, g.asmRestored = 3, 0
-			}
-		} else {
+		// The statement is over: its registers are in the entry as
+		// restored. A save of the next statement starts a new
+		// description. A label or a jump may still belong to an asm
+		// goto, whose other path restores the same registers.
+		if q.Op != IRLabel && q.Op != IRJump {
 			g.asmSaves, g.asmPhase, g.asmRestored = nil, 0, 0
 		}
 	}
