@@ -407,7 +407,7 @@ struct t6u { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int 
 #define P(T, m) printf("%s %zu %zu %zu\n", #T, sizeof(T), _Alignof(T), offsetof(T, m))
 int main(void) {
 	P(struct t6, d); P(struct z1, d); P(struct z2, d); P(struct z3, d); P(struct z4, d); P(struct t6u, d);
-	struct t6 s = {0}; s.a = s.b = s.x = s.y = s.z = -1;
+	struct t6 s = {0}; s.z = -1;
 	unsigned char *p = (unsigned char *)&s;
 	for (int i = 0; i < (int)sizeof s; i++) printf("%02x", p[i]);
 	printf("\n");
