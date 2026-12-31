@@ -64,16 +64,30 @@ var macWeakKinds = []struct {
 		"3 2\n"},
 }
 
+// macSymOff is the offset of s in its section. debug/macho's Value is the
+// address, which is 0 only in the first section of the object file.
+func macSymOff(f *macho.File, s macho.Symbol) (uint64, bool) {
+	if s.Sect == 0 || int(s.Sect) > len(f.Sections) {
+		return 0, false
+	}
+	sec := f.Sections[s.Sect-1]
+	if s.Value < sec.Addr {
+		return 0, false
+	}
+	return s.Value - sec.Addr, true
+}
+
 // macWeakFirst reads f and reports every defined weak symbol that is at
 // offset 0 of its section.
 func macWeakFirst(t *testing.T, f *macho.File) []string {
 	t.Helper()
 	var at0 []string
 	for _, s := range f.Symtab.Syms {
-		if s.Sect == 0 || s.Desc&machoWeakDef == 0 {
+		if s.Desc&machoWeakDef == 0 {
 			continue
 		}
-		if s.Value == 0 {
+		off, ok := macSymOff(f, s)
+		if ok && off == 0 {
 			sec := f.Sections[s.Sect-1]
 			at0 = append(at0, s.Name+" in "+sec.Seg+","+sec.Name)
 		}
@@ -98,16 +112,20 @@ func TestMacOSWeakFirstObject(t *testing.T) {
 				t.Errorf("a weak definition begins its section: %s", strings.Join(at0, ", "))
 			}
 			for _, s := range f.Symtab.Syms {
-				if s.Desc&machoWeakDef == 0 || s.Sect == 0 {
+				if s.Desc&machoWeakDef == 0 {
+					continue
+				}
+				off, ok := macSymOff(f, s)
+				if !ok {
 					continue
 				}
 				sec := f.Sections[s.Sect-1]
 				align := uint64(1) << sec.Align
-				if s.Value%align != 0 {
-					t.Errorf("%s is at %#x, which is not aligned to %d", s.Name, s.Value, align)
+				if off%align != 0 {
+					t.Errorf("%s is at offset %#x, which is not aligned to %d", s.Name, off, align)
 				}
-				if s.Value < align {
-					t.Errorf("%s is at %#x, want at least the padding of %d bytes", s.Name, s.Value, align)
+				if off < align {
+					t.Errorf("%s is at offset %#x, want at least the padding of %d bytes", s.Name, off, align)
 				}
 			}
 		})
@@ -131,11 +149,13 @@ func TestMacOSWeakFirstObject(t *testing.T) {
 		if before == nil || wk == nil {
 			t.Fatal("the object file has not both _before and _wk")
 		}
-		if before.Value != 0 {
-			t.Errorf("_before is at %#x, want 0: nothing is padded when a weak definition does not begin the section", before.Value)
+		beforeOff, beforeOK := macSymOff(f, *before)
+		wkOff, wkOK := macSymOff(f, *wk)
+		if !beforeOK || beforeOff != 0 {
+			t.Errorf("_before is at offset %#x, want 0: nothing is padded when a weak definition does not begin the section", beforeOff)
 		}
-		if wk.Value == 0 {
-			t.Error("_wk is at 0")
+		if !wkOK || wkOff == 0 {
+			t.Error("_wk is at offset 0")
 		}
 	})
 
@@ -207,8 +227,9 @@ _wk:
 		for _, s := range f.Symtab.Syms {
 			if s.Name == "_wk" {
 				found = true
-				if s.Value != 0 {
-					t.Errorf("_wk is at %#x, want 0: a file that may be cut at its symbols needs no padding", s.Value)
+				off, ok := macSymOff(f, s)
+				if !ok || off != 0 {
+					t.Errorf("_wk is at offset %#x, want 0: a file that may be cut at its symbols needs no padding", off)
 				}
 			}
 		}
