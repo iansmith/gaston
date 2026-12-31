@@ -462,3 +462,56 @@ int main(void) {
 		t.Fatalf("clang:\n%s\ngaston:\n%s", want.stdout, got.stdout)
 	}
 }
+
+// TestMacOSMSStructAppleProbe is temporary: Apple's values for the packed
+// overlap, including whether a static initializer of z can be read back.
+func TestMacOSMSStructAppleProbe(t *testing.T) {
+	needMac(t)
+	const src = `#include <stdio.h>
+#include <stddef.h>
+#include <string.h>
+#pragma ms_struct on
+#pragma pack(push, 1)
+struct s { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
+#pragma pack(pop)
+struct s g = { .z = -1 };
+static void dump(const char *n, const void *s, int sz) {
+	const unsigned char *p = s;
+	printf("%s", n);
+	for (int i = 0; i < sz; i++) printf("%02x", p[i]);
+	printf("\n");
+}
+int main(void) {
+	struct s a = { .z = -1 };
+	struct s b;
+	printf("sz %zu al %zu offd %zu\n", sizeof(struct s), _Alignof(struct s), offsetof(struct s, d));
+	dump("g ", &g, sizeof g);
+	printf("g.z %d\n", g.z);
+	dump("a ", &a, sizeof a);
+	printf("a.z %d\n", a.z);
+	memset(&b, 0, sizeof b);
+	b.z = -1;
+	dump("b ", &b, sizeof b);
+	printf("b.z %d\n", b.z);
+	return 0;
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	layout := clangOnMac(t, dir, "-Xclang", "-fdump-record-layouts", "-fsyntax-only", "probe.c")
+	t.Logf("Apple record layouts:\n%s%s", layout.stdout, layout.stderr)
+	clang := clangOnMac(t, dir, "-o", "clang", "probe.c")
+	if clang.status != 0 {
+		t.Fatalf("clang: status %d\n%s", clang.status, clang.stderr)
+	}
+	want := runIn(t, dir, "./clang")
+	t.Logf("Apple probe status %d\n%s%s", want.status, want.stdout, want.stderr)
+	gaston := runIn(t, dir, driverBin(t), macTarget, "-o", "gaston", "probe.c")
+	if gaston.status != 0 {
+		t.Fatalf("gaston: status %d\n%s", gaston.status, gaston.stderr)
+	}
+	got := runIn(t, dir, "./gaston")
+	t.Logf("gaston probe status %d\n%s%s", got.status, got.stdout, got.stderr)
+}
