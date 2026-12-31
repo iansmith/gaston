@@ -4535,16 +4535,23 @@ func guardHeader(name, content string) string {
 	return "#ifndef " + guard + "\n#define " + guard + "\n" + content + "\n#endif\n" + again
 }
 
+// headerText includes the compiler headers supplied by the target. Line
+// markers and header lookup must agree on which headers are built in.
+func headerText(headers map[string]string, name string) (string, bool) {
+	if text, ok := headers[name]; ok {
+		return text, true
+	}
+	texts, _ := tgt.front.headers()
+	text, ok := texts[name]
+	return text, ok
+}
+
 // builtinHeader returns the virtual content of a standard header, unless
 // -nostdinc removed the built-in headers.
 func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 	if targetSystem.macos {
 		// The compiler's own headers for macOS, and no library's (sdk.go).
-		content, ok := macosHeaders[filename]
-		if !ok {
-			texts, _ := tgt.front.headers()
-			content, ok = texts[filename]
-		}
+		content, ok := headerText(macosHeaders, filename)
 		if !macHeaders.own {
 			ok = false
 		}
@@ -4553,11 +4560,7 @@ func (p *preprocessor) builtinHeader(filename string) (string, bool) {
 	if p.noStdInc {
 		return "", false
 	}
-	content, ok := builtinHeaders[filename]
-	if !ok {
-		texts, _ := tgt.front.headers()
-		content, ok = texts[filename]
-	}
+	content, ok := headerText(builtinHeaders, filename)
 	return guardHeader(filename, longDoubleMacros(factHeader(content))), ok
 }
 

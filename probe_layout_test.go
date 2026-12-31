@@ -110,3 +110,14 @@ func TestProbeEntrySelection(t *testing.T) {
 		}
 	})
 }
+
+func TestProbeHeaderMarkers(t *testing.T) {
+	withProbe(func() {
+		if got := markerFile("<probeintrin.h>"); got != "<built-in>" {
+			t.Errorf("target header: %q", got)
+		}
+		if got := markerFile("<ordinary.h>"); got != "<ordinary.h>" {
+			t.Errorf("ordinary header: %q", got)
+		}
+	})
+}
