@@ -365,6 +365,9 @@ with its shared library, which a step looks at with `otool` and `nm`; GMP and
 libffi, whose shared libraries are looked at the same way; and OpenSSL,
 CPython and Perl. The extension that the SQLite of the shared build loads is
 a plug-in. libpng and CPython use the zlib of the system, which the SDK has.
+libffi 3.8.3 is patched before `configure` with
+`workloads/buildsys-libffi-darwin.patch`, so that its `configure` asks the
+compiler how it passes a small structure on the stack (#180).
 
     sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100 \
         curl-8.24.0 gmp-6.3.0 libffi-3.8.3 openssl-3.0.15 Python-3.12.7 perl-5.38.4
