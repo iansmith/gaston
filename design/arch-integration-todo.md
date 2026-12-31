@@ -1,3 +1,5 @@
+See the [Phase 1 integration notes](arch-integration/phase1.md) for the combined Linux and macOS branch. The following is the original December 27 handoff.
+
 # Decisions of Ian (2026-12-27)
 1. Once arm64 is proven, the orchestrator can merge `arch/integration` to `master`. Proven means section 9 of `multiarch-plan.md`. Not before, and not before item 2 is done.
 2. The ~400 lines of general logic are NOT to stay in the arm64 files. This work is a refactoring, and it is to be done as well as we can. It is done BEFORE the merge to `master`, and arm64 is proven on the commit that has it. Not started; the items are below.
