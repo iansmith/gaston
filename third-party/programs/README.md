@@ -397,17 +397,16 @@ takes for a no, and gaston's takes the option; and gaston warns that
 `-S`, which writes no assembly: libffi and GMP read a directive from it. curl
 asks for `__builtin_available`, which is clang's and gaston does not have.
 
-With gaston as with the reference, every step passes, and of the 4,505
+With gaston as with the reference, every step passes, and of the 4,506
 results these do not:
 
 | Package | With gaston | With the `cc` of the Mac |
 |---|---|---|
-| libffi (882 tests) | 4 fail: small structures and small complex numbers passed on the stack. libffi takes gaston, which says that it is GCC, for GCC's port to Darwin, and lays them out as that does (#180) | all pass |
 | CPython (275 test modules) | 3 fail, with SIGSEGV in the tests of deep recursion: the build has no `-O` | the same 3 |
 | Perl (2,761 test files) | 1 fails: `04-xs-rpath-darwin.t` runs `$Config{cc}` as the name of one program, and CC here has `--target` in it. 1 more is skipped: there is no C++ compiler beside gaston | all pass |
 
-The 107 recipes of OpenSSL, the tests of curl (static and shared) and of GMP
-give the same with both. The shared library of libpng has a file of
+The 107 recipes of OpenSSL, the tests of curl (static and shared), of GMP
+and of libffi give the same with both. The shared library of libpng has a file of
 assembly, `arm/filter_neon.S`, and OpenSSL and GMP have theirs, which gaston
 assembles for macOS (#158). Perl found two things in the compiler, which are
 fixed: `-E` named gaston's own headers as files in its line markers, which

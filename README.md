@@ -79,7 +79,7 @@ The [macOS workflow](.github/workflows/macos.yml) builds the same C sources with
 | Real programs | All 42 workloads pass, including the checks of output, exit status and files written. |
 | Conformance | Of 2,064 tests, 1,948 pass, 107 are skipped by the reference and 6 require unsupported features. The [three other results](third-party/conformance/TRIAGE.md) are a crash in `eeprof-1`, a difference in printed stack addresses and an exit status from `void main`. Both linkers give identical results. |
 | Random C programs | Of 840 seeds, 703 agree, 133 time out in the reference and 4 give different output after an undefined floating-point to integer conversion. |
-| Package builds and tests | The [package baseline](third-party/programs/buildsys-macos.txt) records 4,230 passes, 267 skips and 8 failures. Four are in libffi, three deep-recursion tests also fail with Apple's compiler, and a Perl test treats a compiler command with options as a single filename. |
+| Package builds and tests | The [package baseline](third-party/programs/buildsys-macos.txt) records 4,235 passes, 267 skips and 4 failures. Three deep-recursion tests also fail with Apple's compiler, and a Perl test treats a compiler command with options as a single filename. |
 
 The Mac tests also mix objects from both compilers, run shared libraries and plug-ins, check crash reports and catch C++ exceptions thrown through C code with both gaston's linker and Apple's.
 
