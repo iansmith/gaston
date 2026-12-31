@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -467,6 +468,7 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 
 	// The sections. One with nothing in it is left out, unless a symbol is
 	// there: an object of no size, as int e[0], has an address all the same.
+	var probeSyms []*machoSym
 	named := make([]bool, len(f.Sections))
 	for _, s := range elfSyms {
 		if typ := elf.ST_TYPE(s.Info); typ != elf.STT_SECTION && typ != elf.STT_FILE && int(s.Section) < len(named) {
@@ -493,6 +495,7 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 	// add puts the bytes from..to of the ELF section i at the end of the
 	// section of Mach-O that sec describes, which is made if it is not there.
 	// data is nil for zeroes that the file does not hold.
+	probe := os.Getenv("GASTON_PROBE185")
 	add := func(i int, from, to uint64, sec *machoSection, data []byte) error {
 		name := [2]string{sec.seg, sec.name}
 		in := byName[name]
@@ -500,6 +503,15 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		case in == nil:
 			if in = sec; data != nil {
 				in.data = []byte{} // not nil, which says that the file holds nothing of it
+			}
+			if strings.Contains(probe, "pad") && !notes.file && sec.flags&machoSecTypeMask != machoSecModInit && sec.name != "__cstring" {
+				in.size = uint64(sec.align)
+				if in.data != nil {
+					in.data = make([]byte, sec.align)
+				}
+				if strings.Contains(probe, "label") {
+					probeSyms = append(probeSyms, &machoSym{name: "gaston$pad", typ: machoNSect, sect: in})
+				}
 			}
 			byName[name] = in
 			sections = append(sections, in)
@@ -658,6 +670,14 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		}
 		syms = append(syms, m)
 		bySym[i] = m
+	}
+	syms = append(syms, probeSyms...)
+	if probe == "label" && !notes.file {
+		for _, m := range slices.Clone(syms) {
+			if m.sect != nil && m.value == 0 && m.desc&machoWeakDef != 0 {
+				syms = append(syms, &machoSym{name: "gaston$start", typ: machoNSect, sect: m.sect})
+			}
+		}
 	}
 	if vars.sec != nil {
 		// The descriptors of the thread-local variables are a section more.

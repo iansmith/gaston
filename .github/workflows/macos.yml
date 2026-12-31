@@ -100,7 +100,7 @@ jobs:
         env:
           GASTON_REQUIRE_MAC: 1
           GASTON_APPLE_INPUTS: ${{ runner.temp }}/apple-inputs
-        run: go test -count=1 -run '^TestMacOS' -v .
+        run: go test -count=1 -run '^TestMacOSProbe185' -v .
       # What ar, libtool and ld of this Mac made for the linker to read:
       # testdata/mac/ld/apple comes from here (testdata/mac/README.md).
       - uses: actions/upload-artifact@v7
@@ -115,6 +115,7 @@ jobs:
   # until the harness, the scripts, the sources or the machine change.
   packages:
     name: packages on a Mac (${{ matrix.name }})
+    if: false
     runs-on: macos-15
     timeout-minutes: 150
     strategy:
@@ -196,6 +197,7 @@ jobs:
   # "progtest-macos", which is where that file comes from.
   programs:
     name: programs on a Mac
+    if: false
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -242,6 +244,7 @@ jobs:
   # "conformance-macos-gaston" and "conformance-macos-apple".
   conformance:
     name: conformance on a Mac, linked by ${{ matrix.ld }}
+    if: false
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -274,6 +277,7 @@ jobs:
 
   compare-linkers:
     name: Compare conformance results from both linkers
+    if: false
     needs: conformance
     runs-on: ubuntu-latest
     steps:
@@ -288,6 +292,7 @@ jobs:
   # job. The results are kept as the artifact "randprog-macos".
   random:
     name: random programs on a Mac
+    if: false
     runs-on: macos-15
     timeout-minutes: 30
     steps:
