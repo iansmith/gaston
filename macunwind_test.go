@@ -1607,22 +1607,32 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 			}
 			check("at the first instruction", "breakpoint set -n fourth")
 			dis := runIn(t, dir, "lldb", "--batch", "-o", "target create "+prog, "-o", "disassemble -n fourth", "-o", "quit")
-			ret := ""
-			for _, line := range strings.Split(dis.stdout, "\n") {
-				if strings.Contains(line, " ret") || strings.HasSuffix(strings.TrimSpace(line), "ret") {
-					for _, w := range strings.Fields(line) {
-						if strings.HasPrefix(w, "0x") {
-							ret = strings.TrimSuffix(w, ":")
-						}
-					}
-				}
-			}
+			ret := lldbRet(dis.stdout + dis.stderr)
 			if ret == "" {
-				t.Fatalf("lldb found no ret of fourth:\n%s", dis.stdout)
+				t.Fatalf("lldb found no ret of fourth:\n%s%s", dis.stdout, dis.stderr)
 			}
 			check("at the ret", "breakpoint set -a "+ret)
 		})
 	}
+}
+
+// lldbRet is the address of the last ret in an lldb disassembly of a
+// function. A line is `lldb-0[0x100000ac8] <+444>: ret`.
+func lldbRet(dis string) string {
+	ret := ""
+	for _, line := range strings.Split(dis, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[len(fields)-1] != "ret" {
+			continue
+		}
+		if i := strings.Index(line, "[0x"); i >= 0 {
+			rest := line[i+1:]
+			if j := strings.IndexByte(rest, ']'); j > 0 {
+				ret = rest[:j]
+			}
+		}
+	}
+	return ret
 }
 
 func containsAll(text string, names []string) bool {
