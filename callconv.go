@@ -328,6 +328,15 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 	if f.align > 16 {
 		g.storeMem(TypeLong, regX16, regSP, f.entrySP)
 	}
+	// What an unwinder needs of the frame that is now set up
+	// (machounwind.go). It is said here, with the code that makes it so.
+	g.framed = machoFrame{
+		prologue: uint64(len(g.cb.instrs)-g.cb.labels[funcLabel(fn.Name)]) * 4,
+		record:   0, // X29 is the stack pointer, where the two registers were stored
+		callerSP: f.frameSize,
+		slot:     f.entrySP,
+		inSlot:   f.align > 16,
+	}
 
 	// A struct returned in memory: X8 holds the caller's destination. Save it
 	// before any inner call can clobber it.

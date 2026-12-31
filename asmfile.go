@@ -495,6 +495,7 @@ type asmSym struct {
 	directive bool   // a directive set it, and not '='
 	listed    bool   // a directive names it: it is in the table of symbols with or without a reference
 	inReloc   bool   // a relocation names it though its name is a local one
+	cfiOnly   bool   // only .cfi_personality or .cfi_lsda has named it so far
 	fromC     string // of a symbol of the C code: its name for the object writer
 }
 
@@ -513,6 +514,10 @@ func (a *assembler) symbol(name string) *asmSym {
 		a.symbols[name] = s
 		a.order = append(a.order, s)
 		// The name of a section, if nothing defines it, is its beginning.
+	} else if s.cfiOnly && !a.cfi.naming {
+		// Its place among the symbols is where it is named now.
+		s.cfiOnly = false
+		a.order = append(slices.DeleteFunc(a.order, func(t *asmSym) bool { return t == s }), s)
 	}
 	return s
 }

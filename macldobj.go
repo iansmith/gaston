@@ -95,7 +95,10 @@ const (
 	machoSecTLVInit        = 0x15
 	machoSecInitOffsets    = 0x16
 	machoSecAttrDebug      = 0x02000000
+	machoSecAttrLive       = 0x08000000 // S_ATTR_LIVE_SUPPORT
 	machoSecAttrNoDeadStip = 0x10000000
+	machoSecAttrStrip      = 0x20000000 // S_ATTR_STRIP_STATIC_SYMS
+	machoSecAttrNoTOC      = 0x40000000
 )
 
 // kind is the type of the section.
@@ -116,6 +119,14 @@ func machoZeroType(flags uint32) bool {
 func (s *macSection) debug() bool { return s.flags&machoSecAttrDebug != 0 || s.seg == "__DWARF" }
 
 func (s *macSection) String() string { return s.seg + "," + s.name }
+
+// is reports whether the section is the one of that segment and name.
+func (s *macSection) is(k machoSectionKind) bool { return s.seg == k.seg && s.name == k.name }
+
+// errorf is an error of the linker about what the section has at the offset at.
+func (s *macSection) errorf(at uint64, format string, args ...any) error {
+	return fmt.Errorf("linker: %s: section %s, at %#x: %s", s.obj.name(), s, at, fmt.Sprintf(format, args...))
+}
 
 // macSymKind is where a symbol is.
 type macSymKind uint8

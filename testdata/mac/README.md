@@ -125,6 +125,31 @@ only assembly asks for.
     does not define (`.set _a, _f`): clang writes `_a` as an indirect symbol
     of this file alone, and `_f` undefined. gaston writes `_f`, so that a
     linker looks for it, and no indirect symbol.
+  - `.cfi_def_cfa` with a negative offset: clang writes the offset as a
+    number without a sign, which an unwinder reads as a very large one.
+    gaston writes the signed form of the instruction, as it does for ELF.
+  - `.cfi_val_offset`, which clang 18 does not know, is taken.
+  - `.cfi_sections .debug_frame` writes nothing, where clang writes
+    `__DWARF,__debug_frame`: gaston writes no debug information for macOS.
+  - `.cfi_lsda` with an encoding that is not of 8 bytes (0x1b, 0x9b) is
+    refused. clang writes the address of the table into the function's
+    entry of `__compact_unwind` in as many bytes as the encoding has, so
+    the entry is of 28 bytes and not of 32, and no linker reads the section.
+  - If one frame uses `.cfi_lsda 0, sym` and another has no handler
+    table, clang 18 shares a CIE between them. If the frame without a
+    table comes first, the CIE lacks the `L` that tells the unwinder to
+    read the table address. gaston keeps the two CIEs separate.
+  - `.cfi_personality` with an encoding of 8 bytes (0, 0x9c) is accepted
+    for a compact entry alone and refused when it needs `__eh_frame`.
+    clang writes the routine as the distance to its entry in the table of
+    addresses whatever the encoding says, in as many bytes as the encoding
+    has, and no linker takes that distance in 8. With an encoding of 4
+    bytes gaston writes what clang writes.
+  - `@GOT` of a local label (`.cfi_personality 155, Lp`, `.long Lp@GOT - .`)
+    is taken where a symbol that a linker sees is at the label's place, and
+    names that symbol, as clang does. clang takes a label that is further
+    on as well, and names the symbol before it: the program then has the
+    address of that symbol. gaston refuses it.
 
   And one case in which two clangs differ: the difference of a symbol that
   is set to a label and another symbol in what the same symbol begins
@@ -133,8 +158,8 @@ only assembly asks for.
   takes the number. What a linker makes of the two is the same.
 - `TestMacOSAsmOfCompiler`: clang compiles `asm/compiled.c` to assembly at
   three levels of optimization, and gaston assembles that to clang's object
-  file. With the tables for the unwinder (#160), which gaston does not write,
-  the rest is compared.
+  file, with the tables for the unwinder and without them
+  (`-fno-asynchronous-unwind-tables`).
 - `TestMacOSAsmCommand`: a `.S` file sees the macros of the target; `-Wa,`
   options; `-S`.
 - `TestMacOSAsmUnitObject`: `asm/unit.c`, a C file with assembly in it. What
@@ -155,8 +180,8 @@ only assembly asks for.
   `third-party/programs/fetch.sh` puts them, or under `$GASTON_ASM_SOURCES`,
   and is skipped without them. The configuration that each package's
   `configure` would write is in the test, written by hand. libffi's file has
-  directives for the unwinder, so its object file is compared without the
-  unwinder's sections.
+  directives for the unwinder, and its object file has clang's sections for
+  them.
 - `TestMacOSAsmLinks`, on any host: gaston compiles, assembles and links
   `asm/run_main.c`, `asm/run_asm.s` and `asm/run_cpp.S`, and the program is in
   order (`checkMacProgram`). The C file has a weak function that the file of
@@ -479,6 +504,128 @@ closes them, and asks `dlsym` what it finds.
 - `TestMacOSRunFramework`: a program that calls CoreFoundation, linked with
   `-framework CoreFoundation`.
 
+## The unwinder
+
+A C program runs without an unwinder, and on macOS one walks its stack all
+the same: an exception of C++ or Objective-C that is thrown in what a C
+function called passes through the frame of that function, and `backtrace()`,
+a debugger and the report of a crash name the callers. gaston writes the
+tables that the unwinder of the system reads (#160): the two sections of an
+object file (`machounwind.go`; for assembly `asmcfi.go`), and the table of a
+program, a library or a plug-in (`macldunwind.go`). `macunwind_test.go` has
+the tests.
+
+What was measured on a Mac before any table was written: `backtrace()`, a
+handler of `SIGSEGV` and the report of the system all named the functions of
+a program of gaston's, since they follow the frame records, which gaston's
+code has. The exception did not pass: with no table the unwinder stops at the
+first frame of C, and the program ends in `std::terminate`. So did a program
+of clang's alone that gaston's linker had linked. The tables are for that.
+
+- An object file has an entry of `__LD,__compact_unwind` for every function
+  of the C code. The entry of a function says its frame in one word, the
+  encoding, of which there are a few kinds. The kind with a frame record
+  (`0x04000000`) says that the record is at the top of the frame, where
+  clang puts it. gaston's record is at the bottom, with the variables above
+  it, so the word fits a function of gaston's only when its frame is the
+  record alone. Every other function has the encoding `0x03000000`, "see
+  `__TEXT,__eh_frame`", and an entry there in the call frame instructions of
+  DWARF, which say exactly where the caller's stack pointer and the two
+  registers are. A frame that is aligned to more than 16 bytes keeps the
+  caller's stack pointer in a slot, and its entry says to read it there. An
+  array of variable length and `alloca` change nothing: they move the stack
+  pointer, and the frame is found from X29. gaston's code keeps nothing in
+  the other registers that a function saves for its caller, so no entry says
+  where one of them is. clang, for the same C, has `0x04000000` with the
+  pairs of registers that it saved, and `0x02000000` with the size of the
+  frame for a function that calls nothing; clang's own assembler, given the
+  directives for a frame of gaston's shape, writes `0x03000000` too.
+- The tables are for unwinding from a call, which is where an exception
+  passes and where `backtrace()` looks, and not from any instruction. The
+  entry of a function says nothing until its prologue is through, though
+  the first instruction has moved the stack pointer by then, and it has no
+  rule for the instructions of the epilogue after X29 and X30 are loaded. A
+  debugger or a sampler that stops a function at one of those few
+  instructions finds the caller wrongly from there. The compact encoding
+  has the same limit, with clang too (#186).
+- The cost is an entry of `__eh_frame` for nearly every function, about 40
+  bytes, where clang's program has none: the program of `unwind_stack.c`
+  has 116 bytes of `__unwind_info` and 296 of `__eh_frame` for its 7
+  functions, and clang's has 96 bytes of `__unwind_info`.
+- The directives of assembly (`.cfi_startproc` and the rest) give the same
+  two sections, as clang 18 writes them byte for byte: the encoding that
+  LLVM computes from the directives, the routine and the table of handlers
+  (`.cfi_personality`, `.cfi_lsda`), and an entry of `__eh_frame` only where
+  the encoding cannot say the frame. `.cfi_sections .debug_frame` writes
+  nothing for macOS, where clang writes `__DWARF,__debug_frame`, and `.loc`,
+  `.file` and `.line` are read and dropped: gaston writes no debug
+  information.
+- The linker makes `__TEXT,__unwind_info`: every function in the order of
+  the addresses, with its encoding, the routines that read tables of
+  handlers (through the table of addresses, at most three), and where the
+  table of handlers of each function is. An encoding that says "see
+  `__eh_frame`" gets the place of the function's entry there, which the
+  linker reads from the section after its references are set. Code that no
+  file describes has an entry with the encoding 0, at which the unwinder
+  stops. `__eh_frame` is copied whole, and a function that an entry there
+  names is the one of the entry's own file: a weak definition that another
+  file's replaced stays in the program as code that nothing calls, with
+  what its file says of it in both sections. (Apple's linker leaves out
+  what is said of it, and the code as well where the file says
+  `.subsections_via_symbols`; of an object file of gaston's C, which does
+  not, it keeps the code, and the entry of the function before it holds
+  for it. LLVM's leaves out the code and keeps the entry of `__eh_frame`,
+  which is then a second one of the definition that is called, with the
+  frame of the other.) A routine for handlers has
+  to be named as clang names it, by the encoding `0x9b`; LLVM's linker
+  refuses another too. With `-no_compact_unwind` the program has no
+  `__unwind_info` and keeps `__eh_frame`, as with Apple's linker.
+- What Apple's linker does and gaston's does not: the form of a page with 4
+  bytes for a function, functions that follow one another with one encoding
+  put into one entry, and leaving out the entries of `__eh_frame` that
+  nothing needs. The tables are larger for it, and say the same.
+
+The tests:
+
+- `TestMacOSUnwindObject`, on any host: the test reads the two sections of
+  an object file itself, and the first instructions of each function. What
+  the sections say of the function, run as an unwinder runs the call frame
+  instructions, is the frame that the code sets up: nothing until the last
+  instruction of the prologue, and from there to the end of the function
+  the caller's stack pointer and the two registers. `unwind_through.c` has a
+  frame of each shape.
+- `TestMacOSUnwindSharedEntry`: the entry that the functions of C code share
+  in `__eh_frame` is the one that the assembler writes.
+- `checkMacProgram`, by which every test that links a program reads it,
+  looks each function of each object file up in `__unwind_info` as the
+  unwinder does, and expects what the object file says of it: the encoding,
+  the entry of `__eh_frame`, the routine by the word that dyld sets for it,
+  and the table of handlers. Nothing else is in the table.
+- `TestMacOSUnwindPrograms`, on any host: C++ of clang's with handlers
+  around the C of `unwind_through.c`, compiled by gaston and by clang;
+  1200 functions, which are three pages; assembly with a routine of its
+  own, and with entries in a section that lacks the attribute of clang's; a
+  function of the assembly of a C file; a weak definition that another
+  file's replaces, and a weak name for code that has another name too; and
+  a function of no bytes. LLVM's tools read each table, and it says of
+  every function what the table of LLVM's linker says. `ld/linksdk` has a
+  `libc++` with the eight symbols that the C++ needs.
+- `TestMacOSUnwindErrors`: what the linker refuses of these sections.
+- `TestMacOSUnwindStack`, on a Mac: `unwind_stack.c`, four calls deep,
+  linked by gaston and by `cc`. `backtrace()` and `backtrace_symbols()` name
+  the four functions and `main`, from the function and from a handler of
+  the signal; the program dies of a write through a null pointer, and the
+  report that the system writes in `~/Library/Logs/DiagnosticReports` names
+  them; `dyld_info -unwind`, `objdump --unwind-info` and `unwinddump` read
+  the table, and it has the functions.
+- `TestMacOSUnwindException`, on a Mac: `unwind_throw.cc`, compiled by
+  `clang++`, calls `through()` of `unwind_through.c`, which calls back, and
+  what is called throws. The exception passes through the eight frames of
+  the C to the handler, the destructors on the way run, and the registers
+  that the C++ kept values in have them again. The C is gaston's or
+  clang's, and the linker gaston's or Apple's: four programs that print
+  `unwind_throw.want`.
+
 ## The command as build systems use it
 
 A program is built for macOS by setting `CC`, and what then runs the compiler
@@ -561,6 +708,8 @@ Real packages are built by `cmd/buildsys -macos`
 | `dyn.h`, `dyn_inner.c`, `dyn_outer.c`, `dyn_outer.exp`, `dyn_plugin.c`, `dyn_main.c`, `dyn.want` | Two libraries, a plug-in and the program that uses them; the list of what one library exports; and what the program prints. |
 | `buildsys/` | A project of two C files with its description for each of the two build systems, CMake and Meson: what it asks the compiler, and the kinds of file that it has it link. |
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
+| `unwind_stack.c`, `unwind_stack.want` | A program that prints its stack four calls deep, with `backtrace()`: as it runs, from the handler of a signal, or not at all, dying there for the system to report. |
+| `unwind_through.c`, `unwind_throw.cc`, `unwind_throw.want` | C with a frame of each shape, between C++ that calls it and C++ that it calls back and that throws; and what the program prints. Neither file needs a header. |
 | `asm/objects.txt` | Assembly for macOS, a case to a line, with the digest of the object file that clang 18 makes of it, or `refused`. Not written by hand but for the cases: `GASTON_UPDATE_MAC_ASM=1` fills the digests in. |
 | `asm/compiled.c` | A C file for clang to compile to assembly, which gaston assembles. |
 | `asm/unit.c`, `asm/unit_more.s`, `asm/unit.want` | A C file with assembly at file scope and in statements, what its object file says, and a file of assembly that it links with. |
@@ -578,8 +727,6 @@ list that has grown old is noticed there.
 
 These come with the tickets that make something for them to test.
 
-- Tables for the unwinder (#160). The assembler reads the directives for
-  them (`.cfi_...`) and checks them; nothing comes of them yet.
 - A weak definition that a library exports is the library's own. Apple's
   linker has every reference to such a symbol looked up when the file is
   loaded, among all that is loaded, so that the first definition is the one

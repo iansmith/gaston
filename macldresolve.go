@@ -69,6 +69,7 @@ type macLinkOptions struct {
 	strip       bool      // -s: no symbols but those that the program finds in libraries
 	discardAll  bool      // -x: no symbols that one file has for itself
 	noSignature bool      // -no_adhoc_codesign
+	noUnwind    bool      // -no_compact_unwind: no table for the unwinder
 	stackSize   uint64    // -stack_size, 0 for the system's
 	rpaths      []string  // -rpath
 	headerPad   uint64    // -headerpad: room after the load commands for more of them
