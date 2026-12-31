@@ -108,11 +108,15 @@ compiler asks there and does not know the systems itself.
   `#pragma ms_struct` stays an unknown pragma for Linux, so it is silent
   unless `-Wall` asks. clang 18 and Apple clang 17 agree on the record
   layout of a packed structure with a zero-width field, and on the bytes of
-  a constant initializer of it. A store into a field after that zero-width
-  field is written by each of those clangs at an offset that its own layout
-  does not have, and the two offsets differ. gaston stores the bits where
-  the layout says. Matching either clang's store would make the bits of a
-  field disagree with `offsetof` of the member after it.
+  a constant initializer of it. Under `#pragma pack` that field can align
+  the next unit to a byte that still lies inside the previous unit. Apple
+  clang then loads and stores the next unit at the previous unit's end;
+  clang 18 writes the same store at yet another offset. gaston follows
+  Apple clang for the load and the store, because the conformance run on a
+  Mac compares those bytes, and keeps the record layout for `sizeof`,
+  `offsetof` and a constant initializer. The alternative was to store the
+  bits where the layout says, which left `tinycc/95_bitfields_ms` with a
+  different dump from Apple clang.
 
 ## What is not there
 

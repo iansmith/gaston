@@ -334,11 +334,16 @@ type bitPiece struct {
 	valueBit int      // ... hold the field's bits starting here
 }
 
+// accessBitOffset is where a load or a store finds the bit-field. Constant
+// initializers use BitOffset, which is the record layout. Apple clang's
+// packed ms_struct access after a zero-width field can sit at a later bit.
+func (f *StructField) accessBitOffset() int { return f.BitOffset + f.BitSkew }
+
 // bitPieces splits a bit-field into memory units: its container, or single
 // bytes in a packed struct, where the container may extend past the object.
 func bitPieces(f *StructField) []bitPiece {
 	if !f.IsPackedBits {
-		return []bitPiece{{kind: unsignedKind(f.Type), lo: f.BitOffset, n: f.BitWidth}}
+		return []bitPiece{{kind: unsignedKind(f.Type), lo: f.accessBitOffset(), n: f.BitWidth}}
 	}
 	return bytePieces(f)
 }
@@ -352,8 +357,9 @@ func storePieces(f *StructField) []bitPiece {
 	}
 	for _, kind := range []TypeKind{TypeUnsignedChar, TypeUnsignedShort, TypeUnsignedInt} {
 		size, _ := scalarSize(kind)
-		off := f.BitOffset / 8 / size * size
-		if lo := f.BitOffset - off*8; lo+f.BitWidth <= size*8 && off >= f.StoreFrom && off+size <= f.StoreTo {
+		bit := f.accessBitOffset()
+		off := bit / 8 / size * size
+		if lo := bit - off*8; lo+f.BitWidth <= size*8 && off >= f.StoreFrom && off+size <= f.StoreTo {
 			return []bitPiece{{kind: kind, off: off, lo: lo, n: f.BitWidth}}
 		}
 	}
@@ -362,7 +368,7 @@ func storePieces(f *StructField) []bitPiece {
 
 func bytePieces(f *StructField) []bitPiece {
 	var out []bitPiece
-	for done, bit := 0, f.BitOffset; done < f.BitWidth; {
+	for done, bit := 0, f.accessBitOffset(); done < f.BitWidth; {
 		p := bitPiece{kind: TypeUnsignedChar, off: bit / 8, lo: bit % 8, valueBit: done}
 		p.n = 8 - p.lo
 		if p.n > f.BitWidth-done {

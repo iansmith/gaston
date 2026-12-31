@@ -417,6 +417,7 @@ type StructField struct {
 	fixedBytes   int      // byte size of this field (0 for bit-fields and flexible arrays): see mustBytes
 	IsBitField   bool     // true for struct bit-field members
 	BitOffset    int      // bit offset from the byte offset; the container has the declared type
+	BitSkew      int      // added to BitOffset for a load or a store of some packed ms_struct fields
 	IsPackedBits bool     // bit-field of a packed struct: may straddle its container, access it bytewise
 	StoreFrom    int      // a store into the bit-field may write the bytes [StoreFrom, StoreTo) from the byte offset;
 	StoreTo      int      // 0: its whole container (bitRun)

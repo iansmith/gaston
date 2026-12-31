@@ -395,16 +395,19 @@ char t_size[sizeof(struct t)];
 //
 // The sizes, alignments, member offsets and constant initializers are the
 // record layout. A store into a packed field after a zero-width field is
-// not: Apple clang 17 and clang 18 both write that store at an offset that
-// their own -fdump-record-layouts does not have, and the two clangs do not
-// agree with each other. gaston writes the bits where the layout says.
+// not always: when that field aligned the next unit back into the previous
+// one, Apple clang writes the store at the previous unit's end. clang 18
+// writes it at yet another offset. gaston follows Apple clang, because the
+// conformance run on a Mac compares those bytes.
 func TestMacOSMSStructOnMac(t *testing.T) {
 	needMac(t)
 	const src = `#include <stdio.h>
 #include <stddef.h>
+#include <string.h>
 #pragma ms_struct on
 #pragma pack(push, 1)
 struct t6 { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
+struct t4 { int x : 3; int : 2; int y : 1; int : 0; int z : 5; int a : 7; unsigned int b : 7; };
 struct z1 { int x : 3; int : 0; char d; };
 struct z2 { char c; int x : 3; int : 0; char d; };
 struct z3 { int a; signed char b; int x : 12; int y : 4; int : 0; char d; };
@@ -424,10 +427,18 @@ static void dump(const char *n, const void *s, int sz) {
 	printf("\n");
 }
 int main(void) {
+	struct t6 s;
+	struct t4 u;
 	P(struct t6, d); P(struct z1, d); P(struct z2, d); P(struct z3, d); P(struct z4, d); P(struct t6u, d);
 	dump("t6z ", &t6z, sizeof t6z);
 	dump("t6x ", &t6x, sizeof t6x);
 	dump("uz ", &uz, sizeof uz);
+	memset(&s, 0, sizeof s);
+	s.x = -1; s.y = -1; s.z = -1; s.a = -1; s.b = -1;
+	dump("t6s ", &s, sizeof s);
+	memset(&u, 0, sizeof u);
+	u.x = -1; u.y = -1; u.z = -1; u.a = -1; u.b = -1;
+	dump("t4s ", &u, sizeof u);
 	return 0;
 }
 `
