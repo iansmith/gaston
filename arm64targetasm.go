@@ -73,11 +73,7 @@ func (i *arm64Insn) encode(int) ([]byte, []asmFix, *asmError) {
 	if err != nil {
 		return nil, nil, err
 	}
-	code := binary.LittleEndian.AppendUint32(nil, word)
-	if fix == nil {
-		return code, nil, nil
-	}
-	return code, []asmFix{{fix.rel, 0, fix.typ, fix.val}}, nil
+	return binary.LittleEndian.AppendUint32(nil, word), fix, nil
 }
 
 func (arm64Asm) predefined() []string {

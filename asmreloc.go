@@ -3,13 +3,6 @@ package main
 // asmreloc.go — the relocation operators of operands: which relocation each
 // makes on which kind of instruction.
 
-// asmReloc is the relocation that an operand asks for.
-type asmReloc struct {
-	typ uint32
-	val asmValue
-	rel string
-}
-
 // asmRelocOp has the relocation types of an operator, 0 where it cannot stand.
 type asmRelocOp struct {
 	adr, adrp, add, literal uint32
@@ -77,7 +70,7 @@ func (a asmArgs) operator(op asmOpnd, pick func(r *asmRelocOp) uint32) *asmReloc
 	if typ == 0 {
 		encFail("'%s' cannot stand here", asmRelName(op.rel))
 	}
-	*a.fix = asmReloc{typ, op.val, op.rel}
+	*a.fix = asmFix{rtype: typ, val: op.val, operator: op.rel}
 	return r
 }
 
@@ -91,21 +84,21 @@ func (a asmArgs) target(i int, typ uint32) {
 	if op.expr == nil {
 		val = asmValue{n: op.imm}
 	}
-	*a.fix = asmReloc{typ, val, ""}
+	*a.fix = asmFix{rtype: typ, val: val}
 }
 
-// withoutSymbol does what a relocation comes to for both systems when its
+// arm64WithoutSymbol resolves a Mach-O instruction relocation when its
 // value is of no one symbol: a difference of two is an error, and a number
 // where a distance is expected is the distance, not an address, as with as.
 // done is false if the relocation is still to be made.
-func (r *asmReloc) withoutSymbol(word uint32) (out uint32, done bool, err *asmError) {
+func arm64WithoutSymbol(word uint32, r asmFix) (out uint32, done bool, err *asmError) {
 	switch {
 	case r.val.sub != nil:
 		return word, true, asmErrorf(0, "the difference of two symbols cannot be a relocation")
-	case r.val.add != nil || !asmPCRelative(r.typ):
+	case r.val.add != nil || !asmPCRelative(r.rtype):
 		return word, false, nil
 	}
-	word, bad := relocInsn(word, r.typ, 0, uint64(r.val.n))
+	word, bad := relocInsn(word, r.rtype, 0, uint64(r.val.n))
 	if bad != nil {
 		return word, true, asmErrorf(0, "%s", bad)
 	}

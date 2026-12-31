@@ -388,3 +388,21 @@ func TestVAListOfTarget(t *testing.T) {
 		})
 	}
 }
+
+// A second layout may give an expression a different value. Resolving
+// either operand must leave its expression available for the next pass.
+func TestAsmResolveAgain(t *testing.T) {
+	a, b := &asmExpr{n: 3}, &asmExpr{n: 4}
+	ops := []asmOpnd{{expr: a}, {expr: b}}
+	insn := arm64Insn{asmInst: asmInst{ops: ops}, read: ops}
+	for j := int64(0); j < 2; j++ {
+		if err := insn.resolve(); err != nil {
+			t.Fatal(err)
+		}
+		if insn.ops[0].imm != a.n || insn.ops[1].imm != b.n || insn.asmInst.pending() {
+			t.Fatalf("pass %d: %+v", j, insn.ops)
+		}
+		a.n++
+		b.n++
+	}
+}

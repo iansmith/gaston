@@ -515,14 +515,14 @@ func (a *assembler) namedByItself(s *asmSym) bool {
 // relocateMac is relocate for macOS: it applies the relocation fix to the
 // instruction word of the fixup f, if the assembler knows the distance, or
 // puts it into the object.
-func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32, *asmError) {
+func (a *assembler) relocateMac(f *asmFixup, word uint32, fix asmFix) (uint32, *asmError) {
 	sec, at := f.loc.frag.sec, f.loc.address()
-	if word, done, err := fix.withoutSymbol(word); done {
+	if word, done, err := arm64WithoutSymbol(word, fix); done {
 		return word, err
 	}
-	near := asmPCRelative(fix.typ)
+	near := asmPCRelative(fix.rtype)
 	if fix.val.add == nil {
-		return word, asmErrorf(0, "'%s' is of a symbol, and this is the number %d", asmRelName(fix.rel), fix.val.n)
+		return word, asmErrorf(0, "'%s' is of a symbol, and this is the number %d", asmRelName(fix.operator), fix.val.n)
 	}
 	s, d := fix.val.add.aliased()
 	n := fix.val.n + d
@@ -550,7 +550,7 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 			fixed = true
 		}
 		if fixed {
-			word, err := relocInsn(word, fix.typ, at, loc.address()+uint64(off+n))
+			word, err := relocInsn(word, fix.rtype, at, loc.address()+uint64(off+n))
 			if err != nil {
 				return word, asmErrorf(0, "%s", err)
 			}
@@ -558,7 +558,7 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 		}
 	}
 	table := false // the relocation is to an entry of a table, which has no distance
-	switch fix.typ {
+	switch fix.rtype {
 	case rAArch64Call26, rAArch64Jump26:
 	case rAArch64CondBr19, rAArch64TstBr14:
 		return word, asmErrorf(0, "a conditional branch to '%s': it reaches a label that the assembler places itself, "+
@@ -567,7 +567,7 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 		return word, asmErrorf(0, "'%s' is not a label that the assembler places itself, and an object file of macOS has no "+
 			"relocation for its distance: its address is taken with adrp and %s@PAGE, then %s@PAGEOFF", s, s, s)
 	case rAArch64AdrPrelPgHi21:
-		if fix.rel == "" {
+		if fix.operator == "" {
 			return word, asmErrorf(0, "the page of '%s' is written %s@PAGE for macOS, or %s@GOTPAGE", s, s, s)
 		}
 	case rAArch64AddAbsLo12NC, rAArch64Ldst8AbsLo12NC, rAArch64Ldst16AbsLo12NC, rAArch64Ldst32AbsLo12NC, rAArch64Ldst64AbsLo12NC,
@@ -583,12 +583,12 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 	}
 	if table && n != 0 {
 		return word, asmErrorf(0, "'%s' is of a symbol that a linker sees, with nothing added: '%s' is %d bytes after '%s'",
-			asmRelName(fix.rel), fix.val.add, n, base)
+			asmRelName(fix.operator), fix.val.add, n, base)
 	}
 	if !machoAddendFits(n) {
 		return word, asmErrorf(0, "the distance %d from '%s' is too far for a relocation of macOS", n, base)
 	}
-	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: fix.typ, sym: base.object(), addend: n})
+	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: fix.rtype, sym: base.object(), addend: n})
 	return word, nil
 }
 
@@ -1488,7 +1488,7 @@ var asmELFOperators = map[string]string{
 }
 
 func (a *assembler) applyMac(f *asmFixup, code []byte, fix asmFix) *asmError {
-	w, err := a.relocateMac(f, binary.LittleEndian.Uint32(code), &asmReloc{fix.rtype, fix.val, fix.operator})
+	w, err := a.relocateMac(f, binary.LittleEndian.Uint32(code), fix)
 	if err == nil {
 		binary.LittleEndian.PutUint32(code, w)
 	}

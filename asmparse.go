@@ -67,7 +67,10 @@ func (inst *asmInst) pending() bool {
 // resolve gives the operands their values. Those that are numbers become plain
 // immediates.
 func (inst *asmInst) resolve() *asmError {
-	inst.ops = slices.Clone(inst.ops)
+	// A symbolic operand can be evaluated again in place. Only converting
+	// an expression to a plain immediate discards its original expression,
+	// which another layout pass would need.
+	copied := false
 	for i := range inst.ops {
 		op := &inst.ops[i]
 		if op.expr == nil {
@@ -79,6 +82,11 @@ func (inst *asmInst) resolve() *asmError {
 		}
 		op.val = v
 		if v.isNumber() && op.rel == "" {
+			if !copied {
+				inst.ops = slices.Clone(inst.ops)
+				copied = true
+				op = &inst.ops[i]
+			}
 			op.imm, op.expr = v.n, nil
 		}
 	}
