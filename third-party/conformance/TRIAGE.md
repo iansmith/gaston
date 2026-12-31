@@ -47,9 +47,9 @@ gaston's object files, in the workflow runs of 2026-12-30.
 
 | class | c-testsuite | gcc-torture | tinycc | total |
 |---|---:|---:|---:|---:|
-| PASS | 220 | 1608 | 120 | 1948 |
+| PASS | 220 | 1608 | 121 | 1949 |
 | SKIP-REF | 0 | 81 | 26 | 107 |
-| SKIP-FEATURE | 0 | 4 | 2 | 6 |
+| SKIP-FEATURE | 0 | 4 | 1 | 5 |
 | CRASH | 0 | 1 | 0 | 1 |
 | WRONG-OUTPUT | 0 | 1 | 0 | 1 |
 | WRONG-EXIT | 0 | 0 | 1 | 1 |
@@ -63,7 +63,6 @@ What does not pass, each with its cause:
 | `tinycc/137_funcall_struct_args` | WRONG-EXIT | as for Linux, no defect: `void main`, and clang's program too leaves the result of `printf` as the exit status |
 | `gcc-torture/pr86659-1`, `pr86659-2`, `pr87623` | SKIP-FEATURE | `scalar_storage_order`, refused by decision as for Linux; clang ignores the attribute, and its programs of these three end well all the same |
 | `gcc-torture/string-opt-18` | SKIP-FEATURE | not for this target: it calls `mempcpy`, which the C library of macOS does not have. clang compiles the call into the program; gaston leaves it to the linker, which does not find it |
-| `tinycc/95_bitfields_ms` | SKIP-FEATURE | the `ms_struct` layout, which clang has for arm64 and gcc and gaston have not: #181 |
 | `tinycc/102_alignas` | SKIP-FEATURE | clang's answer, not the target's: an `aligned` attribute in the type name of `_Alignas`, which gcc and gaston apply and clang does not, on Linux either, as the test's own comment says |
 
 SKIP-REF, 107: clang does not build the test or its program stops, so there
