@@ -89,7 +89,7 @@ func TestStepDifference(t *testing.T) {
 			t.Errorf("got %q, want %q", got, tt.want)
 		}
 	}
-	if fileDifference(nil, nil) != "" || fileDifference([]byte{}, nil) == "" || fileDifference(nil, []byte{}) == "" {
+	if fileDifference("first run", "second run", nil, nil) != "" || fileDifference("first run", "second run", []byte{}, nil) == "" || fileDifference("first run", "second run", nil, []byte{}) == "" {
 		t.Error("an absent file is not told from an empty one")
 	}
 }
@@ -267,4 +267,11 @@ func describe(ps []program) []program {
 		out[i].generate, out[i].setup = nil, nil
 	}
 	return out
+}
+
+func TestReferenceDifference(t *testing.T) {
+	d := namedDifference("first run", "second run", outcome{stdout: []byte("a")}, outcome{stdout: []byte("b")})
+	if !strings.Contains(d, `first run "a", second run "b"`) {
+		t.Error(d)
+	}
 }

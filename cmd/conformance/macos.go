@@ -15,7 +15,10 @@ package main
 // files are right for a linker that is not gaston's (GAST-149). The baseline
 // is one for both, results-macos.txt.
 
-const macTarget = "--target=arm64-apple-macos13"
+const (
+	macTarget = "--target=arm64-apple-macos13"
+	macMin    = "-mmacosx-version-min=13.0"
+)
 
 // macRefFlags is what cc is given besides the flags of every test, so that it
 // is to a Mac what gcc is to Linux. It compiles for the system that gaston's
@@ -25,20 +28,20 @@ const macTarget = "--target=arm64-apple-macos13"
 // reference for Linux takes with a warning and clang refuses: about half of
 // gcc's tests have a function without a type or call one without a
 // declaration.
-var macRefFlags = []string{"-mmacosx-version-min=13.0", "-ffp-contract=off",
+var macRefFlags = []string{macMin, "-ffp-contract=off",
 	"-Wno-implicit-int", "-Wno-implicit-function-declaration", "-Wno-int-conversion",
 	"-Wno-incompatible-pointer-types", "-Wno-incompatible-function-pointer-types", "-Wno-return-mismatch"}
 
 // useMacOS sets cfg to build programs for macOS, linked by gaston or by the
 // linker of the Mac.
 func (cfg *config) useMacOS(ld string) {
-	cfg.ref, cfg.refFlags = "cc", macRefFlags
+	cfg.ref, cfg.refFlags = "/usr/bin/cc", macRefFlags
 	cfg.headers = []string{macTarget}
 	switch ld {
 	case "gaston":
 		cfg.linkMode = []string{macTarget}
 	case "apple":
-		cfg.linker, cfg.linkMode = cfg.ref, nil
+		cfg.linker, cfg.linkMode = cfg.ref, []string{macMin}
 	default:
 		fatalf("unknown -ld %q", ld)
 	}

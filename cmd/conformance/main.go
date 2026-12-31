@@ -143,6 +143,14 @@ func main() {
 		if suffix != "" {
 			fatalf("-macos has the execution tests only, with the library of the system")
 		}
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "headers" {
+				fatalf("-headers does not apply to -macos")
+			}
+		})
+		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+			fatalf("-macos requires darwin/arm64")
+		}
 		suffix, skips = "-macos", "skip-feature-macos.txt"
 	}
 
@@ -305,8 +313,8 @@ func readResults(path string) map[string]string {
 	check(err)
 	m := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
-		if name, class, ok := strings.Cut(line, " "); ok {
-			m[name] = class
+		if fields := strings.Fields(line); len(fields) == 2 {
+			m[fields[0]] = fields[1]
 		}
 	}
 	return m

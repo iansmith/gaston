@@ -1,10 +1,13 @@
 package main
 
 import (
+	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +141,7 @@ func TestSeeds(t *testing.T) {
 // that the file has as a failure may fail in another way, and one that the
 // file does not have passed.
 func TestWorse(t *testing.T) {
-	tracked := []byte("1 SAME\n2 REF-TIMEOUT\n3 COMPILE-FAIL\n4 OUTPUT\n")
+	tracked := []byte("1  SAME\r\n2 REF-TIMEOUT\n3 COMPILE-FAIL\n4 OUTPUT\n5 SAEM\n")
 	now := []verdict{{1, outDiffers, ""}, {2, same, ""}, {3, exitDiffers, ""}, {4, same, ""}, {5, linkFail, ""}, {6, refTimeout, ""}}
 	var out strings.Builder
 	if n := worse(&out, tracked, now); n != 2 || out.String() != "worse: 1: SAME -> OUTPUT\nworse: 5: SAME -> LINK-FAIL\n" {
@@ -153,7 +156,7 @@ func TestParseSeeds(t *testing.T) {
 	if a, b, err := parseSeeds("5"); a != 5 || b != 5 || err != nil {
 		t.Error(a, b, err)
 	}
-	for _, s := range []string{"", "7-3", "-1", "a-b", "1-"} {
+	for _, s := range []string{"", "7-3", "-1", "a-b", "1-", "0-" + strconv.Itoa(math.MaxInt)} {
 		if _, _, err := parseSeeds(s); err == nil {
 			t.Errorf("accepted %q", s)
 		}
@@ -180,5 +183,12 @@ func TestProfiles(t *testing.T) {
 		} else if info, err := os.Stat(filepath.Join(dir, "p.c")); err != nil || info.Size() == 0 {
 			t.Errorf("%s: no program: %s", name, r.out)
 		}
+	}
+}
+
+func TestLastSeed(t *testing.T) {
+	got, err := fakes(t).seeds(io.Discard, t.TempDir(), math.MaxInt, math.MaxInt, 1, false)
+	if err != nil || len(got) != 1 || got[0].seed != math.MaxInt || got[0].class != same {
+		t.Fatalf("last seed: %v, %v", got, err)
 	}
 }

@@ -123,6 +123,12 @@ Left out, with the reason in `macLeftOut`:
   where the call begins there, and gcc, as gaston does, the line where it
   ends. `onig-no-ucn` is the same program without those two tests.
 
+All 42 programs in the macOS baseline pass. The conformance suite on
+the same target has 2,064 results with either linker, of which 1,948 are
+PASS, 107 SKIP-REF and 6 SKIP-FEATURE. The remaining three are one CRASH
+(`eeprof-1`), one WRONG-OUTPUT and one WRONG-EXIT. [The triage](../conformance/TRIAGE.md)
+explains why none of the three indicates a compiler defect.
+
 `results-macos.txt` is the baseline. It is not written on Linux: the job
 "programs on a Mac" of the workflow `macos.yml` runs `-macos -diff` and keeps
 its results as the artifact `progtest-macos`, and the file is that one:
@@ -480,7 +486,12 @@ that passed there fails.
 The job "random programs on a Mac" of the workflow `macos.yml` runs seeds 1 to
 120 of every profile with `-diff` against `randprog-macos/<profile>.txt`, and
 keeps its results as the artifact `randprog-macos`, where those files come
-from.
+from. Of 840 seeds, 703 are SAME, 133 REF-TIMEOUT and 4 OUTPUT.
+The four OUTPUT results are seeds 24, 26, 52 and 80 of `arith`. All four
+convert a floating-point value to an integer outside the destination
+type's range, which has undefined behavior. clang's
+`-fsanitize=float-cast-overflow` reports the conversion in each program.
+Use csmith 2.3.0 for `-diff` so that each seed names the same program.
 
 ## What the failures are (master after PR #122)
 

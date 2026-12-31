@@ -92,12 +92,15 @@ func main() {
 		noBuild = flag.Bool("no-build", false, "reuse the gaston and library of the last run that finished")
 		diff    = flag.Bool("diff", false, "compare with third-party/programs/results.txt, or with -macos results-macos.txt; exit 1 if any program got worse")
 	)
-	flag.BoolFunc("macos", "on a Mac: build for macOS with gaston "+macTarget+", the programs that are ported to it; the reference is the cc of the Mac", func(string) error {
-		forMacOS()
-		return nil
-	})
+	flag.BoolVar(&macos, "macos", false, "on a Mac: build for macOS with gaston "+macTarget+", using the cc of the Mac as reference")
 	objects := flag.String("objects", "", "build with gaston only, run nothing, and write a digest of every object and binary to this `file`, to compare hosts (see cmd/hostcheck)")
 	flag.Parse()
+	if macos {
+		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+			fatalf("-macos requires darwin/arm64")
+		}
+		forMacOS()
+	}
 
 	root, err := os.Getwd()
 	check(err)
@@ -134,17 +137,17 @@ func main() {
 	}
 	// What -no-build takes over from the last run.
 	kept := []string{"gaston", "musl/crt1.o", "musl/libmusl.a", stampFile}
-	all := programs()
+	list := programs
 	if macos {
 		cfg.refCC, cfg.target = macCC, []string{macTarget}
-		kept, all = []string{"gaston", stampFile}, macPrograms()
+		kept, list = []string{"gaston", stampFile}, macPrograms
 	} else if *objects != "" {
 		cfg.refCC = "gcc" // for the tools that write sources; any host's does
 	} else if _, err := os.Stat(cfg.refCC); err != nil {
 		fatalf("run third-party/musl/reference.sh first: %v", err)
 	}
 	var selected []program
-	for _, p := range all {
+	for _, p := range list() {
 		if ok, err := regexp.MatchString(*runExpr, p.name); err != nil {
 			fatalf("-run: %v", err)
 		} else if ok {
@@ -299,7 +302,7 @@ func (cfg *config) test(p program) result {
 		}
 	}
 	for _, name := range p.outputs {
-		if d := fileDifference(want.files[name], got.files[name]); d != "" {
+		if d := fileDifference(refName, "gaston", want.files[name], got.files[name]); d != "" {
 			if r.class == pass {
 				r.class = wrongOutput
 			}
@@ -506,7 +509,7 @@ func differences(p program, want, got ran) []string {
 		}
 	}
 	for _, name := range p.outputs {
-		if d := fileDifference(want.files[name], got.files[name]); d != "" {
+		if d := fileDifference("first run", "second run", want.files[name], got.files[name]); d != "" {
 			out = append(out, "file "+name+": "+d)
 		}
 	}
@@ -528,29 +531,29 @@ func namedDifference(first, second string, want, got outcome) string {
 		}
 		return d
 	case !bytes.Equal(want.stderr, got.stderr):
-		return "stderr: " + firstDiff(want.stderr, got.stderr)
+		return "stderr: " + firstDiff(first, second, want.stderr, got.stderr)
 	case !bytes.Equal(want.stdout, got.stdout):
-		return "stdout: " + firstDiff(want.stdout, got.stdout)
+		return "stdout: " + firstDiff(first, second, want.stdout, got.stdout)
 	}
 	return ""
 }
 
-func fileDifference(want, got []byte) string {
+func fileDifference(first, second string, want, got []byte) string {
 	switch {
 	case want == nil && got == nil:
 		return ""
 	case want == nil:
-		return "written by the gaston build only"
+		return "written by " + second + " only"
 	case got == nil:
-		return "not written"
+		return "written by " + first + " only"
 	case !bytes.Equal(want, got):
-		return firstDiff(want, got)
+		return firstDiff(first, second, want, got)
 	}
 	return ""
 }
 
 // firstDiff shows the first line that differs.
-func firstDiff(want, got []byte) string {
+func firstDiff(first, second string, want, got []byte) string {
 	w, g := bytes.Split(want, []byte("\n")), bytes.Split(got, []byte("\n"))
 	for i := 0; i < len(w) || i < len(g); i++ {
 		var a, b []byte
@@ -561,7 +564,7 @@ func firstDiff(want, got []byte) string {
 			b = g[i]
 		}
 		if !bytes.Equal(a, b) || i >= len(w) || i >= len(g) {
-			return fmt.Sprintf("line %d: %s %q, gaston %q (%d and %d bytes)", i+1, refName, clip(string(a)), clip(string(b)), len(want), len(got))
+			return fmt.Sprintf("line %d: %s %q, %s %q (%d and %d bytes)", i+1, first, clip(string(a)), second, clip(string(b)), len(want), len(got))
 		}
 	}
 	return ""
@@ -698,8 +701,8 @@ func readResults(path string) map[string]string {
 	check(err)
 	m := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
-		if name, class, ok := strings.Cut(line, " "); ok {
-			m[name] = class
+		if fields := strings.Fields(line); len(fields) == 2 {
+			m[fields[0]] = fields[1]
 		}
 	}
 	return m

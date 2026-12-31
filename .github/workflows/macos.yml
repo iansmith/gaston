@@ -269,6 +269,16 @@ jobs:
             build/conformance/details-macos.tsv
           if-no-files-found: warn
 
+  compare-linkers:
+    name: Compare conformance results from both linkers
+    needs: conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: conformance-macos-*
+      - run: cmp conformance-macos-gaston/results-macos-gaston.txt conformance-macos-apple/results-macos-apple.txt
+
   # Random programs of csmith (cmd/randprog, GAST-159): 120 seeds of each
   # profile, gaston against the cc of the Mac. A seed that passes in
   # third-party/programs/randprog-macos/<profile>.txt and fails here fails the

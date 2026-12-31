@@ -35,6 +35,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,7 +186,7 @@ func (cfg *config) check(dir string, seed int) verdict {
 	if cfg.framecheck {
 		env = []string{"GASTON_FRAMECHECK=1"}
 	}
-	args := append(append(append([]string(nil), cfg.gastonFlags...), "-w"), cfg.headers...)
+	args := slices.Concat(cfg.gastonFlags, []string{"-w"}, cfg.headers)
 	if r := run(dir, cfg.compile, env, cfg.gaston, append(args, "-c", "-o", "p.o", "p.c")...); r.failed() {
 		return v(compileFail, message(r))
 	}
@@ -235,8 +236,8 @@ func (cfg *config) seeds(out io.Writer, dir string, first, last, jobs int, keep 
 			}
 		}()
 	}
-	for seed := first; seed <= last; seed++ {
-		work <- seed
+	for i := range verdicts {
+		work <- first + i
 	}
 	close(work)
 	wg.Wait()
@@ -270,8 +271,8 @@ func results(verdicts []verdict) []byte {
 func worse(out io.Writer, tracked []byte, verdicts []verdict) int {
 	before := map[string]verdict{}
 	for _, line := range strings.Split(string(tracked), "\n") {
-		if seed, class, ok := strings.Cut(line, " "); ok {
-			before[seed] = verdict{class: class}
+		if fields := strings.Fields(line); len(fields) == 2 && slices.Contains(classes, fields[1]) {
+			before[fields[0]] = verdict{class: fields[1]}
 		}
 	}
 	n := 0
@@ -296,7 +297,7 @@ func parseSeeds(s string) (first, last int, err error) {
 	if first, err = strconv.Atoi(a); err == nil {
 		last, err = strconv.Atoi(b)
 	}
-	if err != nil || first < 0 || last < first {
+	if err != nil || first < 0 || last < first || last-first == math.MaxInt {
 		return 0, 0, fmt.Errorf("-seeds %q: want N or A-B", s)
 	}
 	return first, last, nil
@@ -362,6 +363,9 @@ func main() {
 	}
 	csmith, err := exec.LookPath("csmith")
 	if err != nil {
+		if *diff != "" {
+			fatalf("-diff requires csmith 2.3.0: %v", err)
+		}
 		fmt.Println("randprog: skipped: csmith is not installed, so no program was checked")
 		return
 	}
@@ -404,8 +408,12 @@ func main() {
 	// csmith writes platform.info where it runs.
 	look := exec.Command(csmith, "--version")
 	look.Dir = dir
-	if version, err := look.Output(); err != nil || !bytes.Contains(version, []byte("csmith 2.3.0")) {
-		line, _, _ := strings.Cut(string(version), "\n")
+	version, err := look.Output()
+	line, _, _ := strings.Cut(string(version), "\n")
+	if err != nil || strings.TrimSpace(line) != "csmith 2.3.0" {
+		if *diff != "" {
+			fatalf("-diff requires csmith 2.3.0, got %q", line)
+		}
 		fmt.Printf("randprog: note: %q is not csmith 2.3.0, so a seed names another program than elsewhere\n", line)
 	}
 	lib := filepath.Join(dir, "musl")
@@ -445,7 +453,7 @@ func main() {
 	start := time.Now()
 	verdicts, err := cfg.seeds(os.Stdout, dir, first, last, *jobs, *keep)
 	if err == nil && *out != "" {
-		err = os.WriteFile(*out, results(verdicts), 0o644)
+		err = rundir.ReplaceFile(*out, results(verdicts))
 	}
 	if err != nil {
 		fatalf("%v", err)

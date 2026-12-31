@@ -32,7 +32,6 @@ const (
 
 // forMacOS makes the run one for macOS.
 func forMacOS() {
-	macos = true
 	refName, baseline = "cc", "results-macos.txt"
 	refFlags = append(slices.DeleteFunc(slices.Clone(refFlags), func(f string) bool { return f == "-static" }), macMin)
 	toolFlags = []string{"-w"}
