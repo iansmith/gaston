@@ -20,10 +20,11 @@ import (
 //
 // On any host the tests read the tables with a reader of their own, as the
 // unwinder of a Mac reads them: the two sections of an object file, which
-// are compared with the frame that the code of each function sets up, and
-// the table of a program, in which every function of every object file is
-// looked up. On a Mac the unwinder itself is asked: for the stack, by a
-// program and by the system when the program dies, and to carry an
+// are compared with the frame that the code of each function sets up at
+// every instruction, and the table of a program, in which every function of
+// every object file is looked up. On a Mac the unwinder itself is asked: for
+// the stack, by a program and by the system when the program dies, by lldb
+// at the first instruction and at the ret of a function, and to carry an
 // exception of C++ through the frames of C.
 
 // ── reading __eh_frame ───────────────────────────────────────────────────────
@@ -190,22 +191,35 @@ func frameRule(e ehRecord, pc uint64) (string, error) {
 	cfa := "nothing"
 	saved := map[int64]string{}
 	at := func(off int64) string { return fmt.Sprintf("CFA%+d", off) }
-	// What an expression computes, where it is one of the two that gaston
-	// writes: X29 and a number, and what is in memory there.
+	// What an expression computes, where it is one that gaston writes:
+	// a register and a number, and what is in memory there.
 	expression := func(b []byte) string {
 		r := &ehReader{data: b}
-		if len(b) > 0 && b[0] == dwOpBreg29 {
+		if len(b) > 0 && b[0] >= dwOpBreg0 && b[0] < dwOpBreg0+32 {
+			reg := int(b[0] - dwOpBreg0)
 			r.take(1)
 			off := r.leb(true)
 			switch rest := b[r.at:]; {
 			case len(rest) == 0:
-				return fmt.Sprintf("x29%+d", off)
+				return fmt.Sprintf("x%d%+d", reg, off)
 			case len(rest) == 1 && rest[0] == dwOpDeref:
-				return fmt.Sprintf("[x29%+d]", off)
+				return fmt.Sprintf("[x%d%+d]", reg, off)
 			}
 		}
 		return fmt.Sprintf("% x", b)
 	}
+	type snap struct {
+		cfa   string
+		saved map[int64]string
+	}
+	copySaved := func() map[int64]string {
+		m := make(map[int64]string, len(saved))
+		for k, v := range saved {
+			m[k] = v
+		}
+		return m
+	}
+	var stack []snap
 	var where uint64
 run:
 	for _, code := range [][]byte{e.first, e.own} {
@@ -233,6 +247,17 @@ run:
 			case op == cfaOffsetSF:
 				reg := r.leb(false)
 				saved[reg] = at(r.leb(true) * e.dataAlign)
+			case op == cfaRestoreExt:
+				delete(saved, r.leb(false))
+			case op == cfaRemember:
+				stack = append(stack, snap{cfa, copySaved()})
+			case op == cfaRestoreState:
+				if len(stack) == 0 {
+					return "", fmt.Errorf("DW_CFA_restore_state with nothing remembered")
+				}
+				s := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				cfa, saved = s.cfa, s.saved
 			case op == cfaDefCFA:
 				reg := r.leb(false)
 				cfa = fmt.Sprintf("x%d%+d", reg, r.leb(false))
@@ -266,7 +291,11 @@ func frameWords(cfa string, saved map[int64]string) string {
 	}
 	slices.Sort(regs)
 	for _, reg := range regs {
-		words += fmt.Sprintf("; x%d at %s", reg, saved[reg])
+		if reg >= 64 {
+			words += fmt.Sprintf("; d%d at %s", reg-64, saved[reg])
+		} else {
+			words += fmt.Sprintf("; x%d at %s", reg, saved[reg])
+		}
 	}
 	return words
 }
@@ -334,6 +363,152 @@ func frameOfCode(code []byte) (frame string, prologue uint64, err error) {
 	}
 	slot := int64(expect(strX16SP, strX16Mask, "str x16, [sp, #...]")>>10&0xfff) * 8
 	return frameWords(fmt.Sprintf("[x29%+d]", slot), map[int64]string{29: "x29+0", 30: "x29+8"}), uint64(at), err
+}
+
+// frameSaidByCode is where the caller's stack pointer, X29 and X30 are when
+// the function has run for pc bytes, read from the instructions themselves.
+func frameSaidByCode(code []byte, pc uint64) (string, error) {
+	if pc%4 != 0 || pc > uint64(len(code)) {
+		return "", fmt.Errorf("pc %#x is not in the function of %#x bytes", pc, len(code))
+	}
+	const (
+		subSP     = 0xd10003ff
+		subSPMask = 0xff8003ff
+		addSP     = 0x910003ff
+		addSPMask = 0xff8003ff
+		stpRec    = 0xa9007bfd
+		ldpRec    = 0xa9407bfd
+		movFPSP   = 0x910003fd
+		movSPFP   = 0x910003bf
+		movX16SP  = 0x910003f0
+		movX17SP  = 0x910003f1
+		movSPX16  = 0x9100021f
+		andSP     = 0x9240023f
+		andSPMask = 0xffc003ff
+		strX16    = 0xf90003f0
+		strMask   = 0xffc003ff
+		ldrX16    = 0xf94003f0
+		ldrMask   = 0xffc003ff
+		ret       = 0xd65f03c0
+		movX17    = 0xd2800011 // MOVZ X17, #0; the wide form of a large SP change
+		addSPX17  = 0x8b3163ff // ADD SP, SP, X17
+		subSPX17  = 0xcb3163ff // SUB SP, SP, X17
+	)
+	word := func(off int) uint32 {
+		if off+4 > len(code) {
+			return 0
+		}
+		return binary.LittleEndian.Uint32(code[off:])
+	}
+	imm12 := func(w uint32) int64 {
+		n := int64(w >> 10 & 0xfff)
+		if w&(1<<22) != 0 {
+			n <<= 12
+		}
+		return n
+	}
+	cfa := "x31+0"
+	saved := map[int64]string{}
+	taken, frame := int64(0), int64(0)
+	aligned := word(0) == movX16SP
+	inPrologue, inEpilogue := true, false
+	slot := int64(0)
+	bodyCFA := ""
+	bodySaved := map[int64]string{}
+	clone := func(m map[int64]string) map[int64]string {
+		n := map[int64]string{}
+		for k, v := range m {
+			n[k] = v
+		}
+		return n
+	}
+	epilogueAt := func(off int) bool {
+		w := word(off)
+		return w == movSPFP || w == ldpRec
+	}
+	for at := 0; uint64(at) < pc; at += 4 {
+		w := word(at)
+		if inPrologue {
+			switch {
+			case aligned && w == movX16SP:
+				cfa = "x16+0"
+			case w&subSPMask == subSP:
+				taken += imm12(w)
+				frame = taken
+				if !aligned {
+					cfa = fmt.Sprintf("x31%+d", taken)
+				}
+			case w == movX17 || w == movX17SP || w&andSPMask == andSP:
+			case w == subSPX17:
+				// The size was loaded into X17; the frame size is known
+				// from the matching add of the epilogue if needed.
+			case w == stpRec:
+				if aligned {
+					saved[29], saved[30] = "x31+0", "x31+8"
+				} else {
+					saved[29] = fmt.Sprintf("CFA%+d", -taken)
+					saved[30] = fmt.Sprintf("CFA%+d", 8-taken)
+				}
+			case w == movFPSP:
+				if aligned {
+					saved[29], saved[30] = "x29+0", "x29+8"
+				} else {
+					cfa = fmt.Sprintf("x29%+d", taken)
+					inPrologue = false
+					bodyCFA, bodySaved = cfa, clone(saved)
+				}
+			case aligned && w&strMask == strX16:
+				slot = int64(w>>10&0xfff) * 8
+				cfa = fmt.Sprintf("[x29%+d]", slot)
+				inPrologue = false
+				bodyCFA, bodySaved = cfa, clone(saved)
+			default:
+				return "", fmt.Errorf("the instruction %#08x at %#x is not one of the prologue", w, at)
+			}
+			continue
+		}
+		if !inEpilogue && epilogueAt(at) {
+			inEpilogue = true
+		}
+		if !inEpilogue {
+			cfa, saved = bodyCFA, clone(bodySaved)
+			continue
+		}
+		switch {
+		case w == movSPFP:
+		case w == ldpRec:
+			delete(saved, 29)
+			delete(saved, 30)
+			if aligned {
+				cfa = fmt.Sprintf("[x31%+d]", slot)
+			} else {
+				cfa = fmt.Sprintf("x31%+d", taken)
+			}
+		case w&ldrMask == ldrX16:
+		case w == movSPX16:
+			cfa = "x31+0"
+		case w&addSPMask == addSP:
+			taken -= imm12(w)
+			if taken <= 0 {
+				taken = 0
+				cfa = "x31+0"
+			} else {
+				cfa = fmt.Sprintf("x31%+d", taken)
+			}
+		case w == movX17 || w == addSPX17:
+			if w == addSPX17 {
+				taken = 0
+				cfa = "x31+0"
+			}
+		case w == ret:
+			inEpilogue = false
+			taken = frame
+			cfa, saved = bodyCFA, clone(bodySaved)
+		default:
+			return "", fmt.Errorf("the instruction %#08x at %#x is not one of the epilogue", w, at)
+		}
+	}
+	return frameWords(cfa, saved), nil
 }
 
 // ── the two sections of an object file ───────────────────────────────────────
@@ -433,8 +608,9 @@ func TestMacOSUnwindObject(t *testing.T) {
 		dwarf, plain int
 	}{
 		// One frame of each shape (the file says which).
-		{"testdata/mac/unwind_through.c", 8, 1},
-		{"testdata/mac/object.c", 3, 1},
+		{"testdata/mac/unwind_through.c", 9, 0},
+		{"testdata/mac/unwind_asm.c", 1, 0},
+		{"testdata/mac/object.c", 4, 0},
 		{"testdata/mac/nested.c", 0, 0},
 		{"testdata/mac/attr_main.c", 0, 0},
 		{"testdata/mac/tls_main.c", 5, 0},
@@ -538,7 +714,7 @@ func TestMacOSUnwindSharedEntry(t *testing.T) {
 // against its code.
 func checkFrameSaid(t *testing.T, e unwindSaid, frames map[uint64]ehRecord, code []byte) {
 	t.Helper()
-	frame, prologue, err := frameOfCode(code)
+	_, prologue, err := frameOfCode(code)
 	if err != nil {
 		t.Errorf("the function at %#x: %v", e.start, err)
 		return
@@ -546,25 +722,22 @@ func checkFrameSaid(t *testing.T, e unwindSaid, frames map[uint64]ehRecord, code
 	fde, described := frames[e.start]
 	switch e.encoding {
 	case unwindModeFrame:
-		// The word says this frame and no other.
-		if want := "CFA = x29+16; x29 at CFA-16; x30 at CFA-8"; frame != want || described {
-			t.Errorf("the function at %#x has the encoding %#x, which says %q: its code says %q, and that __eh_frame describes it is %v",
-				e.start, e.encoding, want, frame, described)
-		}
+		t.Errorf("the function at %#x has the compact encoding %#x, which is only right at a call", e.start, e.encoding)
 	case unwindModeDwarf:
 		if !described || fde.size != e.length || fde.lsda != 0 || fde.routine != 0 {
 			t.Errorf("the function at %#x, of %#x bytes: that __eh_frame describes it is %v, and its entry there is %+v", e.start, e.length, described, fde)
 			return
 		}
-		// Nothing is changed until the last instruction of the
-		// prologue has run, and from then on to the end the frame is
-		// the one that the code set up.
-		for _, at := range []struct {
-			pc   uint64
-			want string
-		}{{0, frameAtEntry}, {prologue - 4, frameAtEntry}, {prologue, frame}, {e.length - 4, frame}} {
-			if got, err := frameRule(fde, at.pc); err != nil || got != at.want {
-				t.Errorf("the function at %#x, %#x bytes in: __eh_frame says %q (%v), and the code %q", e.start, at.pc, got, err, at.want)
+		if prologue == 0 {
+			t.Errorf("the function at %#x has no prologue", e.start)
+			return
+		}
+		for pc := uint64(0); pc < e.length; pc += 4 {
+			want, err := frameSaidByCode(code, pc)
+			got, err2 := frameRule(fde, pc)
+			if err != nil || err2 != nil || !sameCaller(got, want) {
+				t.Errorf("the function at %#x, %#x bytes in: __eh_frame says %q (%v), and the code %q (%v)", e.start, pc, got, err2, want, err)
+				return
 			}
 		}
 	default:
@@ -573,6 +746,20 @@ func checkFrameSaid(t *testing.T, e unwindSaid, frames map[uint64]ehRecord, code
 	if e.routine != "" || e.lsda {
 		t.Errorf("the function at %#x has handlers (%q, %v), and it is C", e.start, e.routine, e.lsda)
 	}
+}
+
+// sameCaller reports whether two descriptions say the same of the caller's
+// stack pointer, X29 and X30. Other saved registers may be named as well.
+func sameCaller(got, want string) bool {
+	take := func(s, key string) string {
+		for _, p := range strings.Split(s, "; ") {
+			if strings.HasPrefix(p, key) {
+				return p
+			}
+		}
+		return ""
+	}
+	return take(got, "CFA = ") == take(want, "CFA = ") && take(got, "x29 ") == take(want, "x29 ") && take(got, "x30 ") == take(want, "x30 ")
 }
 
 // ── the table of a program ───────────────────────────────────────────────────
@@ -1313,5 +1500,164 @@ func TestMacOSUnwindException(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestMacOSUnwindAsmSaved: an asm statement that clobbers X19 and D8 has
+// them saved while it runs, and in their registers after it.
+func TestMacOSUnwindAsmSaved(t *testing.T) {
+	dir := t.TempDir()
+	abs, err := filepath.Abs("testdata/mac/unwind_asm.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := machoObject(t, dir, "-w", abs)
+	said := objectUnwind(t, f)
+	frames := objectFrames(t, f)
+	if len(said) != 1 {
+		t.Fatalf("%d functions, want unwind_asm_saved alone", len(said))
+	}
+	e := said[0]
+	fde, ok := frames[e.start]
+	if !ok {
+		t.Fatal("the function has no entry of __eh_frame")
+	}
+	sec := f.Section("__text")
+	code, err := sec.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := code[e.start-sec.Addr : e.start-sec.Addr+e.length]
+	nop := uint64(0)
+	for at := 0; at+4 <= len(fn); at += 4 {
+		if binary.LittleEndian.Uint32(fn[at:]) == 0xd503201f {
+			nop = uint64(at)
+			break
+		}
+	}
+	if nop == 0 {
+		t.Fatal("the function has no nop of the asm statement")
+	}
+	inside, err := frameRule(fde, nop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(inside, "x19 at ") || !strings.Contains(inside, "d8 at ") {
+		t.Errorf("inside the statement __eh_frame says %q, want X19 and D8 saved", inside)
+	}
+	after := uint64(0)
+	for at := 0; at+4 <= len(fn); at += 4 {
+		if binary.LittleEndian.Uint32(fn[at:]) == 0xa9407bfd { // ldp x29, x30, [sp]
+			after = uint64(at)
+		}
+	}
+	if after == 0 {
+		t.Fatal("the function has no epilogue")
+	}
+	saidAfter, err := frameRule(fde, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(saidAfter, "x19 at ") || strings.Contains(saidAfter, "d8 at ") {
+		t.Errorf("after the statement __eh_frame says %q, want X19 and D8 in their registers", saidAfter)
+	}
+}
+
+// TestMacOSUnwindLLDB: lldb stops at the first instruction and at the ret of
+// a function four calls deep and names the four callers.
+func TestMacOSUnwindLLDB(t *testing.T) {
+	needMac(t)
+	dir := t.TempDir()
+	if r := runIn(t, dir, "lldb", "--batch", "-o", "quit"); r.status != 0 {
+		t.Fatalf("lldb --batch is not usable: status %d\n%s%s", r.status, r.stdout, r.stderr)
+	}
+	for i, linker := range []string{"gaston's linker", "Apple's linker"} {
+		t.Run(linker, func(t *testing.T) {
+			prog := filepath.Join(dir, fmt.Sprintf("lldb-%d", i))
+			if i == 0 {
+				gastonLinks(t, prog, "testdata/mac/unwind_stack.c")
+			} else {
+				gastonLinks(t, prog+".o", "-c", "testdata/mac/unwind_stack.c")
+				if r := runIn(t, dir, "cc", "-o", prog, prog+".o"); r.status != 0 {
+					t.Fatalf("cc links: status %d\n%s", r.status, r.stderr)
+				}
+			}
+			callers := []string{"third", "second", "first", "main"}
+			check := func(when, script string) {
+				t.Helper()
+				r := runIn(t, dir, "lldb", "--batch", "-o", "target create "+prog, "-o", script,
+					"-o", "run", "-o", "thread backtrace", "-o", "quit")
+				if r.status != 0 {
+					t.Fatalf("lldb %s: status %d\n%s%s", when, r.status, r.stdout, r.stderr)
+				}
+				var names []string
+				for _, line := range strings.Split(r.stdout, "\n") {
+					f := strings.Fields(line)
+					for _, n := range callers {
+						if slices.Contains(f, n) || slices.ContainsFunc(f, func(w string) bool {
+							return strings.HasPrefix(w, n+"+") || w == "`"+n
+						}) {
+							names = append(names, n)
+						}
+					}
+				}
+				if !slices.Equal(names, callers) && !containsAll(r.stdout, callers) {
+					t.Errorf("lldb %s named %q, want third, second, first and main:\n%s", when, names, r.stdout)
+				}
+			}
+			check("at the first instruction", "breakpoint set -n fourth")
+			dis := runIn(t, dir, "lldb", "--batch", "-o", "target create "+prog, "-o", "disassemble -n fourth", "-o", "quit")
+			ret := ""
+			for _, line := range strings.Split(dis.stdout, "\n") {
+				if strings.Contains(line, " ret") || strings.HasSuffix(strings.TrimSpace(line), "ret") {
+					for _, w := range strings.Fields(line) {
+						if strings.HasPrefix(w, "0x") {
+							ret = strings.TrimSuffix(w, ":")
+						}
+					}
+				}
+			}
+			if ret == "" {
+				t.Fatalf("lldb found no ret of fourth:\n%s", dis.stdout)
+			}
+			check("at the ret", "breakpoint set -a "+ret)
+		})
+	}
+}
+
+func containsAll(text string, names []string) bool {
+	for _, n := range names {
+		if !strings.Contains(text, n) {
+			return false
+		}
+	}
+	return true
+}
+
+// TestMacOSUnwindAsmException: C++ keeps values in callee-saved registers
+// and calls C of gaston whose asm changes X19 to X28 and then calls C++
+// that throws. The handler finds the values.
+func TestMacOSUnwindAsmException(t *testing.T) {
+	needMac(t)
+	dir := t.TempDir()
+	want, err := os.ReadFile("testdata/mac/unwind_asm_throw.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clang := abiClangMachO("-O2")
+	cxx := unwindObject(t, dir, clang, "testdata/mac/unwind_asm_throw.cc")
+	c := unwindObject(t, dir, abiGastonMachO(t), "testdata/mac/unwind_asm_throw.c")
+	for _, linker := range []string{"gaston", "Apple"} {
+		t.Run(linker, func(t *testing.T) {
+			prog := filepath.Join(dir, linker)
+			if linker == "gaston" {
+				gastonLinks(t, prog, cxx, c, "-lc++")
+			} else if r := runIn(t, dir, "c++", "-o", prog, cxx, c); r.status != 0 {
+				t.Fatalf("c++ links: status %d\n%s", r.status, r.stderr)
+			}
+			if got := runProgram(t, prog); got != string(want) {
+				t.Errorf("the program prints\n%swant\n%s", got, want)
+			}
+		})
 	}
 }

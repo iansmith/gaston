@@ -80,15 +80,25 @@ compiler asks there and does not know the systems itself.
   terminated the program. Each function now has a compact unwind entry.
   The compact frame encoding expects the caller's stack pointer at X29 + 16.
   gaston saves X29 and X30 at the bottom of the frame, below the locals,
-  so most entries refer to a DWARF description in `__TEXT,__eh_frame`.
-  A frame containing only the record uses the compact encoding directly.
+  so a function whose frame is more than the record refers to a DWARF
+  description in `__TEXT,__eh_frame`.
   A variable-length array or `alloca` leaves X29 stable. An over-aligned
   frame recovers the caller's stack pointer from its saved slot.
   The linker builds `__TEXT,__unwind_info` from `__LD,__compact_unwind`.
   Tests with both linkers catch exceptions through C frames and check
   destructors and register values. The trade-off is larger tables (#183).
-  The tables describe calls. Saved registers inside inline assembly (#182)
-  and arbitrary stops in prologues and epilogues (#186) remain limitations.
+  The compact encoding is right at a call and not in a prologue or
+  epilogue, with clang too. Every function of the C therefore has an
+  entry of `__eh_frame` that describes each step of the prologue, the
+  body, and each epilogue, so a debugger that stops at any instruction
+  finds the caller (#186). Matching clang's compact encoding would leave
+  a function whose frame is the record alone undescribed at those
+  instructions, and the tests of #186 ask for every function of
+  `unwind_through.c`. An `asm` statement that names a callee-saved
+  register has it saved around the statement, and the entry says so
+  from the save to the restore (#182). The saves stay around the
+  statement rather than in the prologue, so a path that never runs the
+  statement does not save them.
 - **The default processor is `apple-m1`**: every Mac with arm64 has what it
   has, and clang says so in the macros.
 - **Linux output is checked separately.** The object files, messages
