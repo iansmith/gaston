@@ -286,3 +286,18 @@ func TestMacOSTypesInCode(t *testing.T) {
 		t.Error("the program prints the same for Linux")
 	}
 }
+
+func TestMacOSVariableBitFields(t *testing.T) {
+	requireProgRunner(t)
+	for _, tt := range []struct {
+		cc   abiCC
+		want string
+	}{
+		{abiGastonMac(), "1\n5\n5\n32\n1\n9\n7\n32\n"},
+		{abiGaston(), "4\n8\n6\n32\n4\n12\n8\n32\n"},
+	} {
+		if got := runABIPaths(t, []string{"testdata/mac/vmbits.c"}, []abiCC{tt.cc}); got != tt.want {
+			t.Errorf("%s: %s", tt.cc.name, firstDifference(got, tt.want))
+		}
+	}
+}

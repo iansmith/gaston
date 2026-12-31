@@ -66,9 +66,11 @@ do on the registers (#159). On macOS a bit-field without a name moves what
 follows it to a boundary of its type and does not align its structure, as it
 does by AAPCS64 (`nameless`); and a bit-field of a type that is aligned beyond
 its size stays where the last one ended if it still ends in the type
-(`overalign`), and one with an alignment of its own beyond the limit of
-`#pragma pack` begins at the next bit (`packalign`): those two are clang's
-rules and not gcc's. `types.c` asserts one case of each, so the clang of a Mac
+(`overalign`). clang tests the fit before applying a field's own alignment,
+so a field may cross a container boundary. gcc can use a naturally positioned
+8-, 16-, 32- or 64-bit field directly even with an aligned typedef.
+On macOS a field with an alignment of its own beyond the limit of
+`#pragma pack` begins at the next bit (`packalign`). `types.c` asserts one case of each, so the clang of a Mac
 is asked as well.
 
 They are skipped where there is no clang (`apt-get install clang`). The

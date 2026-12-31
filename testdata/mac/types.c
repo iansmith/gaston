@@ -80,6 +80,15 @@ typedef int over __attribute__((aligned(8)));
 struct fits { char c; over x : 3; char d; };
 _Static_assert(__builtin_offsetof(struct fits, d) == (MAC ? 2 : 9), "a bit-field of an over-aligned type");
 _Static_assert(sizeof(struct fits) == (MAC ? 8 : 16) && _Alignof(struct fits) == 8, "a bit-field of an over-aligned type");
+struct half { int a; over x : 16; char d; };
+struct full { int a; over x : 32; char d; };
+_Static_assert(sizeof(struct half) == (MAC ? 16 : 8), "naturally positioned halfword");
+_Static_assert(__builtin_offsetof(struct full, d) == (MAC ? 12 : 8), "naturally positioned word");
+typedef unsigned int under __attribute__((aligned(1)));
+struct halfalign { char c[2]; under x : 16; char d; };
+_Static_assert(_Alignof(struct halfalign) == (MAC ? 1 : 2), "a halfword in an under-aligned type");
+struct crossing { char c; int x : 20 __attribute__((aligned(2))); char d; };
+_Static_assert(__builtin_offsetof(struct crossing, d) == (MAC ? 5 : 7), "fit before field alignment");
 /* A bit-field with an alignment of its own beyond the limit of #pragma pack:
    gcc begins it at the limit, and clang at the next bit. */
 #pragma pack(push, 1)

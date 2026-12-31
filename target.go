@@ -40,9 +40,9 @@ type system struct {
 	// unnamedBitsNoAlign: a bit-field without a name does not raise the
 	// alignment of its structure, as it does by AAPCS64 (layout.go).
 	unnamedBitsNoAlign bool
-	// overAlignedBitsFit: a bit-field of a type that is aligned beyond its
-	// size stays where the last one ended if, from the boundary before, it ends
-	// in the type: clang's rule, where gcc's begins at the next boundary.
+	// overAlignedBitsFit: clang tests fit from the original position,
+	// even for over-aligned types. gcc handles naturally positioned
+	// integer widths specially and tests after the field's alignment.
 	overAlignedBitsFit bool
 	// packDropsBitAlign: under #pragma pack a bit-field's own aligned
 	// attribute that asks for more than the limit does not move the field;

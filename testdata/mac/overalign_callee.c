@@ -19,4 +19,9 @@ long narrow(struct narrow v, struct narrow *p)
 }
 long far(struct far v, struct far *p) { return SEEN(struct far, v.c[0] + 3 * v.x + 5 * v.y + 7 * v.d + 11 * p->c[0] + 13 * p->x + 17 * p->y + 19 * p->d); }
 long ownalign(struct ownalign v, struct ownalign *p) { return SEEN(struct ownalign, v.c + 3 * v.x + 5 * v.d + 7 * p->c + 11 * p->x + 13 * p->d); }
+long crossing(struct crossing v, struct crossing *p)
+{
+	p->x += v.x;
+	return SEEN(struct crossing, v.c + 3 * v.x + 5 * v.d + 7 * p->c + 11 * p->x + 13 * p->d);
+}
 long both(union both v, union both *p) { return SEEN(union both, v.c + 3 * p->c); }

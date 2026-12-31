@@ -14,6 +14,7 @@ int main(void)
 	struct narrow n[2] = { { { 16, 17, 18 }, 3, 0x2a, 19 }, { { 20, 21, 22 }, 2, 0x15, 23 } };
 	struct far f[2] = { { { 24 }, 0x55, 0xaa, 25 }, { { 26 }, 0xaa, 0x55, 27 } };
 	struct ownalign o[2] = { { 28, 1, 29 }, { 30, 2, 31 } };
+	struct crossing x[2] = { { 34, 0x34567, 35 }, { 36, -0x45678, 37 } };
 	union both b[2] = { { 32 }, { 33 } };
 
 	putl(SIZES(struct stays)), putl(stays(s[0], &s[1]));
@@ -23,6 +24,7 @@ int main(void)
 	putl(SIZES(struct narrow)), putl(narrow(n[0], &n[1]));
 	putl(SIZES(struct far)), putl(far(f[0], &f[1]));
 	putl(SIZES(struct ownalign)), putl(ownalign(o[0], &o[1]));
+	putl(SIZES(struct crossing)), putl(crossing(x[0], &x[1])), putl(x[1].x);
 	putl(SIZES(union both)), putl(both(b[0], &b[1]));
 	return 0;
 }
