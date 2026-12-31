@@ -1,9 +1,12 @@
 # The packages of a release: built, and each tried on a machine of its kind.
 #
 # "build" runs release/build.sh. "try" unpacks each package where it is meant
-# to run, and its gaston compiles and links a few programs (release/try.sh);
-# on arm64 Linux they are run. "same" compares the digests of what the three
-# made: gaston makes the same bytes on every host.
+# to run, and its gaston compiles and links a few programs for Linux
+# (release/try.sh); on arm64 Linux they are run. On the Mac the package then
+# makes programs for the Mac, which is what it does there when no target is
+# named, and runs them: a release cannot go out with a package for macOS that
+# makes no Mac programs. "same" compares the digests of the Linux programs
+# that the three made: gaston makes the same bytes on every host.
 #
 # It runs when what makes the packages changes, and release/VERSION is part of
 # that: writing the next version there and pushing is how a release starts

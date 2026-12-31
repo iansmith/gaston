@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -18,6 +19,13 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	testTmp = dir
+	// The tests are about gaston on Linux, where a command that names no
+	// target means Linux. On a Mac it means the Mac, and the variable
+	// names another: TestMacOSDefaultTarget is about both.
+	os.Unsetenv(targetVariable)
+	if runtime.GOOS == "darwin" {
+		os.Setenv(targetVariable, "aarch64-linux-gnu")
+	}
 	libraryBuiltins() // parsing them sets the options for a moment: not beside a parallel test
 	code := m.Run()
 	os.RemoveAll(dir)

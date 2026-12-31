@@ -221,7 +221,10 @@ jobs:
       - name: Sources
         run: sh third-party/programs/fetch.sh $SOURCES
       - name: Each program with the cc of the Mac and with gaston
-        run: go run ./cmd/progtest -macos -diff -o build/progtest/results-macos.txt
+        # The same cc-built LibTomCrypt test can take over two minutes
+        # on one run and finish within the limit on the next. Allow both
+        # compilers five minutes per step within the 30-minute job.
+        run: go run ./cmd/progtest -macos -timeout 5m -diff -o build/progtest/results-macos.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:

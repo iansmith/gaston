@@ -74,7 +74,7 @@ cp "$(go env GOROOT)/LICENSE" "$COMMON/licenses/go-LICENSE"
 for f in LICENSE LICENSE.md LICENSE.txt; do
 	[ ! -f "$f" ] || cp "$f" "$COMMON/"
 done
-sed "s/@VERSION@/$VERSION/g" "$ROOT/release/PACKAGE.md" > "$COMMON/README.md"
+sed "s/@VERSION@/$VERSION/g" "$SRC/release/PACKAGE.md" > "$COMMON/README.md"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -96,7 +96,7 @@ for target in linux-arm64 linux-x86_64 macos-arm64; do
 		gzip -9n > "$OUT/$name.tar.gz"
 done
 cd "$OUT"
-sha256sum ./*.tar.gz | sed 's|\./||' > SHA256SUMS
+sha256sum gaston-*.tar.gz > SHA256SUMS
 echo "commit $COMMIT"
 echo "packages in $OUT:"
 cat SHA256SUMS
