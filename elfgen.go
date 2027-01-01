@@ -869,7 +869,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.pendingParams = g.pendingParams[:0]
 
 	g.cb.defineLabel(funcLabel(fn.Name))
-	g.made = codeFunc{fn: fn, start: len(g.cb.instrs), frame: g.fr}
+	g.made = codeFunc{fn: fn, start: len(g.cb.instrs)}
 	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
 	g.startLines(fn)

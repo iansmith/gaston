@@ -419,15 +419,20 @@ func TestDebugGDBFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	functions := []string{"plain", "large", "moving", "aligned", "saves", "saves_aligned", "elsewhere", "divided"}
+	functions := strings.Fields("plain large moving aligned saves saves_aligned jumps jumps jumps variadic elsewhere divided __gaston_divdc3")
 	got := gdbSays(t, prog, "set args "+strings.Join(functions, " "), "source "+script)
 	if strings.Contains(got, "Python scripting is not supported") {
 		t.Skip("gdb has no Python")
 	}
-	for _, f := range functions {
-		if m := regexp.MustCompile(`(?m)^` + f + `: (\d+) instructions, 0 wrong$`).FindStringSubmatch(got); m == nil || len(m[1]) < 2 {
-			t.Errorf("gdb does not get through %s:\n%s", f, got)
+	var through []string
+	for _, m := range regexp.MustCompile(`(?m)^(\w+) from (\w+): \d\d+ instructions, 0 wrong$`).FindAllStringSubmatch(got, -1) {
+		if m[2] != "main" && m[1] != "__gaston_divdc3" {
+			t.Errorf("gdb says that %s calls %s", m[2], m[1])
 		}
+		through = append(through, m[1])
+	}
+	if !slices.Equal(through, functions) {
+		t.Errorf("gdb gets through %q, want %q:\n%s", through, functions, got)
 	}
 	llvmReads(t, prog, []string{"llvm-dwarfdump", "--debug-frame"})
 }

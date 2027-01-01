@@ -9,6 +9,10 @@ package main
 // them, and dwarf5.go in .debug_frame for Linux, with -g only: no C program
 // of Linux needs them to run, and a debugger finds the callers by them at any
 // instruction.
+//
+// One thing is not said: __builtin_longjmp and a goto out of a nested function
+// load the X29 of where they go a few instructions before they jump, and there
+// the caller is wrong. To say it would change what an object for macOS has.
 
 const (
 	unwindRegX29, unwindRegX30, unwindRegSP = 29, 30, 31 // as DWARF numbers them

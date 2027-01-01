@@ -153,7 +153,6 @@ func (fn *IRFunc) insertQuads(at int, code ...Quad) {
 type codeFunc struct {
 	fn         *IRFunc
 	start, end int
-	frame      *frame
 	steps      frameSteps // funcframe.go
 	lines      []codeLine // with -g, but none for a function of gaston's own
 }

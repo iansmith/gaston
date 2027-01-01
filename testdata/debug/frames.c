@@ -48,6 +48,28 @@ int saves_aligned(int a)
     return room[0];
 }
 
+/* Three ways out, and the registers come back on each. */
+int jumps(int a)
+{
+    __asm__ goto("mov x21, #1\n\tcmp %w0, #3\n\tb.eq %l1\n\tb.lt %l2" : : "r"(a) : "x21", "x22", "cc" : three, less);
+    return plain(a);
+three:
+    return 3;
+less:
+    return plain(0);
+}
+
+int variadic(int n, ...)
+{
+    __builtin_va_list ap;
+    __builtin_va_start(ap, n);
+    int sum = 0;
+    while (n--)
+        sum += __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    return sum;
+}
+
 int __attribute__((section(".text.other"))) elsewhere(int a)
 {
     return plain(a) + 1;
@@ -63,7 +85,12 @@ int main(void)
     aligned(5);
     saves(6);
     saves_aligned(7);
+    jumps(2);
+    jumps(3);
+    jumps(4);
+    variadic(2, 20, 30);
     elsewhere(8);
     divided(3, 4);
+    divided(5, 6); /* stops in what it calls */
     return 0;
 }

@@ -1,5 +1,5 @@
-# Run by gdb: goes through each function instruction by instruction. The caller
-# is always main, with the stack pointer and the kept registers that it had.
+# Run by gdb: goes through each function instruction by instruction. Its caller
+# is always the same, with the stack pointer and the kept registers that it had.
 import gdb
 
 KEPT = ["sp", "x29"] + ["x%d" % i for i in range(19, 29)]
@@ -17,8 +17,6 @@ for n, name in enumerate(gdb.parameter("args").split()):
     gdb.Breakpoint("*" + name, temporary=True)
     gdb.execute("continue" if n else "run", to_string=True)
     want, steps, bad = caller(), 0, 0
-    if not want.startswith("main "):
-        bad += 1
     while gdb.newest_frame().name() == name:
         now = caller()
         if now != want:
@@ -26,4 +24,4 @@ for n, name in enumerate(gdb.parameter("args").split()):
             print("%s at %s:\n  %s, want\n  %s" % (name, gdb.execute("x/i $pc", to_string=True).strip(), now, want))
         gdb.execute("nexti", to_string=True)
         steps += 1
-    print("%s: %d instructions, %d wrong" % (name, steps, bad))
+    print("%s from %s: %d instructions, %d wrong" % (name, want.split()[0], steps, bad))

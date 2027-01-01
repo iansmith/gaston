@@ -41,4 +41,5 @@ C, call frames. D, types and variables. E, the assembler and the levels of `-g`.
 | 28 | C | Is the table of call frames written on Linux without `-g`, as gcc does for C++ and some systems do for all code? | No. | Without `-g` nothing may change, and no C program needs it to run. |
 | 29 | C | Is it `.debug_frame` or `.eh_frame`? | `.debug_frame`, version 4, which is not loaded. | The plan. `.eh_frame` would be in memory and change the addresses of the program. |
 | 30 | C | Is it written for macOS too? | No. | `__eh_frame` is there already, for every function and with the same steps, also without `-g`. |
-| 31 | C | Have gaston's own routines an entry? | Yes, though none in the tables of functions and lines. | A debugger has to get through them to the caller. |
+| 31 | C | Have the routines that gaston adds to an object an entry? | Yes, though none in the tables of functions and lines. The runtime that its linker adds has none. | A debugger has to get through them to the caller. |
+| 32 | C | In the last instructions of `__builtin_longjmp` and of a `goto` out of a nested function, X29 is that of another frame already. Is that said? | No, the comment of `funcframe.go` says so. | It is wrong for macOS too, at three instructions that nobody stops at, and the fix would change the objects for macOS without `-g`. |
