@@ -712,7 +712,9 @@ The tests are in `macdriver_test.go`.
   `ld64 1115.7.3`.
 
 Real packages are built by `cmd/buildsys -macos`
-(`third-party/programs/README.md`).
+(`third-party/programs/README.md`). libffi 3.8.3 is patched before
+`configure` so that it asks the compiler how a small structure is passed
+on the stack (#180).
 
 ## The programs of others
 

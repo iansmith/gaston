@@ -37,6 +37,11 @@ func TestMacPackages(t *testing.T) {
 		if p.dir != packages[at].dir {
 			t.Errorf("%s is built from %s, and for Linux from %s", p.name, p.dir, packages[at].dir)
 		}
+		if p.name == "libffi" {
+			if len(p.steps) < 2 || p.steps[0].name != "patch" || p.steps[0].input != "buildsys-libffi-darwin.patch" || p.steps[1].name != "configure" {
+				t.Errorf("libffi: the first step is %v, want patch then configure", p.steps)
+			}
+		}
 		base, shared := strings.CutSuffix(p.name, "-shared")
 		if !slices.ContainsFunc(macPackages, func(q pkg) bool { return q.name == base }) {
 			t.Errorf("%s is built with a shared library only", base)
