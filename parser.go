@@ -2740,8 +2740,8 @@ yydefault:
 		{
 			yylex.(*lexer).closed = yyDollar[3].pos
 			yylex.(*lexer).afterLabel(yyDollar[2].nodes, labelAtEnd)
-			yylex.(*lexer).endBlock(yyDollar[2].nodes)
-			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindCompound, Children: yyDollar[2].nodes}
+			notes := yylex.(*lexer).endBlock(yyDollar[2].nodes)
+			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindCompound, Children: yyDollar[2].nodes, Notes: notes}
 		}
 	case 214:
 		yyDollar = yyS[yypt-1 : yypt+1]
@@ -3231,9 +3231,9 @@ yydefault:
 //line grammar.y:874
 		{
 			yylex.(*lexer).afterLabel(yyDollar[3].nodes, labelAtEnd)
-			yylex.(*lexer).endBlock(yyDollar[3].nodes)
+			notes := yylex.(*lexer).endBlock(yyDollar[3].nodes)
 			yylex.(*lexer).gnuC(yyDollar[1].pos, statementExpr)
-			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindStmtExpr, Children: yyDollar[3].nodes}
+			yyVAL.node = &Node{Pos: yyDollar[1].pos, Kind: KindStmtExpr, Children: yyDollar[3].nodes, Notes: notes}
 		}
 	case 290:
 		yyDollar = yyS[yypt-6 : yypt+1]

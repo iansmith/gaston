@@ -80,6 +80,44 @@ static int hides(int shared)
     return shared;
 }
 
+static int before(void)
+{
+    {
+        extern int shared;
+        stop(16); /* shared 8, not the one that comes */
+    }
+    int shared = 30;
+    return shared;
+}
+
+static int constant_hides(void)
+{
+    enum { shared = 31 };
+    {
+        extern int shared;
+        stop(17); /* shared 8 */
+    }
+    return shared;
+}
+
+/* Blocks beside each other have the type that is declared around them. */
+static int shares(int n)
+{
+    struct part { int of; };
+    typedef struct { int of; } bare;
+    {
+        struct part one = { n };
+        bare first = { n };
+        n += one.of + first.of;
+    }
+    {
+        struct part two = { n };
+        bare second = { n };
+        n += two.of + second.of;
+    }
+    return n;
+}
+
 static int nests(n, c, f)
     int n;
     char c;
@@ -136,7 +174,7 @@ LAST static int order(int n)
 
 int main(void)
 {
-    int sum = constants() + names() + tags() + runtime(2) + hides(20) + nests(3, 'c', 2.5) + linked('k') + order(3);
+    int sum = constants() + names() + tags() + runtime(2) + hides(20) + before() + constant_hides() + shares(1) + nests(3, 'c', 2.5) + linked('k') + order(3);
     stop(13); /* count 5, LIMIT 10, item 6 */
     return sum + alias + speed + answer + constant + variable == 0 || never;
 }

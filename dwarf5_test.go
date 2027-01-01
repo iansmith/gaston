@@ -763,6 +763,9 @@ var scopeAsks = []scopeAsk{
 	// An extern declaration in a block hides the parameter.
 	{6, [][2]string{{"p shared", "= 8"}}, [][2]string{{"frame variable shared", "(int) shared = 8"}}},
 	{7, [][2]string{{"p shared", "= 20"}}, [][2]string{{"frame variable shared", "(int) shared = 20"}}},
+	// Also a local variable that comes later, and a constant.
+	{16, [][2]string{{"p shared", "= 8"}}, [][2]string{{"frame variable shared", "(int) shared = 8"}}},
+	{17, [][2]string{{"p shared", "= 8"}}, [][2]string{{"frame variable shared", "(int) shared = 8"}}},
 	// The parameters of an old-style definition, in a function with another in
 	// it, or with an extern declaration of the same name.
 	{9, [][2]string{{"info args", "n = 3\nc = 99 'c'\nf = 2.5\n"}}, [][2]string{{"frame variable c", "(char) c = 'c'"}, {"frame variable f", "(float) f = 2.5"}}},
@@ -854,8 +857,10 @@ func TestDebugScopedEntries(t *testing.T) {
 		"names/typedef item", "names/union op", "struct op", "tags/struct op", "struct sized", "runtime/struct ",
 		"hides/parameter shared", "hides/{}/variable shared", "nests/parameter c", "nests/parameter f", "nests/twice/parameter v", "nests/variable total",
 		"linked/parameter c", "linked/{}/variable c", "order/in/parameter b", "variable alias", "typedef number", "typedef nullptr_t", "typedef small",
+		"shares/struct part", "shares/{}/variable one", "shares/{}/variable two", "before/{}/variable shared",
 	}
-	not := []string{"typedef item", "union op", "enumerator count", "runtime/struct sized", "twice", "in", "nests/variable c", "linked/variable c"}
+	not := []string{"typedef item", "union op", "enumerator count", "runtime/struct sized", "twice", "in", "nests/variable c", "linked/variable c",
+		"shares/{}/struct part", "shares/{}/struct "}
 	dir := t.TempDir()
 	null := filepath.Join(dir, "null.c")
 	if err := os.WriteFile(null, []byte("nullptr_t none;\n"), 0o644); err != nil {
@@ -912,5 +917,42 @@ func TestDebugScopedEntries(t *testing.T) {
 		if t.Failed() {
 			t.Log(slices.Sorted(maps.Keys(has)))
 		}
+	}
+}
+
+// TestDebugGDBActivation: gdb shows the variables of the activation that a
+// nested function belongs to, which its static link says.
+func TestDebugGDBActivation(t *testing.T) {
+	gdbOrSkip(t)
+	prog := filepath.Join(t.TempDir(), "prog")
+	mustRun(t, ".", driverBin(t), "-g", "-w", "-o", prog, "testdata/debug/activation.c")
+	wantSaid(t, gdbSays(t, prog, "break stop", "run", "up", "p n", "p mine", "p k", "ptype line", "p (*whole)[2]", "ptype whole"),
+		"= 2\n", "= 200\n", "= 7\n", "type = int [3]", "= 2\n", "type = int (*)[3]")
+}
+
+// TestDebugBlocks: -g changes neither the code of blocks that declare what only
+// a debugger asks for, nor a warning or an error.
+func TestDebugBlocks(t *testing.T) {
+	dir := t.TempDir()
+	compile := func(status int, args ...string) string {
+		t.Helper()
+		with, without := runIn(t, ".", driverBin(t), append([]string{"-g"}, args...)...), runIn(t, ".", driverBin(t), args...)
+		if with.status != status || without.status != status || with.stderr != without.stderr {
+			t.Fatalf("%q with -g: status %d\n%s\nwithout: status %d\n%s", args, with.status, with.stderr, without.status, without.stderr)
+		}
+		return with.stderr
+	}
+	said := compile(0, "-c", "-o", filepath.Join(dir, "a.o"), "testdata/debug/blocks.c")
+	wantSaid(t, said, "blocks.c:12: warning: function returns address of local variable", "blocks.c:32: warning: ignoring return value of 'want'")
+	if n := strings.Count(said, "warning: "); n != 2 {
+		t.Errorf("%d warnings, want 2:\n%s", n, said)
+	}
+	said = compile(1, macTarget, "-nostdinc", "-w", "-c", "-o", filepath.Join(dir, "a.o"), "testdata/debug/activation.c")
+	wantSaid(t, said, "activation.c:21: the address of the nested function 'self' is taken")
+	requireProgRunner(t)
+	for _, g := range []string{"-g0", "-g"} {
+		prog := filepath.Join(dir, "prog")
+		mustRun(t, ".", driverBin(t), g, "-w", "-o", prog, "testdata/debug/blocks.c")
+		mustRun(t, ".", prog)
 	}
 }

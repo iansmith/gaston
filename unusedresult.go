@@ -196,7 +196,7 @@ func (u *unusedCalls) visit(n *Node) {
 		return
 	}
 	switch n.Kind {
-	case KindFunDecl, KindStructDef, KindEnumDef, KindExternNote:
+	case KindFunDecl, KindStructDef, KindEnumDef:
 		return
 	case KindExprStmt:
 		u.at(n.Pos)

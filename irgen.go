@@ -51,6 +51,7 @@ type irGen struct {
 	vmResults       map[*Node]IRAddr    // where the calls being generated have their results that are VM structures (vmreturn.go)
 	nest            *nestInfo           // of the current function, if it is nested or has nested ones (nestedgen.go)
 	nestUsed        []*nestInfo         // nested functions to generate without a reference
+	nestTaken       map[string]srcPos   // where the address of each nested function is first taken
 	vlas            []IRAddr            // live variable length arrays, oldest first: where SP was saved
 	labelVLAs       map[string][]IRAddr // user label → vlas there
 	gotos           []userGoto
@@ -296,7 +297,13 @@ func genIR(prog *Node) *IRProgram {
 		}
 		panic(layoutError{err: err})
 	}
-	linkNests(g.prog)
+	if name := linkNests(g.prog); name != "" {
+		// A trampoline is code on the stack, and the stack of a program for
+		// macOS is never executable.
+		g.pos = g.nestTaken[name]
+		panic(layoutError{err: fmt.Errorf("the address of the nested function %s is taken, which is not supported for macOS: "+
+			"it uses a variable of the function around it, and is reached through code on the stack, which macOS does not run", sourceName(name))})
+	}
 	return g.prog
 }
 
@@ -402,10 +409,12 @@ func (g *irGen) genFunc(n *Node) {
 	// Implicit void return at end of function, if something reaches it.
 	if g.ends(body, true) {
 		g.flow.end = true
+		at := g.pos
 		if d := g.fn.Debug; d != nil && d.end.line > 0 {
 			g.pos = srcPos{file: d.end.file, line: d.end.line}
 		}
 		g.emitReturn(Quad{Op: IRReturn})
+		g.pos = at // an error names the same line with -g and without
 	}
 	g.genGotoPads()
 	g.resolveGotos()
@@ -423,6 +432,7 @@ func (g *irGen) genCompound(n *Node) {
 
 // genItems generates what is in a block.
 func (g *irGen) genItems(n *Node) {
+	g.noteBlock(n)
 	// A statement that nothing reaches is left out, and one that only a
 	// label in it leads into is compiled from there on (deadcode.go).
 	entry, dead := g.takeDead(n)
@@ -456,9 +466,10 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			var defErrs []string // reported by semcheck
 			sd := buildStructDef(child, &defErrs, g.prog.StructDefs)
 			g.prog.StructDefs[sd.Name] = sd
+			g.noteDecl(child)
 			return
 		}
-		if child.Kind == KindFunDecl || child.Kind == KindEnumDef || child.Kind == KindExternNote {
+		if child.Kind == KindFunDecl || child.Kind == KindEnumDef {
 			g.noteDecl(child) // no codegen needed
 			return
 		}
@@ -643,7 +654,7 @@ func (g *irGen) stmt(n *Node) {
 		} else {
 			g.emitReturn(Quad{Op: IRReturn})
 		}
-	case KindVarDecl, KindStructDef, KindFunDecl, KindEnumDef, KindExternNote:
+	case KindVarDecl, KindStructDef, KindFunDecl, KindEnumDef:
 		// C99 declarations in statement position (e.g. inside switch cases).
 		// Wrap in a synthetic compound and delegate to genItems.
 		synth := &Node{Kind: KindCompound, Children: []*Node{n}}
@@ -983,6 +994,12 @@ func (g *irGen) exprValue(n *Node) IRAddr {
 			}
 			if !alreadyRef {
 				g.prog.FuncRefs = append(g.prog.FuncRefs, n.Name)
+			}
+			if _, ok := g.nestTaken[n.Name]; !ok && strings.Contains(n.Name, ".") {
+				if g.nestTaken == nil {
+					g.nestTaken = map[string]srcPos{}
+				}
+				g.nestTaken[n.Name] = g.pos
 			}
 			g.emit(Quad{Op: IRFuncAddr, Dst: dst, Extra: n.Name})
 			return dst
@@ -1520,6 +1537,7 @@ func (g *irGen) genStmtExpr(n *Node) IRAddr {
 func (g *irGen) genStmtExprBody(n *Node) IRAddr {
 	g.openBlock()
 	defer g.closeBlock()
+	g.noteBlock(n)
 	children := n.Children
 
 	// Find the index of the last non-VarDecl child (the final statement).

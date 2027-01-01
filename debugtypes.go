@@ -71,6 +71,22 @@ type sourceTypes struct {
 	own    []*CType           // the enums that the file itself defines, and not a header
 	unions map[string]bool    // the tags that are declared with "union"
 	locals map[string]bool    // the made-up tags of types without one that a function defines
+	blocks []*blockNotes      // of the blocks that are open, innermost last
+}
+
+// blockNotes is what the debug information says of a block and no other part of
+// the compiler asks for: it is beside the statements of the block and not among
+// them, as they are the same with -g and without.
+type blockNotes struct {
+	enums   []*CType // that it defines
+	externs []*Node  // its extern declarations, which blockscope.go takes out of it
+}
+
+func (n *Node) notes() *blockNotes {
+	if n.Notes == nil {
+		n.Notes = &blockNotes{}
+	}
+	return n.Notes
 }
 
 // isLocal reports whether the struct, union or enum with the tag is declared in
@@ -106,8 +122,12 @@ func (l *lexer) noteEnum(ct *CType, constants []*Node) {
 	case !own:
 	case !s.isLocal(ct.Enum):
 		s.own = append(s.own, ct)
-	case ct.variants == nil: // else completeForward does this
-		l.addPending(&Node{Pos: l.tokPos, Kind: KindEnumDef, CT: ct})
+	case len(s.blocks) > 0: // else it is in a prototype of the file
+		b := &s.blocks[len(s.blocks)-1]
+		if *b == nil {
+			*b = &blockNotes{}
+		}
+		(*b).enums = append((*b).enums, ct)
 	}
 }
 
@@ -150,6 +170,7 @@ type debugVar struct {
 // those of quads, and of instructions once the code is generated.
 type debugBlock struct {
 	enums      []*CType // for their constants
+	tags       []string // of the structs and unions that it defines
 	vars       []*debugVar
 	nested     []string // the functions in it, by the compiler's names
 	blocks     []*debugBlock
@@ -175,7 +196,7 @@ func (g *irGen) closeBlock() {
 	}
 	b := d.open[len(d.open)-1]
 	d.open = d.open[:len(d.open)-1]
-	if b.to = len(g.fn.Quads); len(b.enums)+len(b.vars)+len(b.nested) == 0 {
+	if b.to = len(g.fn.Quads); len(b.enums)+len(b.tags)+len(b.vars)+len(b.nested) == 0 {
 		// The blocks in it take its place.
 		outer := d.open[len(d.open)-1]
 		outer.blocks = append(outer.blocks[:len(outer.blocks)-1], b.blocks...)
@@ -196,12 +217,23 @@ func (g *irGen) noteDecl(n *Node) {
 	}
 	b := d.open[len(d.open)-1]
 	switch {
-	case n.Kind == KindEnumDef:
-		b.enums = append(b.enums, n.CT)
-	case n.Kind == KindExternNote:
-		b.vars = append(b.vars, &debugVar{made: n.Name, ct: n.CT, decl: lineOf(n.Pos), other: true})
+	case n.Kind == KindStructDef:
+		b.tags = append(b.tags, n.Name)
 	case n.Nest != nil:
 		b.nested = append(b.nested, n.Name)
+	}
+}
+
+// noteBlock notes what the Notes of the block n say in the innermost block.
+func (g *irGen) noteBlock(n *Node) {
+	d := g.fn.Debug
+	if d == nil || n.Notes == nil {
+		return
+	}
+	b := d.open[len(d.open)-1]
+	b.enums = append(b.enums, n.Notes.enums...)
+	for _, v := range n.Notes.externs {
+		b.vars = append(b.vars, &debugVar{made: v.Name, ct: typeOf(v), decl: lineOf(v.Pos), other: true})
 	}
 }
 
@@ -303,6 +335,10 @@ type typeScope struct {
 	in    *die
 	byKey map[string]*debugType
 	byCT  map[*CType]*debugType // the same, found sooner
+
+	// What the block declares, nil for the file: the tags of the structs and
+	// unions that it defines, and the names of variables and constants.
+	tags, names map[string]bool
 }
 
 // debugTypes are the types of a file while they are written.
@@ -317,9 +353,32 @@ type debugTypes struct {
 	vlas int
 }
 
-// open begins the scope whose entry is d, and close ends it.
-func (t *debugTypes) open(d *die) {
-	t.scopes = append(t.scopes, typeScope{d, map[string]*debugType{}, map[*CType]*debugType{}})
+// open begins the scope whose entry is d, and close ends it. The scope is that
+// of the block b, with the parameters params of a function.
+func (t *debugTypes) open(d *die, b *debugBlock, params []*debugVar) {
+	s := typeScope{in: d, byKey: map[string]*debugType{}, byCT: map[*CType]*debugType{}}
+	if b != nil {
+		s.tags, s.names = map[string]bool{}, map[string]bool{}
+		for _, tag := range b.tags {
+			s.tags[tag] = true
+		}
+		for _, vars := range [][]*debugVar{params, b.vars} {
+			for _, v := range vars {
+				s.names[writtenName(v.made)] = s.names[writtenName(v.made)] || !v.other
+			}
+		}
+		for _, ct := range b.enums {
+			for _, c := range t.unit.types.enums[ct.Enum] {
+				s.names[c.Name] = true
+			}
+		}
+	}
+	t.scopes = append(t.scopes, s)
+}
+
+// hides reports whether a function or a block around the place declares name.
+func (t *debugTypes) hides(name string) bool {
+	return slices.ContainsFunc(t.scopes, func(s typeScope) bool { return s.names[name] })
 }
 
 func (t *debugTypes) close() { t.scopes = t.scopes[:len(t.scopes)-1] }
@@ -333,6 +392,17 @@ func (t *debugTypes) placeOf(local bool) (p typePlace) {
 		p.level = t.here()
 	}
 	return p
+}
+
+// placeOfTag is that of the struct, union or enum with the tag: the block that
+// defines it, or the one that uses it if none around does.
+func (t *debugTypes) placeOfTag(tag string) typePlace {
+	for i := range t.scopes {
+		if t.scopes[i].tags[tag] {
+			return typePlace{level: i}
+		}
+	}
+	return t.placeOf(t.unit.types.isLocal(tag))
 }
 
 // ref adds a reference to the type ct; none means void.
@@ -374,7 +444,11 @@ func (t *debugTypes) entry(key string, tag uint64, place typePlace, fill func(d 
 	scope := &t.scopes[place.level]
 	d := &debugType{die: scope.in.child(tag), id: t.n, typePlace: place}
 	scope.byKey[key] = d
+	// What it is made of is not in a block inside.
+	all := t.scopes
+	t.scopes = all[:place.level+1]
 	fill(d)
+	t.scopes = all
 	return d
 }
 
@@ -650,7 +724,7 @@ func (t *debugTypes) structure(tag string) *debugType {
 	if def != nil && def.IsUnion || def == nil && t.unit.types.unions[tag] {
 		kind = dwTagUnionType
 	}
-	return t.entry("struct "+tag, kind, t.placeOf(t.unit.types.isLocal(tag)), func(d *debugType) {
+	return t.entry("struct "+tag, kind, t.placeOfTag(tag), func(d *debugType) {
 		if def != nil && def.SizeVar != "" {
 			// Only the running program knows its size. Without a name, by which
 			// a debugger would take another struct for it.
@@ -685,7 +759,7 @@ func (t *debugTypes) structure(tag string) *debugType {
 // enum makes the entry for an enumerated type.
 func (t *debugTypes) enum(ct *CType) *debugType {
 	tag, _, _ := strings.Cut(ct.Enum, enumInMode)
-	return t.entry("enum "+ct.Enum, dwTagEnumerationType, t.placeOf(t.unit.types.isLocal(tag)), func(d *debugType) {
+	return t.entry("enum "+ct.Enum, dwTagEnumerationType, t.placeOfTag(tag), func(d *debugType) {
 		if !strings.HasPrefix(tag, anonTag) {
 			d.string(dwAtName, writtenTag(tag))
 		}
@@ -785,6 +859,9 @@ func (w *debugWriter) block(d *die, sec int, b *debugBlock) {
 		w.types.of(ct)
 	}
 	for _, v := range b.vars {
+		if v.other && !w.types.hides(v.made) {
+			continue // the debugger finds the variable of the file
+		}
 		w.variable(d, dwTagVariable, v)
 	}
 	for _, name := range b.nested {
@@ -800,7 +877,7 @@ func (w *debugWriter) block(d *die, sec int, b *debugBlock) {
 		c := d.child(dwTagLexicalBlock)
 		c.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(in.start) * 4})
 		c.num(dwAtHighPC, dwFormData4, uint64(in.end-in.start)*4)
-		w.types.open(c)
+		w.types.open(c, in, nil)
 		w.block(c, sec, in)
 		w.types.close()
 	}

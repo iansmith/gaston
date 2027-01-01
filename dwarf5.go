@@ -280,7 +280,7 @@ func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) [
 	w.ranges(cu, codes)
 	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
 	w.types = debugTypes{unit: unit, defs: irp.StructDefs}
-	w.types.open(cu)
+	w.types.open(cu, nil, nil)
 	w.fileVars(cu, irp.Globals, used)
 	for _, ct := range unit.types.own {
 		w.types.of(ct) // also if only its constants are used
@@ -425,7 +425,7 @@ func (w *debugWriter) function(parent *die, fn placedFunc) {
 	}
 	d.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(fn.start) * 4})
 	d.num(dwAtHighPC, dwFormData4, uint64(fn.end-fn.start)*4)
-	d.expr(dwAtFrameBase, []byte{dwOpReg29}, "")
+	d.expr(dwAtFrameBase, dwBreg(unwindRegX29, 0), "") // not the register itself: gdb compares it with what a static link says
 	if said.chained {
 		// The frame base of the function around it.
 		d.expr(dwAtStaticLink, append(dwFrameVar(said.chain), dwOpDeref), "")
@@ -433,7 +433,7 @@ func (w *debugWriter) function(parent *die, fn placedFunc) {
 	t := &w.types
 	outer, vlas := t.fn, t.vlas
 	t.fn, t.vlas, said.outer = said, 0, outer
-	t.open(d)
+	t.open(d, said.body, said.params)
 	if !said.typ.NoProto {
 		d.flag(dwAtPrototyped)
 	}

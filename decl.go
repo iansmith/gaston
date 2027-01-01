@@ -1746,15 +1746,20 @@ func (l *lexer) beginBlock() {
 	l.pending = nil
 	l.localLabels = append(l.localLabels, nil)
 	l.beginNestBlock()
+	l.sourceTypes.blocks = append(l.sourceTypes.blocks, nil)
 }
 
-// endBlock closes the block whose items are given.
-func (l *lexer) endBlock(items []*Node) {
+// endBlock closes the block whose items are given, and returns the Notes of its
+// node.
+func (l *lexer) endBlock(items []*Node) *blockNotes {
 	l.bindLocalLabels(items)
 	l.endNestBlock()
 	last := len(l.outerPending) - 1
 	l.pending = append(l.outerPending[last], l.pending...)
 	l.outerPending = l.outerPending[:last]
+	blocks := l.sourceTypes.blocks
+	l.sourceTypes.blocks = blocks[:len(blocks)-1]
+	return blocks[len(blocks)-1]
 }
 
 // typeName builds a type name from its parts.

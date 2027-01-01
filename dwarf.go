@@ -153,7 +153,6 @@ const (
 	dwOpConsts         = 0x11
 	dwOpDiv            = 0x1b
 	dwOpPlus           = 0x22
-	dwOpReg29          = 0x6d
 	dwOpFbreg          = 0x91
 	dwOpFormTLSAddress = 0x9b
 	dwOpStackValue     = 0x9f

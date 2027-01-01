@@ -263,14 +263,8 @@ const (
 	// Otherwise: Type/StructTag = the type to match; Children[0] = the value expression.
 	KindGenericAssoc
 	// KindEnumDef: the end of the definition of an enum that was referred to
-	// before; CT is its type. See enumforward.go. With -g, of every enum that
-	// a block of the file defines.
+	// before; CT is its type. See enumforward.go.
 	KindEnumDef
-
-	// KindExternNote: with -g, in the place of an extern declaration in a block
-	// that names an object of the file which a local one hides. The declaration
-	// itself goes to the file (blockscope.go).
-	KindExternNote
 
 	// TODO: struct return by value (on the stack).
 	// Currently all structs must be passed/returned by pointer (printf.cm works
@@ -384,6 +378,7 @@ type Node struct {
 	Target        *armTarget              // KindFunDecl: the architecture it is for, nil for the command's (armfeature.go)
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
 	Vectors       map[string]bool         // KindProgram only: the tags of the vector types in use (vector.go)
+	Notes         *blockNotes             // KindCompound and KindStmtExpr, with -g: what only the debug information says of the block (debugtypes.go)
 	Debug         *sourceTypes            // KindProgram only: what only the debug information says of types (debugtypes.go)
 	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
 	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
