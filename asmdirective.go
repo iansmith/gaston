@@ -232,7 +232,8 @@ func init() {
 			if err != nil {
 				return err
 			}
-			a.at.src.marks = append(a.at.src.marks, asmLineMark{off: a.at.src.pos, line: int(n)})
+			file, _ := a.at.shown().line()
+			a.at.src.setLine(file, int(n))
 			return s.end()
 		},
 		".macro": (*assembler).directiveMacro, ".purgem": (*assembler).directivePurgem, ".exitm": (*assembler).directiveExitm,
@@ -1318,25 +1319,31 @@ func (a *assembler) poolEntry(e asmPoolEntry, size int) {
 
 // ── the rest ────────────────────────────────────────────────────────────────
 
-// directiveFile is the name of the source. One with a number is of the line
-// table, which gaston does not make.
+// directiveFile is the name of the source. One with a number is of the table
+// of lines, which there is with -g only.
 func (a *assembler) directiveFile(s *asmScanner) *asmError {
 	if s.peek() != '"' {
-		if _, err := s.constant(); err != nil {
+		n, err := s.constant()
+		if err != nil {
 			return err
 		}
-		if _, err := s.quoted(); err != nil {
+		dir, name := "", ""
+		if name, err = s.quoted(); err != nil {
 			return err
 		}
-		if s.peek() == '"' { // a directory, and the name
-			if _, err := s.quoted(); err != nil {
+		if s.peek() == '"' { // that was the directory
+			dir = name
+			if name, err = s.quoted(); err != nil {
 				return err
 			}
 		}
 		if s.word() == "md5" {
 			s.word()
 		}
-		return s.end()
+		if err := s.end(); err != nil || a.debug == nil {
+			return err
+		}
+		return a.debug.number(n, dir, name)
 	}
 	name, err := s.quoted()
 	if err != nil {
@@ -1347,23 +1354,39 @@ func (a *assembler) directiveFile(s *asmScanner) *asmError {
 }
 
 func (a *assembler) directiveLoc(s *asmScanner) *asmError {
-	for i := range 3 {
+	var n [3]int64 // the file, the line and the column
+	for i := range n {
 		if c := s.peek(); i == 2 && (c < '0' || c > '9') {
 			break
 		}
-		if _, err := s.constant(); err != nil {
+		var err *asmError
+		if n[i], err = s.constant(); err != nil {
 			return err
 		}
+	}
+	now := false
+	row := lineRow{file: uint64(n[0]), line: int(n[1]), column: int(n[2])}
+	if a.debug != nil {
+		row.noStatement = a.debug.loc.noStatement
 	}
 	for s.peek() != 0 {
 		at := s.pos
 		switch word := s.word(); word {
-		case "basic_block", "prologue_end", "epilogue_begin":
+		case "basic_block":
+		case "prologue_end":
+			row.prologueEnd = true
+		case "epilogue_begin":
+			row.epilogue = true
 		case "is_stmt", "isa", "discriminator":
-			if _, err := s.constant(); err != nil {
+			n, err := s.constant()
+			if err != nil {
 				return err
 			}
+			if word == "is_stmt" {
+				row.noStatement = n == 0
+			}
 		case "view":
+			now = true
 			if c := s.peek(); c >= '0' && c <= '9' || c == '-' {
 				if _, err := s.constant(); err != nil {
 					return err
@@ -1381,7 +1404,10 @@ func (a *assembler) directiveLoc(s *asmScanner) *asmError {
 			return asmErrorf(at, "unknown operand '%s' of .loc", word)
 		}
 	}
-	return nil
+	if a.debug == nil {
+		return nil
+	}
+	return a.lineIs(row, now)
 }
 
 func (a *assembler) directiveIdent(s *asmScanner) *asmError {

@@ -37,7 +37,7 @@ func forMacOS() {
 	baseline = "third-party/programs/buildsys-macos.txt"
 	configBaseline = "third-party/programs/buildsys-config-macos.txt"
 	configRefs = "build/buildsys-macos/config"
-	hostTools = []string{"make", "sh", "cp", "cc", "otool", "nm", "perl", "m4"}
+	hostTools = []string{"make", "sh", "cp", "cc", "otool", "nm", "perl", "m4", "patch"}
 	target, work = macTarget, "buildsys-macos"
 	referenceHeld = false
 }
@@ -104,12 +104,17 @@ func macInstalled(name, file, symbol string) pkg {
 
 // macLibffi is libffi, whose tests a script of workloads/ runs as for Linux.
 // Its configure builds in a directory that has the version of the system in
-// its name.
+// its name. As released, libffi lays a small structure out on the stack as
+// GCC's port to Darwin does when the compiler says that it is GCC, as gaston
+// does; with buildsys-libffi-darwin.patch its configure asks the compiler
+// what it does (#180). The patch is the first step, before configure.
 func macLibffi() pkg {
 	p := macInstalled("libffi", "libffi.8.dylib", "ffi_call")
 	p.config.dir = "aarch64-apple-darwin*"
 	linux := ported("libffi")
-	return changed(p, "check", func(s *step) { *s = linux.steps[stepNamed(linux, "check")] })
+	p = changed(p, "check", func(s *step) { *s = linux.steps[stepNamed(linux, "check")] })
+	p.steps = slices.Insert(p.steps, 0, step{name: "patch", argv: []string{"patch", "-p1"}, input: "buildsys-libffi-darwin.patch"})
+	return p
 }
 
 // macPython is CPython with the zlib of the SDK.

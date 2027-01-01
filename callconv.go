@@ -317,25 +317,20 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 	f := g.fr
 	if f.align > 16 {
 		g.cb.emit(encADDimm(regX16, regSP, 0))
+		g.unwindOp(cfiDefCFA(unwindRegX16, 0))
 	}
-	g.emitSubSP(f.frameSize)
+	g.unwindSubSP(f.frameSize)
 	if f.align > 16 {
 		g.cb.emit(encADDimm(regX17, regSP, 0))
 		g.cb.emit(encANDimmAlign(regSP, regX17, f.align))
 	}
 	g.cb.emit(encSTP(regFP, regLR, regSP, 0))
+	g.unwindAfterSTP()
 	g.cb.emit(encADDimm(regFP, regSP, 0)) // FP = SP
+	g.unwindAfterFP()
 	if f.align > 16 {
 		g.storeMem(TypeLong, regX16, regSP, f.entrySP)
-	}
-	// What an unwinder needs of the frame that is now set up
-	// (machounwind.go). It is said here, with the code that makes it so.
-	g.framed = machoFrame{
-		prologue: uint64(len(g.cb.instrs)-g.cb.labels[funcLabel(fn.Name)]) * 4,
-		record:   0, // X29 is the stack pointer, where the two registers were stored
-		callerSP: f.frameSize,
-		slot:     f.entrySP,
-		inSlot:   f.align > 16,
+		g.unwindOp(cfiDefCFAExpr(append(dwBreg(unwindRegX29, f.entrySP), dwOpDeref)))
 	}
 
 	// A struct returned in memory: X8 holds the caller's destination. Save it

@@ -71,6 +71,7 @@ func (a *assembler) directiveInst(s *asmScanner) *asmError {
 			return err
 		}
 		a.beginCode()
+		a.noteLine()
 		a.emit(binary.LittleEndian.AppendUint32(nil, uint32(n)))
 		if !s.accept(',') {
 			return s.end()

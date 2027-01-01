@@ -295,6 +295,7 @@ type IRGlobal struct {
 	Size        int      // size in bytes
 	InitData   []byte // byte-buffer constant initializer (struct/array init list; nil = zero-filled)
 	InitRelocs []InitReloc // pointer relocations within InitData (string literals, etc.)
+	Debug      *debugVar   // with -g, of a variable of the program (debugtypes.go)
 }
 
 // InitReloc records that the address of Label should be stored at ByteOff
@@ -346,6 +347,7 @@ type IRFunc struct {
 	SectionName  string     // non-empty for __attribute__((section("name")))
 	Locals       []IRLocal  // local variables declared inside the function body
 	Quads        []Quad
+	Debug        *funcDebug // nil without -g (debugline.go)
 	nest         *nestInfo // of a function nested in another or with one in it (nested.go)
 }
 
@@ -383,6 +385,7 @@ type IRProgram struct {
 	FuncRefs   []string   // names of user functions whose addresses are taken (IRFuncAddr)
 	StructDefs map[string]*StructDef // struct type definitions (from ast.go)
 	FileAsm    []*asmText // asm at file scope (asmunit.go)
+	Debug      *unitDebug // nil without -g (debugline.go)
 	ExecStack  bool       // a function writes a trampoline on the stack (nestedgen.go)
 	Asms       []*asmText // asm statements that the assembler of the file has: IRAsm with Src2 n is Asms[n-1]
 }

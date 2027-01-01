@@ -23,7 +23,7 @@ type laneExceptions struct {
 var boundaryExceptions = []laneExceptions{
 	{"none", "it stays: help for people, which names the targets", map[string]string{
 		"build.go": `"arm64"`,
-		"main.go":  `"arm64"*3`,
+		"main.go":  `"arm64"*3 "aarch64"*2`,
 	}},
 	{"none", "it stays: the file of this package that has musl's sources for the machine, as an arm64 file has it elsewhere", map[string]string{
 		"muslsrc/aarch64.go": `"aarch64"*20`,

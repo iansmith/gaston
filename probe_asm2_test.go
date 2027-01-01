@@ -235,7 +235,7 @@ func TestAsmSectionTypes(t *testing.T) {
 	if bad != nil {
 		t.Fatal(bad.msg)
 	}
-	if out, messages := assembleObject(src); out != nil || !strings.Contains(messages, "unknown section type 'unwind'") {
+	if out, messages := assembleObject(src, false); out != nil || !strings.Contains(messages, "unknown section type 'unwind'") {
 		t.Errorf("%s: %q", tgt.name, messages)
 	}
 }

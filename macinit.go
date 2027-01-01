@@ -100,8 +100,7 @@ func (g *irGen) genDestructors() {
 		case decl.Kind == KindVarDecl && g.globals[decl.Name] == nil:
 			g.addGlobal(decl, decl.Name) // __dso_handle
 		case decl.Kind == KindFunDecl && !decl.IsExtern:
-			g.funcNames[decl.Name] = true
-			g.genFunc(decl)
+			g.genOwnFunc(decl)
 			// The destructors themselves, by the names that they have in
 			// the object file: one inside another function has a name that
 			// is none of C. The address is that of the code, as a

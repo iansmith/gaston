@@ -55,11 +55,13 @@ type lexer struct {
 	tagTransparent    map[string]bool   // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
 	funcEnds          map[*Node]funcEnd         // see noreturnwarn.go
+	mainFile          string                    // the source, as the command names it
 	closed            srcPos                    // the last closing brace of a block
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
 	tagKeyword        int               // the last of STRUCT, UNION and ENUM seen, see trackDecl
 	pack, packClosed  int               // the limit of #pragma pack now and at the last '}' (pragmapack.go)
+	ms, msClosed      bool              // #pragma ms_struct now and at the last '}' (pragmamss.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
 	target, targetBefore targetFeatures // #pragma GCC target, likewise (armfeature.go)
@@ -106,6 +108,7 @@ type lexer struct {
 	under             underspecified
 	inTypeName        bool // the declarator of a type name is being looked at: see strictproto.go
 	unproto           int  // how often it had "()"
+	sourceTypes       sourceTypes // debugtypes.go
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -118,6 +121,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 		src:      src,
 		pos:      0,
 		srcPos:   srcPos{file: file, line: 1},
+		mainFile: file,
 		typedefs: make(map[string]*CType),
 		scope:    newScopeTracker(),
 		sym:      sym,
@@ -137,7 +141,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 		l.typedefs[halfNames[t]] = leafCType(t)
 	}
 	l.typedefs["__builtin_va_list"], _ = tgt.front.vaList()
-	l.typedefs["nullptr_t"] = nullptrType()
+	l.typedefs["nullptr_t"] = nullptrType().byName("nullptr_t", false)
 	tgt.front.builtins().declare(l)
 	return l
 }
@@ -146,6 +150,9 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 func (l *lexer) nextAnon() string {
 	name := fmt.Sprintf("%s%d", anonTag, l.anonCount)
 	l.anonCount++
+	if l.inner() != l.scope.scopes[0] {
+		l.sourceTypes.noteLocal(name)
+	}
 	return name
 }
 
@@ -191,6 +198,7 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 // its type under its tag, if it has one.
 func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 	if l.closeEnum(head, constants) {
+		l.noteEnum(head.typ, constants)
 		return &structSpec{typ: head.typ, enum: constants, fixed: true}
 	}
 	tag, packed := head.typ.Enum, head.attrs.packed
@@ -211,6 +219,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 	}
 	ct.Kind = enumKind(constants, packed)
 	l.noteEnumBits(ct, constants)
+	l.noteEnum(ct, constants)
 	if ct.variants != nil {
 		l.completeForward(ct)
 	}
@@ -399,6 +408,7 @@ func (l *lexer) scanTok(lval *yySymType) int {
 	}
 	if tok == int('}') {
 		l.packClosed = l.pack // for the struct that ends here, if one does
+		l.msClosed = l.ms
 	}
 	return tok
 }
@@ -514,7 +524,7 @@ func (l *lexer) lex(lval *yySymType) int {
 			if !l.skipComment() {
 				return 0
 			}
-		case c == '#' && (l.lineMarker() || l.packPragma() || l.visibilityPragma() || l.targetPragma() || l.symbolPragma()):
+		case c == '#' && (l.lineMarker() || l.packPragma() || l.msPragma() || l.visibilityPragma() || l.targetPragma() || l.symbolPragma()):
 		default:
 			goto scan
 		}

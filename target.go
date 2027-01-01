@@ -140,7 +140,6 @@ type codeArch interface {
 // codeInput is the code of one section.
 type codeInput struct {
 	tables *codeTables // shared by all sections of this translation unit
-	frames map[string]machoFrame
 	irp    *IRProgram
 	funcs  []*IRFunc
 	// local has the functions that a call reaches without a relocation: they
@@ -150,6 +149,8 @@ type codeInput struct {
 	// relocations and what a linker may make of them are the target's.
 	refs *symbolRefs
 	unit *asmUnit // the asm of the file, nil if there is none
+	// record asks for codeResult.funcs, which a debugger and an unwinder need.
+	record bool
 }
 
 // codeResult is the code of one section, or that of one routine of the linker.
@@ -166,6 +167,9 @@ type codeResult struct {
 	// refs are in the order of their offsets. The order of the symbols that the
 	// object writer makes for them follows from it.
 	refs []codeRef
+	// funcs are the functions in the order of their code, if codeInput.record asks
+	// for them.
+	funcs []codeFunc
 }
 
 // codeRef is a relocation, against a symbol of C.
@@ -281,6 +285,9 @@ type cfiFacts struct {
 	cfaReg    int64  // where a function starts, the CFA is this register
 	cfaOffset int64  // plus so much, and
 	start     []byte // what else the common entry says about it
+	// frameReg has the address that a function of C counts the places of its
+	// variables from (funcDebug).
+	frameReg int
 	// register is the number of the register that a word of the source names.
 	register func(s *asmScanner, word string) (int64, bool)
 }
@@ -323,6 +330,10 @@ type linkArch interface {
 	// classify says what a relocation type means, and relocName its name.
 	classify(rtype uint32) relocInfo
 	relocName(rtype uint32) string
+	// debugReloc is classify for a section that only a debugger reads, and no
+	// program loads: it can have types there that the linker takes nowhere else.
+	// All are plain: relocAbs, relocPC or relocDTPOff.
+	debugReloc(rtype uint32) relocInfo
 	// canApply reports whether the relocation at text[off:] can be applied in a
 	// form. The linker asks once, before it lays the output out, about a form
 	// that it would like: what then has no GOT slot gets none. It remembers the

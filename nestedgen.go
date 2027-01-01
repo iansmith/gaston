@@ -241,8 +241,9 @@ func (fn *IRFunc) has(name string) bool {
 }
 
 // linkNests finds the nested functions of p that need a chain, gives them the
-// slot for it, and the functions around them the trampolines that are used.
-func linkNests(p *IRProgram) {
+// slot for it, and the functions around them the trampolines that are used. It
+// returns the name of a function that needs one where there can be none, or "".
+func linkNests(p *IRProgram) (refused string) {
 	var fns []*IRFunc
 	byName := make(map[string]*nestInfo)
 	for _, fn := range p.Funcs {
@@ -318,15 +319,13 @@ func linkNests(p *IRProgram) {
 		fn.Locals = append(fn.Locals, IRLocal{Name: nestChain, Type: TypeUnsignedLong, Size: 8, Align: 8})
 		if addressed[in] {
 			if targetSystem.noTrampolines {
-				// A trampoline is code on the stack, and the stack of a program
-				// for macOS is never executable.
-				panic(layoutError{err: fmt.Errorf("the address of the nested function %s is taken, which is not supported for macOS: "+
-					"it uses a variable of the function around it, and is reached through code on the stack, which macOS does not run", sourceName(fn.Name))})
+				return in.name
 			}
 			in.parent.fn.addTrampoline(in)
 			p.ExecStack = true
 		}
 	}
+	return ""
 }
 
 // addTrampoline makes fn write the trampoline of the function in when it is
@@ -344,12 +343,7 @@ func (fn *IRFunc) addTrampoline(in *nestInfo) {
 		{Op: IRParam, Src1: end},
 		{Op: IRCall, Extra: clearCache, Src1: constAddr(2), Dst: temp("done"), TypeHint: TypeVoid},
 	}
-	fn.Quads = slices.Insert(fn.Quads, 1, code...) // behind IREnter
-	for i := range fn.Locals {
-		if l := &fn.Locals[i]; l.Dies > 0 {
-			l.Born, l.Dies = l.Born+len(code), l.Dies+len(code)
-		}
-	}
+	fn.insertQuads(1, code...) // behind IREnter
 }
 
 // noteStackFlags returns the flags of the section .note.GNU-stack for p.

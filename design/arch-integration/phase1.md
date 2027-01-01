@@ -55,6 +55,15 @@ The implementation ends at `1fc6265c`. Validation was paused at the owner's requ
 - All six planted faults in the newly shared logic were detected. The first 29 historical faults were checked on an intermediate integration build, counting the repeated ADR fault at the active classifier. The control and 36 further mutations remain. Repeat on the final revision for sign-off.
 - Random seeds 21400–21599 yielded 177 matches and 23 reference timeouts. Repeat with less contention. The crash sweep and real package builds were interrupted. Rerun the full suite with the fetched inputs, including the package tests. No tracked baseline was changed.
 
+## Merge of master on January 1, 2027
+
+Master at `3501ac54` is merged: `ms_struct`, the unwind tables of prologue and epilogue, and DWARF 5.
+
+- The debug writer and the linker's debug sections are neutral. The code generator returns `codeResult.funcs`, with places in bytes, if `codeInput.record` asks for them. `cfiFacts.frameReg` is the frame register, and `linkArch.debugReloc` gives the relocations of a section that only a debugger reads. The ARM64 half is `arm64debug.go`. `TestProbeDebug` has the same on the probe.
+- The root suite passed (936 passed, 62 skipped), as did the tests of `cmd` and `internal`.
+- 9,945 compilations of the tests, libc-test and a third of musl, for both systems and with `-g`, gave the objects of master except for 37 macOS objects. Those differ because `va_list` on macOS is a `char *` here, as Apple has it, and a structure of one pointer on master. With the structure put back, all are identical.
+- The open checks above are still open, and now apply to the merged revision.
+
 ```sh
 export LLVM_DISABLE_SYMBOLIZATION=1 DEBUGINFOD_URLS=""
 go run ./cmd/checkall -j 4 -total 12 -buildsys -randprog 21400-21599

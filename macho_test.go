@@ -310,8 +310,9 @@ func TestMacOSObjectFile(t *testing.T) {
 		__const UNSIGNED l_.at0
 		__const UNSIGNED l_.at1
 		__compact_unwind UNSIGNED (__text) 4
-		__eh_frame SUBTRACTOR l_.eh_frame 3
+		__eh_frame SUBTRACTOR l_.eh_frame 4
 		__eh_frame UNSIGNED _main
+		__eh_frame UNSIGNED _maybe
 		__eh_frame UNSIGNED _twice
 		__eh_frame UNSIGNED _jump`), "\n") {
 		fields, n := strings.Fields(r), 1

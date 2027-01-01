@@ -33,6 +33,9 @@ func mergeGlobals(globals []IRGlobal) []IRGlobal {
 			keep, other = other, keep
 		}
 		keep.Align = max(keep.Align, other.Align)
+		if keep.Debug == nil || other.Debug != nil && other.Size > keep.Size && len(keep.InitData) == 0 {
+			keep.Debug = other.Debug // it has the bound
+		}
 		if len(keep.InitData) == 0 {
 			// An array without a bound has the size of at most one element.
 			keep.Size = max(keep.Size, other.Size)
@@ -113,6 +116,9 @@ func (l *lexer) funcLinkage(decls []*Node) {
 	}
 }
 
+// inlineSuffix ends the name of a local copy.
+const inlineSuffix = ".inline"
+
 // inlineCopy returns the name to call the function name by. If this file has
 // only an inline definition of it, that is a local copy, which is generated when
 // the first call needs it.
@@ -121,7 +127,7 @@ func (g *irGen) inlineCopy(name string) string {
 	if def == nil {
 		return name
 	}
-	copied := name + ".inline"
+	copied := name + inlineSuffix
 	if !g.funcNames[copied] {
 		g.funcNames[copied] = true
 		n := *def

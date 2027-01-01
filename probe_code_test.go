@@ -46,7 +46,13 @@ func (probeCodeArch) genCode(in *codeInput) (*codeResult, error) {
 	return in.generate(g)
 }
 
-func (g *probeGen) finishSection() (*codeResult, error) { return g.result() }
+func (g *probeGen) finishSection() (*codeResult, error) {
+	res, err := g.result()
+	if err == nil && g.in.record {
+		g.noteFuncs(res)
+	}
+	return res, err
+}
 
 func (g *probeGen) emitFunction(fn *IRFunc, label string, align int, far bool) (bool, error) {
 	g.function(fn, label, align)

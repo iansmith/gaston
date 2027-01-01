@@ -39,8 +39,8 @@ const int constant = 5;
 __attribute__((weak)) int stand_in(void) { return 0; }
 `)
 	b := file("b.c", "int stand_in(void) { return 1; }\nint function(void) { return 0; }\n")
-	run(gaston, "-c", "-o", a+".o", a)
-	run(gaston, "-c", "-o", b+".o", b)
+	run(gaston, "--target=aarch64-linux-gnu", "-c", "-o", a+".o", a)
+	run(gaston, "--target=aarch64-linux-gnu", "-c", "-o", b+".o", b)
 	run(gaston, "-ar", "-o", archive, a+".o", b+".o")
 
 	file("libc-symbols.txt", "same T\nnow_strong W\narray B\nbig B\nconstant R\nstand_in T\nstand_in W\nfunction D\nabsent T\nabsent_too T\n")
@@ -110,7 +110,7 @@ func TestRepeatedMemberNames(t *testing.T) {
 	for _, sub := range []string{"malloc", "mallocng"} {
 		src := file(sub+"/a_long_object_name.c", "int in_"+sub+"(void) { return 0; }\n")
 		obj := strings.TrimSuffix(src, ".c") + ".o"
-		run(gaston, "-c", "-o", obj, src)
+		run(gaston, "--target=aarch64-linux-gnu", "-c", "-o", obj, src)
 		objs = append(objs, obj)
 	}
 	file("libc-symbols.txt", "in_malloc T\nin_mallocng T\n")

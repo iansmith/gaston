@@ -516,8 +516,8 @@ line markers give errors their lines.
 
 **Emitted and not.** Mapping symbols `$x` and `$d` in sections with code; `.eh_frame`
 from `.cfi_*`, `.debug_frame` where `.cfi_sections` asks for it; the `.file` name as
-a symbol of type FILE. `.loc` and numbered `.file` are checked and make no line table:
-gaston writes no debug information. `.arch`, `.cpu` and `.arch_extension` are
+a symbol of type FILE. `.loc` and numbered `.file` are checked and make no line table
+unless `-g` asks for debug information. `.arch`, `.cpu` and `.arch_extension` are
 checked against the known names and change nothing.
 
 **Verified** against GNU as: every row over generated operands; random words that

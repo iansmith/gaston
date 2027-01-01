@@ -169,6 +169,9 @@ func (r *scopeResolver) block(n *Node) {
 			c.BlockLinked, c.NoPrior = true, r.hidden(c.Name)
 			r.link(c.Name)
 			r.hoisted = append(r.hoisted, c)
+			if debugInfo {
+				n.notes().externs = append(n.notes().externs, c)
+			}
 			continue
 		}
 		if c != nil && c.Kind == KindFunDecl && c.Nest != nil {

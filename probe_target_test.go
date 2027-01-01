@@ -101,6 +101,17 @@ func (probeLink) classify(rtype uint32) relocInfo {
 	return relocInfo{}
 }
 
+// debugReloc has a place of 32 bits in another debug section besides.
+func (l probeLink) debugReloc(rtype uint32) relocInfo {
+	if rtype == rProbe32 {
+		return relocInfo{class: relocAbs, size: 4, align: 1, plain: true}
+	}
+	if info := l.classify(rtype); info.class == relocAbs || info.class == relocPC {
+		return info
+	}
+	return relocInfo{}
+}
+
 func (probeLink) relocName(rtype uint32) string {
 	if rtype < rProbeCount {
 		return "R_PROBE_" + probeRelocNames[rtype]
@@ -534,7 +545,7 @@ func (probeAsm) nops(_ uint64, n int) []byte { return probeNops(n) }
 
 // A call pushes the address where the function returns to: the CFA is above it.
 func (probeAsm) cfi() *cfiFacts {
-	return &cfiFacts{codeAlign: 1, dataAlign: -8, column: 8, cfaReg: probeSP, cfaOffset: 8, start: []byte{0x80 | 8, 1},
+	return &cfiFacts{codeAlign: 1, dataAlign: -8, column: 8, cfaReg: probeSP, cfaOffset: 8, frameReg: probeFP, start: []byte{0x80 | 8, 1},
 		register: func(_ *asmScanner, word string) (int64, bool) {
 			r, ok := probeRegister(word)
 			return int64(r), ok

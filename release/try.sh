@@ -8,6 +8,12 @@
 # gaston makes the same bytes on every host, so the lines of the packages of
 # one release are the same. On arm64 Linux the programs are run as well.
 #
+# On a Mac with Apple silicon the package then makes programs for the Mac,
+# which is what it does there when a command names no target: a program, a
+# library and a program that uses it, a plug-in and a program that loads it,
+# and a program of C and assembly with threads. They are run. This needs the
+# SDK of macOS, which Xcode or its command line tools install.
+#
 # TRY_EMULATOR=qemu-x86_64 runs the package's gaston in an emulator, for the
 # x86-64 package on an arm64 host.
 #
@@ -33,7 +39,9 @@ tar -xzf "$PKG"
 SYSROOT=$WS/$NAME/lib/gaston/musl-sysroot
 gaston() { ${TRY_EMULATOR:-} "$WS/$NAME/bin/gaston" "$@"; }
 
-got=$(gaston --version | head -1)
+unset GASTON_TARGET
+got=$(gaston --version)
+got=$(printf '%s\n' "$got" | head -1)
 say "$(uname -s) $(uname -m): $got"
 case $got in *"$VERSION"*) ;; *) die "--version does not say $VERSION: $got" ;; esac
 
@@ -93,7 +101,9 @@ void report(void);
 extern __thread int last;
 
 int main(void) {
-    printf("%d %d\n", area(3, 4), area(5, 6));
+    int first = area(3, 4);
+    int second = area(5, 6);
+    printf("%d %d\n", first, second);
     report();
     return last == 30 ? 0 : 1;
 }
@@ -138,11 +148,13 @@ int main(void) {
 END
 
 # Names without a directory: nothing of this machine is in what is made.
+# These are Linux programs on every host: -musl asks for one, and so does the
+# name of the target, which a Mac needs where there is no -musl.
 gaston -musl -c hello.c -o hello.o
 gaston -musl hello.o -o hello
 gaston -musl -s hello.c -o hello-stripped
 gaston -musl -static-pie -fPIE hello.c -o hello-static-pie
-gaston plain.c -o plain
+gaston --target=aarch64-linux-gnu plain.c -o plain
 gaston -musl -fPIC -c shape.c -o shape.o
 gaston -musl -shared shape.o -o libshape.so
 gaston -musl -fPIE -pie user.c -L. -lshape -o user
@@ -151,21 +163,22 @@ gaston -musl -pthread threads.c twice.o -o threads
 PRODUCTS="hello.o hello hello-stripped hello-static-pie plain shape.o libshape.so user twice.o threads"
 
 if command -v sha256sum >/dev/null 2>&1; then
-	digest() { sha256sum "$1" | cut -d' ' -f1; }
+	digest() { sha256sum "$1"; }
 else
-	digest() { shasum -a 256 "$1" | cut -d' ' -f1; }
+	digest() { shasum -a 256 "$1"; }
 fi
 for f in $PRODUCTS; do
 	[ -s "$f" ] || die "$f was not made"
-	echo "$f $(digest "$f")"
+	sum=$(digest "$f")
+	echo "$f ${sum%% *}"
 done
 
+expect() { # expect WANT COMMAND...
+	want=$1; shift
+	out=$("$@") || die "$* exits with $?"
+	[ "$out" = "$want" ] || die "$* prints '$out', not '$want'"
+}
 if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ]; then
-	expect() { # expect WANT COMMAND...
-		want=$1; shift
-		out=$("$@") || die "$* exits with $?"
-		[ "$out" = "$want" ] || die "$* prints '$out', not '$want'"
-	}
 	expect "hello -5 20.236 6" ./hello
 	expect "try -5 20.236 6" ./hello-stripped try
 	expect "hello -5 20.236 6" ./hello-static-pie
@@ -173,8 +186,62 @@ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ]; then
 	expect "12 30
 area was called 2 times, last 30" "$SYSROOT/lib/ld-musl-aarch64.so.1" --library-path . ./user
 	expect "total 20, mine 0" ./threads
-	say "the programs run and print what they should"
+	say "the Linux programs run and print what they should"
 else
-	say "not arm64 Linux: the programs are not run here"
+	say "not arm64 Linux: the Linux programs are not run here"
+fi
+
+if [ "$NAME" = "gaston-$VERSION-macos-arm64" ]; then
+	[ "$(uname -sm)" = "Darwin arm64" ] || die "the Mac trial requires Apple silicon"
+	# The default target must produce native Mac programs.
+	mkdir mac
+	cd mac
+	cat > twice.S <<'END'
+#define RESULT w0
+	.text
+	.globl	_twice
+	.p2align	2
+_twice:
+	add	RESULT, w0, w0
+	ret
+END
+	cat > plugin.c <<'END'
+int area(int, int);
+
+int answer(void) { return area(6, 7); }
+END
+	cat > loads.c <<'END'
+#include <dlfcn.h>
+#include <stdio.h>
+
+int area(int w, int h) { return w * h; }
+
+int main(void) {
+    void *plugin = dlopen("./plugin.bundle", RTLD_NOW);
+    if (!plugin) {
+        printf("%s\n", dlerror());
+        return 1;
+    }
+    int (*answer)(void) = (int (*)(void))dlsym(plugin, "answer");
+    printf("the plug-in says %d\n", answer ? answer() : -1);
+    return dlclose(plugin);
+}
+END
+	got=$(gaston -dumpmachine)
+	case $got in arm64-apple-darwin*) ;; *) die "on a Mac the target is $got, not the Mac" ;; esac
+	gaston ../hello.c -o hello
+	gaston -c ../shape.c -o shape.o
+	gaston -dynamiclib shape.o -install_name @rpath/libshape.dylib -o libshape.dylib
+	gaston ../user.c -L. -lshape -Wl,-rpath,@loader_path -o user
+	gaston -bundle -undefined dynamic_lookup plugin.c -o plugin.bundle
+	gaston loads.c -o loads
+	gaston -c twice.S -o twice.o
+	gaston -pthread ../threads.c twice.o -o threads
+	expect "hello -5 20.236 6" ./hello
+	expect "12 30
+area was called 2 times, last 30" ./user
+	expect "the plug-in says 42" ./loads
+	expect "total 20, mine 0" ./threads
+	say "the programs for the Mac run and print what they should"
 fi
 say "$NAME: ok"

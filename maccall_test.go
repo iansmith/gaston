@@ -128,6 +128,7 @@ func TestMacOSCallInterop(t *testing.T) {
 		"nameless",  // bit-fields without a name
 		"overalign", // bit-fields of a type that is aligned beyond its size
 		"packalign", // bit-fields with an alignment of their own under #pragma pack
+		"msstruct",  // the Microsoft layout of bit-fields
 	} {
 		t.Run(name, func(t *testing.T) {
 			macInterop(t, ccs, "testdata/mac/"+name+"_caller.c", "testdata/mac/"+name+"_callee.c")

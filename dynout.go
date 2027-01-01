@@ -1302,12 +1302,19 @@ func (l *dynLinker) write() error {
 	for _, o := range l.secs {
 		header(o)
 	}
-	// And what no segment loads: the symbol table and the headers themselves.
+	// And what no segment loads: what a debugger reads, the symbol table and the headers themselves.
 	var symbols *outSymtab
 	if l.keepSyms != symNone {
 		symbols = &outSymtab{syms: l.outSymbols(l.keepSyms), tlsStart: l.tlsStart}
 	}
-	tail, shoff, shnum, shstrndx := fileTail(headers, names, symbols, fileEnd)
+	var debug []*outDebug
+	if !l.noDebug {
+		debug = joinDebug(l.objs, func(obj *objFile, i int) (uint64, bool) {
+			s := l.bySym[obj][i]
+			return l.addr(s), s != nil && s.here()
+		}, l.tlsStart)
+	}
+	tail, shoff, shnum, shstrndx := fileTail(headers, names, debug, symbols, fileEnd)
 
 	file64 := elf.Header64{
 		Type: uint16(elf.ET_DYN), Machine: uint16(tgt.machine), Version: uint32(elf.EV_CURRENT),

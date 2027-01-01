@@ -51,6 +51,31 @@ func (arm64Link) classify(rtype uint32) relocInfo {
 	return info
 }
 
+// rAArch64TLSDTPRel64 (R_AARCH64_TLS_DTPREL64) is how far a thread-local
+// variable is from the start of the storage of its file.
+const rAArch64TLSDTPRel64 = 1029
+
+func (arm64Link) debugReloc(rtype uint32) relocInfo {
+	plain := func(class relocClass, size uint64) relocInfo {
+		return relocInfo{class: class, size: size, align: 1, plain: true}
+	}
+	switch rtype {
+	case rAArch64Abs64:
+		return plain(relocAbs, 8)
+	case uint32(elf.R_AARCH64_ABS32):
+		return plain(relocAbs, 4)
+	case uint32(elf.R_AARCH64_ABS16):
+		return plain(relocAbs, 2)
+	case rAArch64TLSDTPRel64:
+		return plain(relocDTPOff, 8)
+	case uint32(elf.R_AARCH64_PREL64):
+		return plain(relocPC, 8)
+	case rAArch64Prel32:
+		return plain(relocPC, 4)
+	}
+	return relocInfo{}
+}
+
 // isTLSReloc reports whether a type of an object file is about thread-local
 // storage, whatever the model.
 func isTLSReloc(rtype uint32) bool { return rtype >= 512 && rtype <= 573 }

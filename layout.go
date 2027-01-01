@@ -66,6 +66,15 @@ func scalarSize(t TypeKind) (size int, ok bool) {
 
 var errTooLarge = errors.New("the type is larger than any object")
 
+// memSize is scalarSize of a kind that is a scalar.
+func memSize(kind TypeKind) int {
+	size, ok := scalarSize(kind)
+	if !ok {
+		panic(fmt.Sprintf("memory access of non-scalar kind %v", kind))
+	}
+	return size
+}
+
 // layoutOf returns the size and alignment of ct, or an error if ct is
 // incomplete. void has size 1, as in GNU C, so that void* arithmetic works.
 func layoutOf(ct *CType, defs map[string]*StructDef) (size, align int, err error) {
@@ -201,6 +210,7 @@ func typeOf(n *Node) *CType {
 	ct := n.CT
 	if ct == nil || ct.Kind != n.Type {
 		ct = flatCType(n.Type, n.Pointee, n.StructTag)
+		ct.named = n.named
 	}
 	if ct.Const != n.ReadOnly {
 		c := *ct
@@ -229,7 +239,7 @@ func fieldCType(f *StructField) *CType {
 // For a pointer to struct, StructTag holds the pointee's tag.
 func setType(n *Node, ct *CType) TypeKind {
 	n.Type, n.ReadOnly = ct.Kind, ct.Const
-	n.CT, n.Pointee, n.StructTag = nil, nil, ""
+	n.CT, n.Pointee, n.StructTag, n.named = nil, nil, "", ct.named
 	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
 	if ct.Align > 0 || ct.Volatile || ct.Restrict || ct.Atomic || ct.Alt || ct.said != nil || ct.Enum != "" {
 		n.CT = ct // the flat fields do not have these
@@ -366,6 +376,7 @@ func (sd *StructDef) bitAlignment(child *Node, align, pack int) int {
 // type without straddling one, the size rounded up to the alignment. The types
 // of all members are already in defs.
 func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *StructDef {
+	ms := targetSystem.msBitfields && n.MSStruct
 	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Own: n.Own, Align: 1}
 	pos, bit := 0, 0 // next free bit: bit 0-7 of byte pos
 	end := 0         // largest end offset
@@ -376,9 +387,24 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 
 	run := bitRun{sd: sd}
 	vm := vmLayout{sd: sd, n: n}
+	unitStart, unitSize, unitBits := 0, 0, 0
+	unitLive, sawBits, afterZero := false, false, false
+	lastUnitEnd := 0
+	closeUnit := func() {
+		if unitLive && !sd.IsUnion {
+			lastUnitEnd = unitStart + unitSize
+			pos, bit = unitStart+unitSize, 0
+			end = max(end, pos)
+			run.end(pos)
+		}
+		unitLive, unitBits = false, 0
+	}
 	for _, child := range n.Children {
 		sd.Variable = sd.Variable || variablyModified(typeOf(child), defs)
 		if vm.begun && !sd.IsUnion || sizeVarOf(typeOf(child), defs) != "" {
+			if ms {
+				closeUnit()
+			}
 			if !vm.begun {
 				at, _ := vm.begin(bytes(), child, defs) // place reports the error
 				run.end(at)
@@ -391,6 +417,13 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		packed := sd.IsPacked || child.IsPacked
 		if sd.IsUnion {
 			pos, bit = 0, 0
+		}
+
+		if ms {
+			if err := msMember(sd, n, child, defs, &pos, &end, &unitStart, &unitSize, &unitBits, &unitLive, &sawBits, &afterZero, &lastUnitEnd, &run, closeUnit); err != nil {
+				fail(child.Name, err)
+			}
+			continue
 		}
 
 		if child.BitWidth != 0 {
@@ -488,6 +521,9 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		pos, bit = off+size, 0
 		end = max(end, pos)
 	}
+	if ms {
+		closeUnit()
+	}
 	if n.Align > sd.Align {
 		sd.Align = n.Align
 	}
@@ -503,7 +539,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		first.IsPacked, first.Align = false, 0
 		sd.Transparent = true
 		tag := firstMemberTag(n.Name)
-		defs[tag] = buildStructDef(&Node{Kind: KindStructDef, Name: tag, Children: []*Node{&first}}, errs, defs)
+		defs[tag] = buildStructDef(&Node{Kind: KindStructDef, Name: tag, Children: []*Node{&first}, MSStruct: n.MSStruct, Pack: n.Pack}, errs, defs)
 	}
 	return sd
 }
@@ -514,4 +550,194 @@ func structSize(tag string, structDefs map[string]*StructDef) int {
 		return sd.mustSize()
 	}
 	return 0
+}
+
+// msAlign is the alignment of a member that is no bit-field under the
+// Microsoft layout: a type of the language is aligned to its size, so an
+// aligned typedef that asked for less does not reduce it. A structure keeps
+// the alignment of its own members.
+func msAlign(ct *CType, defs map[string]*StructDef) (size, align int, err error) {
+	size, align, err = layoutOf(ct, defs)
+	inner := ct
+	for inner != nil && inner.Kind == TypeIntArray {
+		inner = inner.Pointee
+	}
+	if inner == nil || inner.Align == 0 {
+		return size, align, err
+	}
+	_, natural, nerr := naturalLayout(inner, defs)
+	if nerr != nil {
+		return size, align, err
+	}
+	if inner.Align < natural && align < natural {
+		align = natural
+	}
+	return size, align, err
+}
+
+// msUnitAlign is the alignment of a storage unit of a bit-field: the size of
+// its type, or a stricter alignment of the member itself. An aligned typedef
+// does not change it. #pragma pack limits it, but a field of width zero is
+// not under that limit. packed is ignored.
+func msUnitAlign(child *Node, size, pack int, zero bool) int {
+	align := size
+	if child.Align > align {
+		align = child.Align
+	}
+	if !zero {
+		align = limitAlign(align, pack)
+	}
+	return max(align, 1)
+}
+
+// msZeroAlign places a bit-field of width zero. After a non-bit-field it is
+// ignored unless the member itself asks for an alignment. After a bit-field
+// it aligns what follows: from the current bit if the unit has the same size,
+// and from the end of the unit otherwise. #pragma pack does not limit that
+// alignment, and it raises the alignment of the record. A union ignores it
+// except that its size is then at least one.
+func msZeroAlign(sd *StructDef, child *Node, size int,
+	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits *bool,
+	lastUnitEnd *int, run *bitRun, closeUnit func()) {
+	if sd.IsUnion {
+		*end = max(*end, 1)
+		return
+	}
+	if !*sawBits {
+		if child.Align == 0 {
+			return
+		}
+		sd.Align = max(sd.Align, child.Align)
+		*pos = alignUp(*pos, child.Align)
+		*end = max(*end, *pos)
+		run.end(*pos)
+		return
+	}
+	align := msUnitAlign(child, size, 0, true)
+	sd.Align = max(sd.Align, align)
+	if *unitLive && *unitSize == size {
+		*lastUnitEnd = *unitStart + *unitSize
+		bit := alignUp(*unitStart*8+*unitBits, align*8)
+		*pos = bit / 8
+		*unitLive, *unitBits = false, 0
+		run.end(*pos)
+	} else {
+		closeUnit()
+		*pos = alignUp(*pos, align)
+		run.end(*pos)
+	}
+	*end = max(*end, *pos)
+	*sawBits = false
+}
+
+// msMember places one member of a struct or union with the Microsoft layout.
+func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
+	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits, afterZero *bool,
+	lastUnitEnd *int, run *bitRun, closeUnit func()) error {
+
+	if child.BitWidth != 0 {
+		size, ok := scalarSize(child.Type)
+		if !ok || size > 8 {
+			return fmt.Errorf("bit-field has a non-integer type")
+		}
+		width := child.BitWidth
+		if width > size*8 {
+			return fmt.Errorf("bit-field is wider than its type")
+		}
+		if width < 0 {
+			hadBits := *sawBits
+			msZeroAlign(sd, child, size, pos, end, unitStart, unitSize, unitBits, unitLive, sawBits, lastUnitEnd, run, closeUnit)
+			if hadBits {
+				*afterZero = true
+			}
+			return nil
+		}
+		align := msUnitAlign(child, size, n.Pack, false)
+		if !sd.IsUnion {
+			sd.Align = max(sd.Align, align)
+		}
+		// A bit-field does not raise the alignment of a union, and neither
+		// does an aligned attribute of one.
+		if sd.IsUnion {
+			*unitStart, *unitSize, *unitBits, *unitLive = 0, size, 0, true
+			*pos = 0
+		} else if !*unitLive || *unitSize != size || *unitBits+width > size*8 {
+			closeUnit()
+			*pos = alignUp(*pos, align)
+			// Under #pragma pack(1) a zero-width field can align the next
+			// unit to a byte that still lies inside the previous unit.
+			// Apple clang reports that aligned offset, then loads and
+			// stores the next unit at the previous unit's end, and cannot
+			// read the initializer it wrote. gaston places the unit at
+			// that end, so the layout, the initializer, the load and the
+			// store are one offset, and tinycc's packed TEST 6 dump
+			// matches Apple cc. pack(2) keeps clang's layout: tinycc and
+			// the Mac store dump use pack(1), and the layout test compares
+			// pack(2) with clang 18.
+			if n.Pack == 1 && *afterZero && *lastUnitEnd > *pos {
+				*pos = *lastUnitEnd
+			}
+			*afterZero = false
+			*unitStart, *unitSize, *unitBits, *unitLive = *pos, size, 0, true
+			run.end(*pos)
+			*run = bitRun{sd: sd, from: *pos, first: len(sd.Fields)}
+		}
+		f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: width, CT: typeOf(child)}
+		f.fixedOffset, f.BitOffset = *unitStart, *unitBits
+		if *unitStart%size != 0 {
+			f.IsPackedBits = true
+		}
+		*unitBits += width
+		*sawBits = true
+		*end = max(*end, *unitStart+*unitSize)
+		if child.Name != "" {
+			sd.Fields = append(sd.Fields, f)
+		}
+		return nil
+	}
+
+	if !sd.IsUnion {
+		closeUnit()
+	}
+	*sawBits = false
+	*afterZero = false
+	f := memberField(child)
+	var size, align int
+	var err error
+	if f.IsFlexArray {
+		if _, align, err = msAlign(fieldCType(&f).Pointee, defs); isRunTime(err) {
+			err = nil
+		}
+	} else {
+		size, align, err = msAlign(fieldCType(&f), defs)
+	}
+	if err != nil {
+		return err
+	}
+	if n.IsPacked || child.IsPacked {
+		align = 1
+	}
+	if child.Align > align {
+		align = child.Align
+	}
+	align = limitAlign(align, n.Pack)
+	if align > sd.Align {
+		sd.Align = align
+	}
+	off := 0
+	if !sd.IsUnion {
+		off = alignUp(*pos, align)
+	}
+	if size > math.MaxInt64-off-max(sd.Align, n.Align)+1 {
+		return errTooLarge
+	}
+	f.fixedOffset, f.fixedBytes = off, size
+	run.end(off)
+	sd.Fields = append(sd.Fields, f)
+	*run = bitRun{sd: sd, from: off + size, first: len(sd.Fields)}
+	if !sd.IsUnion {
+		*pos = off + size
+	}
+	*end = max(*end, off+size)
+	return nil
 }

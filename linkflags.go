@@ -21,10 +21,10 @@ var harmlessLink = map[string]string{
 	"build-id":    "the note identifies the file and does not change the program",
 	"gc-sections": "unused code stays, which only costs space", "no-gc-sections": "as it is",
 	"no-whole-archive": "as it is", "no-undefined": "an undefined symbol is an error already",
-	"strip-debug": "there is no debug information", "discard-locals": "the assembler's own symbols stay out already",
-	"X": "the assembler's own symbols stay out already",
-	"S": "there is no debug information", "export-dynamic": "there is no dynamic symbol table",
-	"E": "there is no dynamic symbol table", "O0": "no effect on behaviour", "O1": "no effect on behaviour",
+	"discard-locals": "the assembler's own symbols stay out already",
+	"X":              "the assembler's own symbols stay out already",
+	"export-dynamic": "there is no dynamic symbol table",
+	"E":              "there is no dynamic symbol table", "O0": "no effect on behaviour", "O1": "no effect on behaviour",
 	"O2": "no effect on behaviour", "eh-frame-hdr": "there is no unwind information",
 	"no-eh-frame-hdr": "as it is", "sort-common": "layout only", "warn-common": "diagnostics only",
 }
@@ -93,6 +93,8 @@ func (o *options) linkerOptions(args []string) error {
 			return fmt.Errorf("-r with '%s': not supported: the object keeps all its sections and symbols", arg)
 		case name == "strip-all" || name == "s":
 			o.strip = true // execsymtab.go
+		case name == "strip-debug" || name == "S":
+			o.stripDebug = true // debugsections.go
 		case name == "discard-all" || name == "x":
 			o.discardAll = true
 		case name == "EL":

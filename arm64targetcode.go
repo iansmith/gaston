@@ -27,7 +27,7 @@ func (arm64Code) genCode(in *codeInput) (*codeResult, error) {
 	cb.refs = in.refs
 	gen := &elfGen{
 		cb:             cb,
-		frames:         in.frames,
+		record:         in.record,
 		pendingParams:  make([]paramArg, 0, 8),
 		functionLayout: functionLayout{globalKind: tables.globalKind},
 		isObjMode:      true,

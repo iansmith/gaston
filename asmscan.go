@@ -3,7 +3,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -41,12 +44,15 @@ type asmSource struct {
 	name   string
 	text   string // without comments
 	pos    int
-	parent asmPos // where it was included or called
-	what   string // for messages: "macro m", "" for a file
-	marks  []asmLineMark
-	line0  int
+	parent asmPos        // where it was included or called
+	what   string        // for messages: "macro m", "" for a file
+	marks  []asmLineMark // in the order of their places
+	breaks []int         // where its lines end, once that is asked for
 	macro  *asmExpansion // the call that this is the text of
 	conds  int           // the .if that were open before
+	// Of .rept and .irp: where in the text of parent the body is, and how many
+	// lines it has here. lines is 0 for any other text.
+	body, lines int
 }
 
 // asmLineMark says that the line at off is another line of a file, as the
@@ -70,17 +76,39 @@ func (p asmPos) line() (string, int) {
 	if p.src == nil {
 		return "assembler", 0
 	}
-	file, line, from := p.src.name, 1, 0
-	for _, m := range p.src.marks {
-		if m.off > p.off {
-			break
-		}
-		line, from = m.line, m.off
-		if m.file != "" {
-			file = m.file
+	src := p.src
+	i := src.marksTo(p.off)
+	if i == 0 {
+		return src.name, 1 + src.linesTo(p.off)
+	}
+	m := src.marks[i-1]
+	return cmp.Or(m.file, src.name), m.line + src.linesTo(p.off) - src.linesTo(m.off)
+}
+
+// linesTo is how many lines of the text end before off.
+func (src *asmSource) linesTo(off int) int {
+	if src.breaks == nil {
+		src.breaks = []int{}
+		for i := range len(src.text) {
+			if src.text[i] == '\n' {
+				src.breaks = append(src.breaks, i)
+			}
 		}
 	}
-	return file, line + strings.Count(p.src.text[from:min(p.off, len(p.src.text))], "\n")
+	return sort.SearchInts(src.breaks, off)
+}
+
+// marksTo is how many marks are at off or before it.
+func (src *asmSource) marksTo(off int) int {
+	return sort.Search(len(src.marks), func(i int) bool { return src.marks[i].off > off })
+}
+
+// setLine says that the next line of the text is line n of file, for .line.
+func (src *asmSource) setLine(file string, n int) {
+	if src.pos <= len(src.text) && src.text[src.pos-1] == ';' {
+		n = max(n-1, 0) // what follows is still on this one
+	}
+	src.marks = slices.Insert(src.marks, src.marksTo(src.pos), asmLineMark{off: src.pos, file: file, line: n})
 }
 
 // blankAsmComments replaces the comments of text by blanks, so that offsets

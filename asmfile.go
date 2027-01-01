@@ -44,9 +44,10 @@ type assembler struct {
 	statements int  // 1 in an asm statement of it
 
 	directives map[string]asmDirective
-	local      string  // what the name of a label begins with that only its file sees
-	mac        *asmMac // what the text has for macOS, nil for Linux (asmmacho.go)
-	seq        int     // of the labels and instructions so far
+	local      string    // what the name of a label begins with that only its file sees
+	mac        *asmMac   // what the text has for macOS, nil for Linux (asmmacho.go)
+	seq        int       // of the labels and instructions so far
+	debug      *asmDebug // nil if no debug information is asked for (asmdebug.go)
 }
 
 type asmSectionAt struct {
@@ -466,6 +467,7 @@ type asmSym struct {
 	expr   *asmExpr
 	busy   bool // its expression is being evaluated
 	anon   bool // a place, or a numeric label: it has no name in the object
+	begins bool // it is the name of a section, and where that begins (nameSections)
 	called string
 
 	bind    elf.SymBind
@@ -506,7 +508,6 @@ func (a *assembler) symbol(name string) *asmSym {
 		s = &asmSym{asm: a, name: name}
 		a.symbols[name] = s
 		a.order = append(a.order, s)
-		// The name of a section, if nothing defines it, is its beginning.
 	} else if s.cfiOnly && !a.cfi.naming {
 		// Its place among the symbols is where it is named now.
 		s.cfiOnly = false
@@ -774,12 +775,14 @@ func (a *assembler) instruction(at int, insn asmInsn) *asmError {
 				return err
 			}
 			if len(fixes) == 0 {
+				a.noteLine()
 				a.emit(code)
 				return nil
 			}
 			break
 		}
 	}
+	a.noteLine()
 	a.seq++
 	f := &asmFixup{loc: a.loc(), pos: a.at, insn: insn, at: at, size: longest, seq: a.seq}
 	a.fixups = append(a.fixups, f)
@@ -834,9 +837,11 @@ func (a *assembler) finish() {
 			a.dumpPools()
 		}
 	}
+	a.nameSections()
 	a.final = true
 	a.layout()
 	a.finishCFI()
+	a.nameSections() // it may have made one
 	a.layout()
 	for _, l := range a.numeric {
 		l.next.kind = asmUndefined
@@ -886,6 +891,34 @@ func (a *assembler) finish() {
 	}
 	for _, sec := range a.sections {
 		slices.SortStableFunc(sec.out.relas, func(x, y relRela) int { return cmp.Compare(x.offset, y.offset) })
+	}
+}
+
+// nameSections makes the name of a section, if the text uses it and nothing
+// says what it is, a label where the section begins. On macOS no symbol has
+// such a name. What .globl, .weak or .local names is a symbol, and stays one.
+func (a *assembler) nameSections() {
+	if a.mac != nil {
+		return
+	}
+	for _, sec := range a.sections {
+		if s := a.symbols[sec.name]; s != nil && s.kind == asmUndefined && !s.bound && s.weakref == nil {
+			s.kind, s.loc, s.anon, s.begins = asmLabelSym, asmLoc{frag: sec.subs[0].frags[0]}, true, true
+		}
+	}
+}
+
+// orderFrags numbers the fragments of each section in the order of their
+// places.
+func (a *assembler) orderFrags() {
+	for _, sec := range a.sections {
+		n := 0
+		for _, sub := range sec.subs {
+			for _, f := range sub.frags {
+				f.order = n
+				n++
+			}
+		}
 	}
 }
 
@@ -1096,7 +1129,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, code []byte, r asmFix) 
 	}
 	if s.kind == asmLabelSym && local {
 		to := s.loc.frag.sec
-		if to.flags&elf.SHF_TLS == 0 && !info.thread && !info.slotAddend && (to.flags&elf.SHF_MERGE == 0 || n == 0) && s.typ != elf.STT_GNU_IFUNC {
+		if to.flags&elf.SHF_TLS == 0 && !info.thread && !info.slotAddend && (to.flags&elf.SHF_MERGE == 0 || n == 0 || s.begins) && s.typ != elf.STT_GNU_IFUNC {
 			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.rtype, section: to.out, addend: n + int64(s.loc.address())})
 			return nil
 		}
@@ -1294,16 +1327,26 @@ func (a *assembler) addTo(l *relLinker) {
 }
 
 // assembleObject assembles a source to the bytes of an object. The messages,
-// errors and warnings, are returned with or without it.
-func assembleObject(src *asmSource) ([]byte, string) {
+// errors and warnings, are returned with or without it. debug asks for debug
+// information.
+func assembleObject(src *asmSource, debug bool) ([]byte, string) {
 	a := newAssembler(targetSystem.format)
 	if a.mac != nil {
 		a.mac.file = true
 		a.begin(a.sec)
 	}
+	if debug {
+		a.forDebug(src.name)
+	}
 	a.options()
 	a.run(src)
+	if debug {
+		a.readyDebug()
+	}
 	a.finish()
+	if debug && !a.failed() {
+		a.makeDebug()
+	}
 	var out []byte
 	if !a.failed() {
 		l := &relLinker{}

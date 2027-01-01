@@ -74,6 +74,8 @@ func withProbe(f func()) {
 	keep(&saved, &useQuad)
 	keep(&saved, &warnOpts)
 	keep(&saved, &asmOpts)
+	keep(&saved, &debugInfo)
+	keep(&saved, &debugBrief)
 	keep(&saved, &probeOption)
 	keep(&saved, &defaultLibcDir)
 	keep(&saved, &runtimeHint)
@@ -157,7 +159,7 @@ func (b *probeBench) gaston(args ...string) (err error) {
 			if bad != nil {
 				return nil, errors.New(bad.msg)
 			}
-			out, messages := assembleObject(src)
+			out, messages := assembleObject(src, false)
 			if out == nil {
 				return nil, errors.New(messages)
 			}

@@ -67,7 +67,7 @@ var arm64Files = strings.Fields(`abi.go armfeature.go asmparse.go asmreloc.go as
 // shared driver. Keep this list explicit so new files are checked by default.
 func appleBackend(name string) bool {
 	switch name {
-	case "asmmacho.go", "macho.go", "machounwind.go", "maclddylib.go", "macldfixup.go", "macldobj.go", "macldout.go", "macldresolve.go", "macldrive.go", "macldsign.go", "macldtbd.go":
+	case "asmmacho.go", "macho.go", "machounwind.go", "maclddylib.go", "macldfixup.go", "macldobj.go", "macldout.go", "macldresolve.go", "macldrive.go", "macldsign.go", "macldtbd.go", "macldwarf.go":
 		return true
 	}
 	return false

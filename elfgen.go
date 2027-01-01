@@ -33,10 +33,18 @@ type elfGen struct {
 	unit       *asmUnit        // the assembler of the text in the file, nil if there is none
 	asms       []*asmText      // of the statements that go to it
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
-	// What an unwinder needs of each function, by its label (machounwind.go);
-	// framed is the frame of the one being made, which emitPrologue says.
-	frames map[string]machoFrame
-	framed machoFrame
+	// record asks for what a debugger and an unwinder need to know of each
+	// function: cb.funcs gets it. made is that of the one being generated.
+	record   bool
+	made     codeFunc
+	nextLine int   // the first of its funcDebug.lines that has no place yet (debugline.go)
+	quadAt   []int // with -g: where the code of each quad begins
+	// Where an asm statement of the function being made saved registers
+	// that it names, for the entry of the unwinder (#182).
+	asmSaves       []savedReg
+	asmPhase       int // 0 none, 1 saving, 2 in the statement, 3 restoring, 4 maybe another path
+	asmRestored    int
+	asmRestoreNeed int // restore sequences still to run: 1, or 1 and each stub of an asm goto
 }
 
 // newLabel returns a unique internal label for comparison temporaries.
@@ -97,14 +105,6 @@ func (g *elfGen) addImm(rd, rn, imm int) {
 		g.cb.emitMOVimm(regX17, int64(imm))
 		g.cb.emit(encADDext(rd, rn, regX17))
 	}
-}
-
-func memSize(kind TypeKind) int {
-	size, ok := scalarSize(kind)
-	if !ok {
-		panic(fmt.Sprintf("elfgen: memory access of non-scalar kind %v", kind))
-	}
-	return size
 }
 
 // loadMem loads an integer of the given kind, extended to 64 bits.
@@ -383,19 +383,24 @@ func (g *elfGen) emitAddSP(imm int) {
 }
 
 func (g *elfGen) emitEpilogue() {
+	g.lineOfEnd()
+	g.unwindEpilogueStart()
 	if g.fr.hasVLA {
 		// SP may have moved below FP due to VLA allocation.
 		// Restore SP = FP so the saved FP/LR are at [SP, #0].
 		g.cb.emit(encADDimm(regSP, regFP, 0))
 	}
 	g.cb.emit(encLDP(regFP, regLR, regSP, 0))
+	g.unwindAfterLDP()
 	if g.fr.align > 16 {
 		g.loadMem(TypeLong, regX16, regSP, g.fr.entrySP)
 		g.cb.emit(encADDimm(regSP, regX16, 0))
+		g.unwindAfterSPRestored()
 	} else {
-		g.emitAddSP(g.fr.frameSize)
+		g.unwindAddSP(g.fr.frameSize)
 	}
 	g.cb.emit(encRET())
+	g.unwindEpilogueEnd()
 }
 
 // ── IR quad emission ──────────────────────────────────────────────────────────
@@ -411,8 +416,10 @@ func (g *elfGen) emitFunction(fn *IRFunc, label string, align int, far bool) (bo
 		return true, nil
 	}
 	g.cb.funcEnds[label] = len(g.cb.instrs)
-	if g.frames != nil {
-		g.frames[label] = g.framed
+	if g.record {
+		g.made.end = g.here()
+		g.placeVars()
+		g.cb.funcs = append(g.cb.funcs, g.made)
 	}
 	return false, nil
 }
@@ -424,9 +431,18 @@ func (g *elfGen) genFuncBody(fn *IRFunc, label string) {
 	g.pendingParams = g.pendingParams[:0]
 
 	g.cb.defineLabel(label)
+	g.made = codeFunc{fn: fn, start: g.here()}
+	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
+	g.startLines(fn)
+	g.quadAt = g.quadAt[:0]
 
 	for i, q := range fn.Quads {
+		if fn.Debug != nil {
+			g.quadAt = append(g.quadAt, g.here())
+			g.lineBefore(i)
+		}
+		g.unwindBefore(q)
 		switch q.Op {
 		case IREnter:
 			// prologue already emitted
@@ -698,6 +714,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc, label string) {
 		case IRAsm:
 			if n := q.Src2.IVal; n > 0 {
 				g.asmText(&fn.Quads[i], g.asms[n-1])
+				g.unwindAfter(i, q)
 				continue
 			}
 			for i := 0; i < len(q.Extra); i += 4 {
@@ -820,6 +837,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc, label string) {
 				g.aggregateBase(q.Dst, 10)
 				g.load128(q.Src1, regX0, regX1)
 				g.cb.emit(encSTP(regX0, regX1, 10, 0))
+				g.unwindAfter(i, q)
 				continue
 			}
 			g.aggregateBase(q.Src1, 11)
@@ -941,6 +959,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc, label string) {
 		case IRFuncAddr:
 			if !q.Quiet && g.nestAddr(q.Extra, regX0) {
 				g.store(regX0, q.Dst)
+				g.unwindAfter(i, q)
 				continue
 			}
 			g.cb.emitAddr(regX0, addrOfFunc, funcLabel(q.Extra))
@@ -952,6 +971,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc, label string) {
 		case IRReturn:
 			g.emitReturn(q)
 		}
+		g.unwindAfter(i, q)
 	}
 }
 

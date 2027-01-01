@@ -91,7 +91,7 @@ func assembleUnit(pp *preprocessor, srcPath, raw, outPath string) string {
 	if bad != nil {
 		return bucketClass("assemble", bad.msg)
 	}
-	obj, messages := assembleObject(src)
+	obj, messages := assembleObject(src, false)
 	if obj == nil {
 		return bucketClass("assemble", messages)
 	}

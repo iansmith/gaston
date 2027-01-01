@@ -100,7 +100,8 @@ jobs:
         env:
           GASTON_REQUIRE_MAC: 1
           GASTON_APPLE_INPUTS: ${{ runner.temp }}/apple-inputs
-        run: go test -count=1 -run '^TestMacOS' -v .
+        shell: bash # a pipe fails if the tests do
+        run: go test -count=1 -run '^TestMacOS' -v . | tee "$RUNNER_TEMP/tests.log"
       # What ar, libtool and ld of this Mac made for the linker to read:
       # testdata/mac/ld/apple comes from here (testdata/mac/README.md).
       - uses: actions/upload-artifact@v7
@@ -109,6 +110,18 @@ jobs:
           name: apple-inputs
           path: ${{ runner.temp }}/apple-inputs
           if-no-files-found: warn
+      # The log of all tests is long, and readers of it show its end: the
+      # first 60 lines of each. So with what lldb cannot do, of which a test
+      # makes a note.
+      - name: What the failed tests said
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/tests.log" ] || exit 0
+          grep -A 40 'a limit of lldb: ' "$RUNNER_TEMP/tests.log" || true
+          awk 'NR == FNR { if ($1 " " $2 == "--- FAIL:") failed[$3] = 1; next }
+               /^=== RUN/ { show = $3 in failed ? 60 : 0 }
+               /^ *--- / { show = / FAIL: / }
+               show > 0 { print; show-- }' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/tests.log"
 
   # A group of packages to a job, for the time: the Macs have three
   # processors. What the reference built is kept from one run to the next,
@@ -221,7 +234,10 @@ jobs:
       - name: Sources
         run: sh third-party/programs/fetch.sh $SOURCES
       - name: Each program with the cc of the Mac and with gaston
-        run: go run ./cmd/progtest -macos -diff -o build/progtest/results-macos.txt
+        # The same cc-built LibTomCrypt test can take over two minutes
+        # on one run and finish within the limit on the next. Allow both
+        # compilers five minutes per step within the 30-minute job.
+        run: go run ./cmd/progtest -macos -timeout 5m -diff -o build/progtest/results-macos.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:

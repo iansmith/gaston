@@ -112,7 +112,7 @@ func asmNops(from uint64, n int) []byte {
 }
 
 var arm64CFI = cfiFacts{
-	codeAlign: 4, dataAlign: -8, column: 30, cfaReg: 31,
+	codeAlign: 4, dataAlign: -8, column: unwindRegX30, cfaReg: unwindRegSP, frameReg: unwindRegX29,
 	register: func(s *asmScanner, word string) (int64, bool) {
 		if r, ok := s.register(word); !ok {
 			return 0, false

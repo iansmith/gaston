@@ -3,12 +3,18 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
 // system.go describes the operating system, ABI and object format selected
 // for this command. The processor and its backends are defined in target.go.
+//
+// Which system a command means is chosen here too (chooseTarget): the one it
+// names, and without a name the system that gaston runs on, if it is a Mac
+// (GAST-161), and Linux anywhere else.
 
 // objectFormat is how an object file or a program is written.
 type objectFormat int
@@ -43,6 +49,10 @@ type system struct {
 	// attribute that asks for more than the limit does not move the field;
 	// gcc's rule moves it to the limit. clang's again.
 	packDropsBitAlign bool
+	// msBitfields: #pragma ms_struct and the attribute of that name ask for
+	// the Microsoft layout of bit-fields, which clang has for this target.
+	// gcc for AArch64 Linux ignores them, and so does gaston there.
+	msBitfields bool
 
 	// The calling convention where it leaves AAPCS64 (GAST-148; abi.go has
 	// what each means for an argument).
@@ -78,7 +88,7 @@ var linuxSystem = &system{name: "Linux", format: formatELF, wchar: TypeUnsignedI
 
 var macosSystem = &system{
 	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
-	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true, packDropsBitAlign: true,
+	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true, packDropsBitAlign: true, msBitfields: true,
 	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
 	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true, inlineAtomics: true,
 	alwaysPIC: true,
@@ -101,6 +111,25 @@ var macosELFSystem = func() *system {
 
 // targetSystem is the target of the command. parseArgs sets it.
 var targetSystem = linuxSystem
+
+// targetVariable is the environment variable that names the target of a
+// command that names none.
+const targetVariable = "GASTON_TARGET"
+
+// defaultTarget is the name of the target of a command that names none, ""
+// for Linux: what $GASTON_TARGET names, or on a Mac the Mac, as the cc of the
+// Mac makes programs for it (GAST-161). The variable is for whoever has
+// gaston make Linux programs on a Mac, as it did before it made programs for
+// macOS, with a build system that takes a compiler and no options.
+func defaultTarget() string {
+	if name := os.Getenv(targetVariable); name != "" {
+		return name
+	}
+	if runtime.GOOS == "darwin" {
+		return macosTargetName
+	}
+	return ""
+}
 
 // appleArch describes a processor supported by the macOS backend.
 type appleArch struct {
@@ -171,7 +200,7 @@ func supportedMacOS(v osVersion) error {
 func parseSystemName(name string) (sys *system, version *osVersion, musl bool, err error) {
 	unknown := func() (*system, *osVersion, bool, error) {
 		return nil, nil, false, fmt.Errorf("unknown target '%s': gaston makes programs for %s, "+
-			"%s and, not finished, %s", name, tgt.triple(false), tgt.triple(true), macosTargetName)
+			"%s and %s", name, tgt.triple(false), tgt.triple(true), macosTargetName)
 	}
 	if name == tgt.name || name == tgt.triple(true) || name == tgt.triple(false) {
 		return linuxSystem, nil, name == tgt.triple(true), nil
@@ -243,11 +272,10 @@ func parseSystemName(name string) (sys *system, version *osVersion, musl bool, e
 
 // targetOptions is what the command says about the target, as it was written.
 type targetOptions struct {
-	target   string // --target=, -target
-	arch     string // -arch
-	minArg   string // -mmacos-version-min=13.0, the whole option
-	min      osVersion
-	wasGiven bool // one of them was
+	target string // --target=, -target
+	arch   string // -arch
+	minArg string // -mmacos-version-min=13.0, the whole option
+	min    osVersion
 
 	// Where the headers of macOS are (sdk.go).
 	isysroot   string   // -isysroot
@@ -278,7 +306,6 @@ func (o *options) targetOption(arg string, take func() (string, error)) (bool, e
 	default:
 		return o.sdkOption(arg, take)
 	}
-	t.wasGiven = true
 	if err == nil && (arg == "-target" || arg == "--target" || strings.HasPrefix(arg, "--target=")) && t.target == "" {
 		err = fmt.Errorf("%s: no target named", arg)
 	}
@@ -290,16 +317,21 @@ func (o *options) targetOption(arg string, take func() (string, error)) (bool, e
 func (o *options) chooseTarget() error {
 	targetSystem, macosMin, macHeaders = linuxSystem, macosOldest, macSDK{}
 	t := &o.target
-	if !t.wasGiven {
-		if t.sdkArg != "" {
-			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
-		}
-		return nil
+	// A command that names no target has the default one. -musl asks for
+	// Linux whatever that is, as it did before gaston made programs for
+	// macOS: musl is a C library for Linux, and "gaston -musl" is how a
+	// Linux program was always asked for.
+	name, byDefault := t.target, false
+	if name == "" && !o.musl {
+		name, byDefault = defaultTarget(), true
 	}
 	var named *osVersion
-	if t.target != "" {
-		sys, version, musl, err := parseSystemName(t.target)
+	if name != "" {
+		sys, version, musl, err := parseSystemName(name)
 		if err != nil {
+			if byDefault {
+				return fmt.Errorf("%s: %w", targetVariable, err)
+			}
 			return err
 		}
 		targetSystem, named = sys, version
@@ -328,7 +360,7 @@ func (o *options) chooseTarget() error {
 		macosMin = *named
 		if t.minArg != "" && t.min != *named {
 			// As clang does: the name of the target has the last word.
-			o.note("%s ignored: the target '%s' names the version", t.minArg, t.target)
+			o.note("%s ignored: the target '%s' names the version", t.minArg, name)
 		}
 	case t.minArg != "":
 		if err := supportedMacOS(t.min); err != nil {
@@ -421,7 +453,7 @@ func (s *system) describe() string {
 	case s == macosELFSystem:
 		return "C compiler for " + tgt.apple.name + " macOS; this target is for tests, the code of macOS in ELF"
 	case s.macos:
-		return "C compiler for " + tgt.apple.name + " macOS; this target is not finished"
+		return "C compiler for " + tgt.apple.name + " macOS"
 	}
 	return "C compiler for " + tgt.title + " Linux"
 }

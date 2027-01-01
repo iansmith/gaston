@@ -64,6 +64,7 @@ type codeBuilder struct {
 	labels          map[string]int // label name → instruction index
 	labelLog        []string       // labels in the order they were defined
 	funcEnds        map[string]int // function label → index past its last instruction
+	funcs           []codeFunc     // the functions in their order, if elfGen.record asks for them
 	fixups          []branchFixup
 	addrRefs        []addrRef
 	addrUsed        map[string]bool  // variables whose address the code takes
@@ -355,7 +356,7 @@ func (cb *codeBuilder) alignCode(align int) {
 
 // result is the code of cb as the neutral parts take it.
 func (cb *codeBuilder) result() *codeResult {
-	res := &codeResult{align: 4, labels: map[string]uint64{}, ends: map[string]uint64{}, used: cb.addrUsed}
+	res := &codeResult{align: 4, labels: map[string]uint64{}, ends: map[string]uint64{}, used: cb.addrUsed, funcs: cb.funcs}
 	for _, w := range cb.instrs {
 		res.text = binary.LittleEndian.AppendUint32(res.text, w)
 	}

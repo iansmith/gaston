@@ -186,7 +186,7 @@ func assembleSizes(t *testing.T, text string) (*elf.File, string) {
 	if bad != nil {
 		t.Fatal(bad.msg)
 	}
-	object, messages := assembleObject(src)
+	object, messages := assembleObject(src, false)
 	if object == nil {
 		return nil, messages
 	}
