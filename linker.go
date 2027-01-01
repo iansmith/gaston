@@ -56,6 +56,7 @@ type objFile struct {
 	rodataRelas []lnkRela // .rela.rodata entries
 	dataRelas   []lnkRela // .rela.data entries
 	chunks      []*dataChunk
+	debug       []*debugSection // for a debugger (debugsections.go)
 
 	// Alignments the sections ask for (sh_addralign), 0 if there is no section.
 	textAlign, rodataAlign, dataAlign, bssAlign uint64
@@ -84,9 +85,10 @@ type lnkSym struct {
 	name    string
 	value   uint64 // byte offset within section (or 0 for SHN_UNDEF)
 	size    uint64
-	secName string     // ".text", ".rodata", ".data", ".bss", "COMMON", absSection, or "" for undef
-	dropped string     // set for a symbol of a section that is not linked (secName is ""): the section
-	chunk   *dataChunk // set for a symbol of a custom data section; secName is ".data"
+	secName string        // ".text", ".rodata", ".data", ".bss", "COMMON", absSection, or "" for undef
+	dropped string        // set for a symbol of a section that is not linked (secName is ""): the section
+	debug   *debugSection // set for a symbol of a debug section, which is dropped as far as the program goes
+	chunk   *dataChunk    // set for a symbol of a custom data section; secName is ".data"
 	binding elf.SymBind
 	typ     elf.SymType
 	vis     elf.SymVis
@@ -270,6 +272,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		chunk  *dataChunk
 	}
 	folds := make(map[uint16]foldInfo)
+	debug := make(map[int]*debugSection) // by section index
 	for i, sec := range f.Sections {
 		switch sec.Type {
 		case shtRelr, shtCrel, elf.SHT_SYMTAB_SHNDX:
@@ -278,6 +281,15 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		}
 		if sec.Name == ".note.GNU-stack" && sec.Flags&elf.SHF_EXECINSTR != 0 {
 			obj.execStack = true
+		}
+		if isDebugSection(sec) {
+			d, err := readDebugSection(sec)
+			if err != nil {
+				return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err)
+			}
+			obj.debug = append(obj.debug, d)
+			debug[i] = d
+			continue
 		}
 		// Notes describe the object to tools. The one that gcc marks as part of
 		// the program, .note.gnu.property, only enables optional checks.
@@ -431,6 +443,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				size:    size,
 				secName: secName,
 				dropped: dropped,
+				debug:   debug[int(shndx)],
 				chunk:   chunk,
 				binding: binding,
 				typ:     typ,
@@ -448,12 +461,13 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			unsupported("relocation section %s for section %d", sec.Name, sec.Info)
 			continue
 		}
-		if f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 {
-			continue // debug information and the like
+		dbg := debug[int(sec.Info)]
+		if f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 && (dbg == nil || sec.Type == elf.SHT_REL) {
+			continue // a comment and the like
 		}
 		target := standard[int(sec.Info)]
 		fi, folded := folds[uint16(sec.Info)]
-		if sec.Type == elf.SHT_REL || !folded && target != ".text" && target != ".rodata" && target != ".data" {
+		if sec.Type == elf.SHT_REL || dbg == nil && !folded && target != ".text" && target != ".rodata" && target != ".data" {
 			if sec.Size > 0 {
 				unsupported("relocation section %s", sec.Name)
 			}
@@ -477,6 +491,8 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			})
 		}
 		switch {
+		case dbg != nil:
+			dbg.relas = relas
 		case fi.chunk != nil:
 			fi.chunk.relas = relas
 		case target == ".text" || fi.target == ".text":
@@ -586,6 +602,8 @@ type linkOptions struct {
 	dyn *dynOptions
 	// keepSyms says which symbols the output names (execsymtab.go).
 	keepSyms symKeep
+	// noDebug leaves out the sections for a debugger (debugsections.go).
+	noDebug bool
 }
 
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives
@@ -1110,6 +1128,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 
 	// ── apply relocations ─────────────────────────────────────────────────
+	fileVA, fileOK := map[*objFile][]uint64{}, map[*objFile][]bool{} // for joinDebug
 	for _, obj := range objs {
 		// Per-file symbol addresses (includes locals for ABS64 of str lits).
 		fileSymVA := make([]uint64, len(obj.syms))
@@ -1125,6 +1144,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			fileSymVA[i] = weakInterposedVA(obj, sym, weakDef, symVA, va)
 			fileSymOK[i] = ok
 		}
+		fileVA[obj], fileOK[obj] = fileSymVA, fileSymOK
 		// resolve returns the address of the symbol a relocation refers to, and
 		// false if it has none, which it records for a strong reference.
 		resolve := func(rela lnkRela, section string) (uint64, bool, error) {
@@ -1299,7 +1319,13 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			tlsStart: dataBase + tls.start,
 		}
 	}
-	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), symbols, dataFileOff+totalData)
+	var debug []*outDebug
+	if !opts.noDebug {
+		if debug, result = joinDebug(objs, func(obj *objFile, i int) (uint64, bool) { return fileVA[obj][i], fileOK[obj][i] }); result != nil {
+			return result
+		}
+	}
+	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), debug, symbols, dataFileOff+totalData)
 
 	entryVA := uint64(0)
 	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {

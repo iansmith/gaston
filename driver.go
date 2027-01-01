@@ -59,6 +59,7 @@ type options struct {
 	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
 	relocatable   bool     // -r: the output is an object (relink.go)
 	strip         bool     // -s
+	stripDebug    bool     // -Wl,-S: no sections for a debugger
 	discardAll    bool     // -Wl,-x: no symbols that are local to a file
 	mapFile       string   // -Wl,-Map
 	linkStack     string   // -z execstack or noexecstack (nestedlink.go)

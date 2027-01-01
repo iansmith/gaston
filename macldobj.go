@@ -114,8 +114,7 @@ func machoZeroType(flags uint32) bool {
 	return k == machoSecZerofill || k == machoSecGBZerofill || k == machoSecTLVZerofill
 }
 
-// debug reports whether the section is for a debugger only. The linker of a
-// Mac copies none of them: a debugger reads them from the object files.
+// debug reports whether the section is for a debugger only (macldwarf.go).
 func (s *macSection) debug() bool { return s.flags&machoSecAttrDebug != 0 || s.seg == "__DWARF" }
 
 func (s *macSection) String() string { return s.seg + "," + s.name }

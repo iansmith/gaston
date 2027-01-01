@@ -32,8 +32,8 @@
 //
 // The sections of the object files are joined whole, in the order of the
 // command: nothing is merged (two equal string literals stay two) and nothing
-// that is not referred to is left out. What a debugger reads is not copied.
-// What the unwinder reads is made into one table (macldunwind.go).
+// that is not referred to is left out. What a debugger reads is a segment of
+// its own, __DWARF, before __LINKEDIT (macldwarf.go). What the unwinder reads is made into one table (macldunwind.go).
 //
 // A library that programs are linked with (-dylib) and a plug-in that a
 // program loads when it runs (-bundle) are the same file with three
@@ -205,7 +205,8 @@ type macImage struct {
 	exportOnly, exportNot macNameSet
 	linkedit              macOutSegment
 	edit                  macEdit
-	unwind                macUnwind // the table for the unwinder (macldunwind.go)
+	unwind                macUnwind       // the table for the unwinder (macldunwind.go)
+	debug                 []*macDebugPart // the objects with debug information (macldwarf.go)
 }
 
 const (
@@ -277,8 +278,8 @@ func macBuildProgram(link *macLink, opts macLinkOptions) (*macImage, []byte, err
 }
 
 // macLinked reports whether a section of an object file is part of the
-// program. What a debugger reads stays in the object files, as with the
-// linker of a Mac. So does __LD,__compact_unwind, whatever its attributes:
+// program as it is. What a debugger reads is joined in another way
+// (macldwarf.go). Not part of it is __LD,__compact_unwind, whatever its attributes:
 // the linker makes the table for the unwinder of it (macldunwind.go).
 func macLinked(s *macSection) bool { return !s.debug() && !s.is(machoCompactUnwind) }
 
@@ -393,6 +394,7 @@ func (im *macImage) collect() error {
 		im.tlvPtrs.sec = im.section("__DATA", "__thread_ptrs", machoSecTLVPointers)
 		im.tlvPtrs.sec.align, im.tlvPtrs.sec.size = macPtrLen, uint64(n)*macPtrLen
 	}
+	im.collectDebug()
 	for _, t := range []*macSlots{&im.stubs, &im.got, &im.tlvPtrs} {
 		if t.sec != nil && len(t.sec.parts) > 0 {
 			return fmt.Errorf("linker: %s: section %s is the linker's to make", t.sec.parts[0].obj.name(), t.sec)
@@ -531,6 +533,8 @@ func macSegmentRank(name string) int {
 		return 1
 	case "__DATA":
 		return 2
+	case machoDwarfSegment:
+		return 4
 	}
 	return 3
 }
@@ -570,6 +574,9 @@ func (im *macImage) layout() error {
 			seg := &macOutSegment{name: o.seg, prot: machoProtRead | machoProtWrite}
 			if o.seg == "__DATA_CONST" {
 				seg.flags = machoSegReadOnly
+			}
+			if o.seg == machoDwarfSegment {
+				seg.prot = machoProtRead
 			}
 			segs, i = append(segs, seg), len(segs)
 		}
@@ -761,6 +768,9 @@ func (im *macImage) fill() error {
 			}
 			im.fixups = append(im.fixups, macFixup{addr: at, target: addr})
 		}
+	}
+	if err := im.fillDebug(); err != nil {
+		return err
 	}
 	return im.fillUnwind()
 }
