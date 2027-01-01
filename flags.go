@@ -32,26 +32,27 @@ var (
 // debugAsked is a -g option that asks for debug information, with its level.
 var debugAsked = regexp.MustCompile(`^g(?:gdb|dwarf(?:-5)?)?([0-3])?$`)
 
-// pathMaps are the options that change the beginning of file names.
+// pathMaps are the options that change the beginning of file names, and where
+// what they say goes.
 var pathMaps = map[string][]*[]prefixMap{
-	"debug": {&debugPrefixes}, "macro": {&macroPrefixes}, "file": {&debugPrefixes, &macroPrefixes},
+	"fdebug": {&debugPrefixes}, "fmacro": {&macroPrefixes}, "ffile": {&debugPrefixes, &macroPrefixes},
 }
 
 // prefixMapOption handles -ffile-prefix-map=OLD=NEW and the two like it.
 func prefixMapOption(name string) (handled bool, err error) {
-	for what, maps := range pathMaps {
-		if value, ok := strings.CutPrefix(name, "f"+what+"-prefix-map="); ok {
-			from, to, ok := strings.Cut(value, "=")
-			if !ok {
-				return true, fmt.Errorf("invalid argument '%s' to '-f%s-prefix-map'", value, what)
-			}
-			for _, m := range maps {
-				*m = append(*m, prefixMap{from, to})
-			}
-			return true, nil
-		}
+	what, value, _ := strings.Cut(name, "-prefix-map=")
+	maps := pathMaps[what]
+	if maps == nil || what == name {
+		return false, nil
 	}
-	return false, nil
+	from, to, ok := strings.Cut(value, "=")
+	if !ok {
+		return true, fmt.Errorf("invalid argument '%s' to '-%s-prefix-map'", value, what)
+	}
+	for _, m := range maps {
+		*m = append(*m, prefixMap{from, to})
+	}
+	return true, nil
 }
 
 // oldDwarf reports whether arg, -gdwarf-N or the assembler's --gdwarf-N, asks

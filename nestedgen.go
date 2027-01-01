@@ -351,13 +351,7 @@ func (fn *IRFunc) addTrampoline(in *nestInfo) {
 		{Op: IRParam, Src1: end},
 		{Op: IRCall, Extra: cacheNames[0], Src1: constAddr(2), Dst: temp("done"), TypeHint: TypeVoid},
 	}
-	fn.Quads = slices.Insert(fn.Quads, 1, code...) // behind IREnter
-	fn.Debug.inserted(1, len(code))
-	for i := range fn.Locals {
-		if l := &fn.Locals[i]; l.Dies > 0 {
-			l.Born, l.Dies = l.Born+len(code), l.Dies+len(code)
-		}
-	}
+	fn.insertQuads(1, code...) // behind IREnter
 }
 
 // noteStackFlags returns the flags of the section .note.GNU-stack for p.

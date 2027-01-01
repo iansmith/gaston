@@ -422,7 +422,7 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 	defer g.endLives(g.beginLives(&g.lives.stmt))
 	{
 		g.pos = child.Pos
-		g.fn.Debug.begin()
+		defer g.fn.Debug.finish(g.fn.Debug.begin())
 		if child.Kind == KindStructDef {
 			// Inline struct/union type defined inside a function body.
 			var defErrs []string // reported by semcheck
@@ -509,8 +509,9 @@ func (g *irGen) genStmt(n *Node) {
 	if n.Pos.line > 0 {
 		g.pos = n.Pos
 	}
-	g.fn.Debug.begin()
+	begun := g.fn.Debug.begin()
 	g.stmt(n)
+	g.fn.Debug.finish(begun)
 	g.pos = outer // what follows is of the statement that n is in; not on a panic, as in genExpr
 }
 

@@ -796,19 +796,20 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 					return nil, fmt.Errorf("the object file for macOS: an address in section %s, which has nothing", f.Sections[es.Section].Name)
 				}
 				rtype, addend = rtype&^rMachLocal, 0
-			} else if sec.flags&machoSecAttrDebug != 0 {
-				// For a debugger. A distance in another debug section is
-				// a number, as the linker of a Mac joins no such
-				// sections; an address is to a section, which makes no
-				// symbol.
+			} else if sec.seg == machoDwarfSegment {
+				// A distance in another debug section is a number, as the
+				// linker of a Mac joins no such sections; an address is to
+				// a section, which makes no symbol.
 				to, into, ok := place(int(es.Section), uint64(addend))
 				switch {
 				case !ok:
 					return nil, fmt.Errorf("the object file for macOS: an address in section %s, which has nothing", f.Sections[es.Section].Name)
-				case to.flags&machoSecAttrDebug != 0:
+				case rtype == elf.R_AARCH64_ABS32 && to.seg == machoDwarfSegment:
 					binary.LittleEndian.PutUint32(sec.data[at:], uint32(into))
-				default:
+				case rtype == elf.R_AARCH64_ABS64 && to.seg != machoDwarfSegment:
 					sec.relocs = append(sec.relocs, machoReloc{addr: uint32(at), length: 3, typ: machoRelUnsigned, to: to, at: into})
+				default:
+					return nil, fmt.Errorf("the object file for macOS: relocation %v to section %s in section %s", rtype, f.Sections[es.Section].Name, sec.name)
 				}
 				continue
 			} else {

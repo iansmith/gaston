@@ -74,7 +74,6 @@ func (o *debugOut) length() (end func()) {
 
 // debugWriter is the debug information of a file while it is made.
 type debugWriter struct {
-	unit    *unitDebug
 	secs    [dwarfSecs]debugOut
 	strings [dwarfSecs]map[string]uint64 // where a string is in dwarfStr and dwarfLineStr
 	abbrevs map[string]uint64            // the codes, by what the table has of them
@@ -240,7 +239,7 @@ func (w *debugWriter) dir(name string) uint64 {
 // debugSections makes the debug sections of a file whose sections of code are
 // codes.
 func debugSections(unit *unitDebug, codes []*codeBuilder) []*debugOut {
-	w := &debugWriter{unit: unit, abbrevs: map[string]uint64{}, files: map[string]uint64{}, dirs: map[string]uint64{}}
+	w := &debugWriter{abbrevs: map[string]uint64{}, files: map[string]uint64{}, dirs: map[string]uint64{}}
 	for i := range w.secs {
 		w.secs[i].sec = dwarfSec(i)
 	}
@@ -291,9 +290,9 @@ func debugSections(unit *unitDebug, codes []*codeBuilder) []*debugOut {
 // one after C11.
 func dwarfLanguage() uint64 {
 	switch {
-	case cStd.version == "", cStd.version == "199409L":
+	case cStd.version < c99:
 		return 0x01 // C89
-	case cStd.version == "199901L":
+	case cStd.version < c11:
 		return 0x0c // C99
 	}
 	return 0x1d // C11
@@ -351,13 +350,13 @@ func (w *debugWriter) ranges(cu *die, codes []*codeBuilder) {
 
 // function adds the entry of a function in the section of code sec.
 func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
-	d := cu.child(dwTagSubprogram)
-	d.string(dwAtName, fn.name)
-	if fn.fn.Name != fn.name {
+	d, said := cu.child(dwTagSubprogram), fn.fn.Debug
+	d.string(dwAtName, said.name)
+	if fn.fn.Name != said.name {
 		d.string(dwAtLinkageName, fn.fn.Name)
 	}
-	d.num(dwAtDeclFile, dwFormUdata, w.file(fn.decl.file))
-	d.num(dwAtDeclLine, dwFormUdata, uint64(max(fn.decl.line, 0)))
+	d.num(dwAtDeclFile, dwFormUdata, w.file(said.decl.file))
+	d.num(dwAtDeclLine, dwFormUdata, uint64(max(said.decl.line, 0)))
 	if !fn.fn.IsStatic {
 		d.flag(dwAtExternal)
 	}
@@ -375,18 +374,18 @@ const (
 // lines writes the table of lines: for each function a sequence of its own,
 // so that a linker may move or drop one.
 func (w *debugWriter) lines(codes []*codeBuilder) {
-	var prog debugOut
-	for i, cb := range codes {
+	for _, cb := range codes {
 		for _, fn := range cb.funcs {
-			w.lineSequence(&prog, i, fn)
+			for _, l := range fn.lines {
+				w.file(l.file) // the table of files comes first
+			}
 		}
 	}
 	out := &w.secs[dwarfLine]
 	end := out.length()
 	out.u16(5)
 	out.byte(8, 0)
-	header := len(out.data)
-	out.u32(0)
+	endHeader := out.length()
 	lineBase := lineBase
 	out.byte(4, 1, 1, byte(lineBase), lineRange, lineOpBase)
 	out.byte(0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1) // how many operands each has
@@ -401,12 +400,12 @@ func (w *debugWriter) lines(codes []*codeBuilder) {
 		out.place(w.stringAt(dwarfLineStr, f.name))
 		out.uleb(f.dir)
 	}
-	binary.LittleEndian.PutUint32(out.data[header:], uint32(len(out.data)-header-4))
-	for _, r := range prog.relas {
-		r.off += uint64(len(out.data))
-		out.relas = append(out.relas, r)
+	endHeader()
+	for i, cb := range codes {
+		for _, fn := range cb.funcs {
+			w.lineSequence(out, i, fn)
+		}
 	}
-	out.byte(prog.data...)
 	end()
 }
 

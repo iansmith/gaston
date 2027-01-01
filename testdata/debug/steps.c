@@ -26,7 +26,7 @@ int main(void)
     int i;
     for (i = 0; i < 3;) {
         list = push(list, i);
-        i++;
+        i++; ; int unused;
     }
     while (list) {
         if (list->v == 1)

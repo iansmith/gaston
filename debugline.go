@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -74,10 +75,19 @@ type quadLine struct {
 	linePos
 }
 
-// begin notes that a statement begins.
-func (d *funcDebug) begin() {
+// begin notes that a statement begins, for finish at its end.
+func (d *funcDebug) begin() (outer bool) {
 	if d != nil {
-		d.pending = true
+		outer, d.pending = d.pending, true
+	}
+	return outer
+}
+
+// finish ends a statement. One that has no code, such as a declaration, leaves
+// it to the statement around it whether that has begun.
+func (d *funcDebug) finish(outer bool) {
+	if d != nil && d.pending {
+		d.pending = outer
 	}
 }
 
@@ -112,14 +122,20 @@ func (d *funcDebug) note(i int, q Quad, pos srcPos) {
 	d.label = false
 }
 
-// inserted says that n quads were put in front of the one with the number i.
-func (d *funcDebug) inserted(i, n int) {
-	if d == nil {
-		return
+// insertQuads puts code in front of the quad with the number at, which has to
+// be before the life of every local, and moves what counts the quads.
+func (fn *IRFunc) insertQuads(at int, code ...Quad) {
+	fn.Quads = slices.Insert(fn.Quads, at, code...)
+	for i := range fn.Locals {
+		if l := &fn.Locals[i]; l.Dies > 0 {
+			l.Born, l.Dies = l.Born+len(code), l.Dies+len(code)
+		}
 	}
-	for j := range d.lines {
-		if d.lines[j].quad >= i {
-			d.lines[j].quad += n
+	if d := fn.Debug; d != nil {
+		for i := range d.lines {
+			if d.lines[i].quad >= at {
+				d.lines[i].quad += len(code)
+			}
 		}
 	}
 }
@@ -127,7 +143,6 @@ func (d *funcDebug) inserted(i, n int) {
 // codeFunc is a function in the code of a codeBuilder; places are numbers of
 // instructions.
 type codeFunc struct {
-	*funcDebug
 	fn         *IRFunc
 	start, end int
 	lines      []codeLine
@@ -155,13 +170,12 @@ func (g *elfGen) startLines(fn *IRFunc) {
 func (g *elfGen) lineBefore(i int) {
 	lines := g.fn.Debug.lines
 	for ; g.nextLine < len(lines) && lines[g.nextLine].quad <= i; g.nextLine++ {
-		at := codeLine{at: len(g.cb.instrs), linePos: lines[g.nextLine].linePos}
-		if last := &g.lines[len(g.lines)-1]; last.at == at.at && len(g.lines) > 1 {
-			at.body = last.body
-			*last = at
-			continue
+		at, pos := len(g.cb.instrs), lines[g.nextLine].linePos
+		if last := &g.lines[len(g.lines)-1]; last.at == at {
+			last.linePos = pos
+		} else {
+			g.lines = append(g.lines, codeLine{at: at, linePos: pos})
 		}
-		g.lines = append(g.lines, at)
 	}
 }
 
@@ -197,6 +211,5 @@ func (g *irGen) newFuncDebug(n *Node) *funcDebug {
 	if g.prog.Debug == nil || g.complexHelpers[n.Name] {
 		return nil
 	}
-	name, _, _ := strings.Cut(n.Name, ".") // a nested function has a number too
-	return &funcDebug{name: name, decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace)}
+	return &funcDebug{name: writtenName(n.Name), decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace)}
 }

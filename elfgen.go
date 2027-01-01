@@ -861,7 +861,7 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 		g.frames[label] = g.framed
 	}
 	if fn.Debug != nil {
-		g.cb.funcs = append(g.cb.funcs, codeFunc{fn.Debug, fn, g.cb.labels[label], len(g.cb.instrs), slices.Clone(g.lines)})
+		g.cb.funcs = append(g.cb.funcs, codeFunc{fn: fn, start: g.cb.labels[label], end: len(g.cb.instrs), lines: slices.Clone(g.lines)})
 	}
 	return nil
 }
