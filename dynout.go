@@ -1350,7 +1350,7 @@ func (l *dynLinker) write() error {
 		debug = joinDebug(l.objs, func(obj *objFile, i int) (uint64, bool) {
 			s := l.bySym[obj][i]
 			return l.addr(s), s != nil && s.here()
-		})
+		}, l.tlsStart)
 	}
 	tail, shoff, shnum, shstrndx := fileTail(headers, names, debug, symbols, fileEnd)
 

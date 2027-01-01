@@ -461,7 +461,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			continue
 		}
 		if d := debug[int(sec.Info)]; d != nil {
-			d.relaSec = sec
+			d.relaSecs = append(d.relaSecs, sec)
 			continue
 		}
 		if f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 {
@@ -1335,7 +1335,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 	var debug []*outDebug
 	if !opts.noDebug {
-		debug = joinDebug(objs, symAddr)
+		debug = joinDebug(objs, symAddr, dataBase+tls.start)
 	}
 	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), debug, symbols, dataFileOff+totalData)
 

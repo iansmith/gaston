@@ -251,13 +251,17 @@ func TestDebugSectionsUnread(t *testing.T) {
 		{"a type", 8, uint32(elf.R_AARCH64_CALL26), "unsupported relocation type R_AARCH64_CALL26"},
 		{"a symbol", 12, 1 << 20, "against symbol 1048576"},
 		{"an alignment", 0, 0, "the alignment 1099511627776"},
+		{"a section of relocations", 0, 0, "without addends"},
 	} {
 		data := slices.Clone(whole)
-		if at := rela.Offset + tt.at; tt.name != "an alignment" {
-			binary.LittleEndian.PutUint32(data[at:], tt.value)
-		} else {
-			shoff := binary.LittleEndian.Uint64(data[0x28:])
-			binary.LittleEndian.PutUint64(data[shoff+uint64(rela.Info)*64+48:], 1<<40)
+		header := func(i int) []byte { return data[binary.LittleEndian.Uint64(data[0x28:])+uint64(i)*64:] }
+		switch tt.name {
+		case "an alignment":
+			binary.LittleEndian.PutUint64(header(int(rela.Info))[48:], 1<<40)
+		case "a section of relocations":
+			binary.LittleEndian.PutUint32(header(slices.Index(f.Sections, rela))[4:], uint32(elf.SHT_REL))
+		default:
+			binary.LittleEndian.PutUint32(data[rela.Offset+tt.at:], tt.value)
 		}
 		if err := os.WriteFile(path, data, 0o666); err != nil {
 			t.Fatal(err)
@@ -286,13 +290,30 @@ func TestDebugSectionsOther(t *testing.T) {
 	dir := t.TempDir()
 	for name, src := range map[string]string{
 		"a.s": ".globl main\nmain: mov w0, #0\nret\n.section .debug_info.dwo,\"e\",%progbits\n.word 1\n" +
-			".section .debug_other,\"\",%progbits\n.word big\n.word 7\n",
+			".section .debug_other,\"\",%progbits\n.word big\n.word 7\n.xword tls2\n" +
+			".section .tdata,\"awT\",%progbits\n.word 1\ntls2: .word 2\n",
 		"b.s": ".globl big\n.set big, 0x100000000000\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o666); err != nil {
 			t.Fatal(err)
 		}
 		mustRun(t, dir, "gcc", "-c", name)
+	}
+	// The assembler here has no way to write the relocation for a
+	// thread-local variable: the second one becomes it.
+	obj := filepath.Join(dir, "a.o")
+	data, err := os.ReadFile(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := elf.Open(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	binary.LittleEndian.PutUint32(data[f.Section(".rela.debug_other").Offset+24+8:], rAArch64TLSDTPRel64)
+	if err := os.WriteFile(obj, data, 0o666); err != nil {
+		t.Fatal(err)
 	}
 	r := runIn(t, dir, driverBin(t), "-o", "prog", "a.o", "b.o")
 	if r.status != 0 || !strings.Contains(r.stderr, "a.o: its debug information is not complete: 'big' in .debug_other is out of range (0x100000000000)") {
@@ -303,12 +324,11 @@ func TestDebugSectionsOther(t *testing.T) {
 	if hasSection(t, prog, ".debug_info.dwo") {
 		t.Error("the program has .debug_info.dwo")
 	}
-	f, err := elf.Open(prog)
-	if err != nil {
+	if f, err = elf.Open(prog); err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if data, err := f.Section(".debug_other").Data(); err != nil || !slices.Equal(data, []byte{0, 0, 0, 0, 7, 0, 0, 0}) {
+	if data, err := f.Section(".debug_other").Data(); err != nil || !slices.Equal(data, []byte{0, 0, 0, 0, 7, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0}) {
 		t.Errorf(".debug_other has % x, %v", data, err)
 	}
 }

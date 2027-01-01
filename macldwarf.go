@@ -66,6 +66,13 @@ var dwarfSecNames = [dwarfSecs]string{
 	dwarfMacinfo: "__debug_macinfo", dwarfFrame: "__debug_frame",
 }
 
+// What is left for the program's own in a file with debug information: room
+// for the tables that the linker makes, which are not there yet.
+const (
+	macMostSections = 255 - 15
+	macMostBytes    = math.MaxUint32 - 1<<28
+)
+
 func (s dwarfSec) String() string { return dwarfSecNames[s] }
 
 // macDebugPart is the debug information of one object.
@@ -107,6 +114,28 @@ func (im *macImage) collectDebug() {
 			continue
 		}
 		im.debug = append(im.debug, part)
+	}
+	// A file has up to 255 sections and 4 GiB. The program comes first.
+	size := uint64(0)
+	for _, o := range im.order {
+		for _, p := range o.parts {
+			if !p.zerofill() {
+				size += p.size
+			}
+		}
+	}
+	for _, part := range im.debug {
+		for _, s := range part.secs {
+			if s != nil {
+				size += s.size
+			}
+		}
+	}
+	if len(im.debug) > 0 && (len(im.order)+int(dwarfSecs) > macMostSections || size > macMostBytes) {
+		if im.opts.warn != nil {
+			im.opts.warn("the debug information is left out: the file has no room for it")
+		}
+		im.debug = nil
 	}
 	for sec, name := range dwarfSecNames {
 		for _, part := range im.debug {
@@ -185,6 +214,14 @@ func (im *macImage) replaced(obj *macObject) map[macDebugPlace]*macSymbol {
 			found[macDebugPlace{s.sect, s.value}] = s
 		}
 	}
+	if found != nil {
+		// Another name of the same place may be one that the program uses.
+		for _, s := range obj.syms {
+			if s.kind == macDefined && (!s.global() || im.link.globals[s.name] != nil && im.link.globals[s.name].def == s) && !macPrivateLabel(s.name) {
+				delete(found, macDebugPlace{s.sect, s.value})
+			}
+		}
+	}
 	return found
 }
 
@@ -198,7 +235,12 @@ func (im *macImage) joinDebug() {
 		for i, s := range p.secs {
 			if s != nil {
 				out[i] = s.out.data[s.outOff:]
-				im.relocateDebug(s, out[i], replaced)
+				switch dwarfSec(i) {
+				case dwarfAranges, dwarfRnglists, dwarfRanges:
+					im.relocateDebug(s, out[i], nil) // spans of the object's own
+				default:
+					im.relocateDebug(s, out[i], replaced)
+				}
 			}
 		}
 		for _, r := range p.refs {
@@ -207,14 +249,7 @@ func (im *macImage) joinDebug() {
 				le.PutUint64(data, le.Uint64(data)+add)
 				continue
 			}
-			v := uint64(le.Uint32(data)) + add
-			if v > math.MaxUint32 {
-				if im.opts.warn != nil {
-					im.opts.warn("%s: its debug information is not complete: that of the program is larger than 4 GiB", p.obj.name())
-				}
-				break
-			}
-			le.PutUint32(data, uint32(v))
+			le.PutUint32(data, le.Uint32(data)+uint32(add))
 		}
 	}
 }
@@ -355,24 +390,26 @@ const (
 // dwarfSectionOfAttr is the section that an attribute is a distance in, by the
 // number of the attribute: in version 5, and before it where that is another.
 var dwarfSectionOfAttr = map[uint64][2]dwarfSec{
-	0x10: {dwarfLine},                  // stmt_list
-	0x55: {dwarfRnglists, dwarfRanges}, // ranges
-	0x2c: {dwarfRnglists, dwarfRanges}, // start_scope
-	0x79: {dwarfNone},                  // macros, which are left out
-	0x43: {dwarfMacinfo},               // macro_info
-	0x72: {dwarfStrOffs},               // str_offsets_base
-	0x73: {dwarfAddr},                  // addr_base
-	0x74: {dwarfRnglists},              // rnglists_base
-	0x8c: {dwarfLoclists},              // loclists_base
-	0x02: {dwarfLoclists, dwarfLoc},    // location
-	0x19: {dwarfLoclists, dwarfLoc},    // string_length
-	0x2a: {dwarfLoclists, dwarfLoc},    // return_addr
-	0x38: {dwarfLoclists, dwarfLoc},    // data_member_location
-	0x40: {dwarfLoclists, dwarfLoc},    // frame_base
-	0x46: {dwarfLoclists, dwarfLoc},    // segment
-	0x48: {dwarfLoclists, dwarfLoc},    // static_link
-	0x4a: {dwarfLoclists, dwarfLoc},    // use_location
-	0x4d: {dwarfLoclists, dwarfLoc},    // vtable_elem_location
+	0x10:   {dwarfLine},                  // stmt_list
+	0x55:   {dwarfRnglists, dwarfRanges}, // ranges
+	0x2c:   {dwarfRnglists, dwarfRanges}, // start_scope
+	0x79:   {dwarfNone},                  // macros, which are left out
+	0x2119: {dwarfNone},                  // GNU_macros, the same before version 5
+	0x2137: {dwarfLoclists, dwarfLoc},    // GNU_locviews
+	0x43:   {dwarfMacinfo},               // macro_info
+	0x72:   {dwarfStrOffs},               // str_offsets_base
+	0x73:   {dwarfAddr},                  // addr_base
+	0x74:   {dwarfRnglists},              // rnglists_base
+	0x8c:   {dwarfLoclists},              // loclists_base
+	0x02:   {dwarfLoclists, dwarfLoc},    // location
+	0x19:   {dwarfLoclists, dwarfLoc},    // string_length
+	0x2a:   {dwarfLoclists, dwarfLoc},    // return_addr
+	0x38:   {dwarfLoclists, dwarfLoc},    // data_member_location
+	0x40:   {dwarfLoclists, dwarfLoc},    // frame_base
+	0x46:   {dwarfLoclists, dwarfLoc},    // segment
+	0x48:   {dwarfLoclists, dwarfLoc},    // static_link
+	0x4a:   {dwarfLoclists, dwarfLoc},    // use_location
+	0x4d:   {dwarfLoclists, dwarfLoc},    // vtable_elem_location
 }
 
 // dwarfAttr is an attribute of an abbreviation: its number, and the form of its

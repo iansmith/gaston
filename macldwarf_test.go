@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"debug/macho"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,6 +109,29 @@ func TestMacOSDebugWeak(t *testing.T) {
 	}
 	if count("  variable level at level+0") != 2 || count("  variable first at first+0") != 1 || count("  function get at get+0") != 1 || count("  function get at ") != 2 {
 		t.Errorf("the debug information is\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// TestMacOSDebugNoRoom: a file has up to 255 sections, and a program that
+// needs them all is linked without debug information.
+func TestMacOSDebugNoRoom(t *testing.T) {
+	llvmTool(t, "clang")
+	src := filepath.Join(t.TempDir(), "a.c")
+	var b strings.Builder
+	for i := range 245 {
+		fmt.Fprintf(&b, "__attribute__((section(\"__DATA,__s%d\"))) int v%d = 1;\n", i, i)
+	}
+	b.WriteString("int main(void) { return 0; }\n")
+	if err := os.WriteFile(src, []byte(b.String()), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	clangMachO(t, src, src+".o", "-g")
+	var warned []string
+	_, data := linkForTest(t, macLinkOptions{entry: "_main", warn: func(format string, args ...any) {
+		warned = append(warned, fmt.Sprintf(format, args...))
+	}}, src+".o")
+	if want := []string{"the debug information is left out: the file has no room for it"}; !slices.Equal(warned, want) || bytes.Contains(data, []byte(machoDwarfSegment)) {
+		t.Errorf("the link warns %q, want %q", warned, want)
 	}
 }
 

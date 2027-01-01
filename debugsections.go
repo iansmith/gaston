@@ -39,8 +39,9 @@ type outDebug struct {
 // debugSection is one of an object.
 type debugSection struct {
 	outDebug
-	sec, relaSec *elf.Section // the second is nil if there are no relocations
-	relas        []lnkRela
+	sec      *elf.Section
+	relaSecs []*elf.Section
+	relas    []lnkRela
 
 	out *outDebug // set by joinDebug, with off, the place of this piece there
 	off uint64
@@ -67,11 +68,15 @@ func (d *debugSection) read(obj *objFile) (err error) {
 	}
 	d.name, d.entsize, d.flags = d.sec.Name, d.sec.Entsize, d.sec.Flags&(elf.SHF_MERGE|elf.SHF_STRINGS)
 	d.align = max(d.sec.Addralign, 1)
-	if d.relaSec == nil {
-		return nil
-	}
-	if d.relas, err = readRelas(d.relaSec); err != nil {
-		return err
+	for _, sec := range d.relaSecs {
+		if sec.Type != elf.SHT_RELA {
+			return fmt.Errorf("%s has relocations without addends", sec.Name)
+		}
+		relas, err := readRelas(sec)
+		if err != nil {
+			return err
+		}
+		d.relas = append(d.relas, relas...)
 	}
 	for _, r := range d.relas {
 		width, _, ok := debugReloc(r.rtype)
@@ -87,6 +92,10 @@ func (d *debugSection) read(obj *objFile) (err error) {
 	return nil
 }
 
+// rAArch64TLSDTPRel64 (R_AARCH64_TLS_DTPREL64) is how far a thread-local
+// variable is from the start of the storage of its file.
+const rAArch64TLSDTPRel64 = 1029
+
 // debugReloc says how many bytes a relocation of a debug section sets, and
 // whether to a distance from itself. ok is false for a type that no compiler
 // has in one.
@@ -100,6 +109,8 @@ func debugReloc(rtype uint32) (width uint64, relative, ok bool) {
 		return 4, false, true
 	case uint32(elf.R_AARCH64_ABS16):
 		return 2, false, true
+	case rAArch64TLSDTPRel64:
+		return 8, false, true
 	case uint32(elf.R_AARCH64_PREL64):
 		return 8, true, true
 	case rAArch64Prel32:
@@ -111,9 +122,9 @@ func debugReloc(rtype uint32) (width uint64, relative, ok bool) {
 // joinDebug joins the debug sections of the objects and applies their
 // relocations. addr returns the address of symbol i of an object, and false if
 // it has none; the address of a thread-local variable is its place in the
-// template. A symbol without an address, which a debugger would not find
+// template, which begins at tlsStart. A symbol without an address, which a debugger would not find
 // either, has the address 0, as with GNU ld for what it leaves out.
-func joinDebug(objs []*objFile, addr func(obj *objFile, i int) (uint64, bool)) []*outDebug {
+func joinDebug(objs []*objFile, addr func(obj *objFile, i int) (uint64, bool), tlsStart uint64) []*outDebug {
 	byName := map[string]*outDebug{}
 	size := map[*outDebug]uint64{}
 	var outs []*outDebug
@@ -145,7 +156,7 @@ func joinDebug(objs []*objFile, addr func(obj *objFile, i int) (uint64, bool)) [
 	for _, obj := range joined {
 		for _, d := range obj.debug {
 			copy(d.out.data[d.off:], d.data)
-			if err := d.relocate(obj, addr); err != nil {
+			if err := d.relocate(obj, addr, tlsStart); err != nil {
 				fmt.Fprintf(os.Stderr, "linker: warning: %s: its debug information is not complete: %v\n", obj.path, err)
 			}
 		}
@@ -165,7 +176,7 @@ func (obj *objFile) readDebug() error {
 
 // relocate applies the relocations of a section that has its place. A value
 // that does not fit is left out, and the first of them is the error.
-func (d *debugSection) relocate(obj *objFile, addr func(obj *objFile, i int) (uint64, bool)) (first error) {
+func (d *debugSection) relocate(obj *objFile, addr func(obj *objFile, i int) (uint64, bool), tlsStart uint64) (first error) {
 	for _, rela := range d.relas {
 		sym := obj.syms[rela.symIdx]
 		value := uint64(rela.addend)
@@ -173,6 +184,9 @@ func (d *debugSection) relocate(obj *objFile, addr func(obj *objFile, i int) (ui
 			value += to.off + sym.value
 		} else if va, ok := addr(obj, int(rela.symIdx)); ok || rela.symIdx == 0 {
 			value += va
+			if rela.rtype == rAArch64TLSDTPRel64 {
+				value -= tlsStart
+			}
 		} else {
 			value = 0
 		}
