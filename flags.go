@@ -29,6 +29,32 @@ var (
 	debugLevel = regexp.MustCompile(`^g([0-3]|gdb[0-3]?|dwarf(32|64|-[2-5])?|z(=.*)?|no-.*|strict-dwarf|record-gcc-switches)?$`)
 )
 
+// debugAsked is a -g option that asks for debug information, with its level.
+var debugAsked = regexp.MustCompile(`^g(?:gdb|dwarf(?:-5)?)?([0-3])?$`)
+
+// pathMaps are the options that change the beginning of file names, and where
+// what they say goes.
+var pathMaps = map[string][]*[]prefixMap{
+	"fdebug": {&debugPrefixes}, "fmacro": {&macroPrefixes}, "ffile": {&debugPrefixes, &macroPrefixes},
+}
+
+// prefixMapOption handles -ffile-prefix-map=OLD=NEW and the two like it.
+func prefixMapOption(name string) (handled bool, err error) {
+	what, value, _ := strings.Cut(name, "-prefix-map=")
+	maps := pathMaps[what]
+	if maps == nil || what == name {
+		return false, nil
+	}
+	from, to, ok := strings.Cut(value, "=")
+	if !ok {
+		return true, fmt.Errorf("invalid argument '%s' to '-%s-prefix-map'", value, what)
+	}
+	for _, m := range maps {
+		*m = append(*m, prefixMap{from, to})
+	}
+	return true, nil
+}
+
 // oldDwarf reports whether arg, -gdwarf-N or the assembler's --gdwarf-N, asks
 // for a version of DWARF before 5, and which. Debug information of gaston is
 // version 5 and no other, so that nothing is written in a form that was not
@@ -156,7 +182,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 	case "coverage":
 		o.ignored(arg, "no instrumentation for profiles or coverage")
 	case "gsplit-dwarf":
-		o.ignored(arg, "no debug information is written")
+		o.ignored(arg, "the debug information is in the object file")
 	case "fcommon", "fno-common":
 		o.common = name == "fcommon"
 	case "fno-gnu89-inline":
@@ -165,6 +191,9 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 		noDollars = name == "fno-dollars-in-identifiers"
 	default:
 		if handled, err := o.picOption(name); handled {
+			return true, err
+		}
+		if handled, err := prefixMapOption(name); handled {
 			return true, err
 		}
 		switch {
@@ -181,6 +210,10 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			}
 			if v, old := oldDwarf(arg); old {
 				return true, fmt.Errorf("%s: DWARF version %s is not supported, only version 5", arg, v)
+			}
+			// The last level counts.
+			if m := debugAsked.FindStringSubmatch(name); m != nil {
+				debugInfo = m[1] != "0"
 			}
 		case name[0] == 'm':
 			return true, o.machineOption(arg, name[1:])

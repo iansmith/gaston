@@ -214,6 +214,15 @@ func machoName(name string) string {
 	return targetSystem.symbolPrefix + name
 }
 
+// symbolName is the name that the symbol of a function or an object has in the
+// object file.
+func symbolName(name string) string {
+	if targetSystem.format == formatMachO {
+		return machoName(name)
+	}
+	return name
+}
+
 // machoSectionOf says which section of Mach-O the ELF section s is. ok is
 // false for a section that says something to a linker of ELF only.
 func machoSectionOf(s *elf.Section) (sec *machoSection, ok bool, err error) {
@@ -255,6 +264,11 @@ func machoSectionOf(s *elf.Section) (sec *machoSection, ok bool, err error) {
 			sec.flags |= machoSecHasCode
 		}
 		return sec, true, nil
+	}
+	for sec, name := range dwarfSecNames {
+		if sec > 0 && s.Flags&elf.SHF_ALLOC == 0 && s.Name == dwarfSec(sec).elfName() {
+			return is(machoDwarfSegment, name, machoSecAttrDebug)
+		}
 	}
 	return nil, false, fmt.Errorf("section '%s' has no place in an object file for macOS: a section there is named by its segment "+
 		"and its own name, as __DATA,__mine", s.Name)
@@ -791,6 +805,22 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 					return nil, fmt.Errorf("the object file for macOS: an address in section %s, which has nothing", f.Sections[es.Section].Name)
 				}
 				rtype, addend = rtype&^rMachLocal, 0
+			} else if sec.seg == machoDwarfSegment {
+				// A distance in another debug section is a number, as the
+				// linker of a Mac joins no such sections; an address is to
+				// a section, which makes no symbol.
+				to, into, ok := place(int(es.Section), uint64(addend))
+				switch {
+				case !ok:
+					return nil, fmt.Errorf("the object file for macOS: an address in section %s, which has nothing", f.Sections[es.Section].Name)
+				case rtype == elf.R_AARCH64_ABS32 && to.seg == machoDwarfSegment:
+					binary.LittleEndian.PutUint32(sec.data[at:], uint32(into))
+				case rtype == elf.R_AARCH64_ABS64 && to.seg != machoDwarfSegment:
+					sec.relocs = append(sec.relocs, machoReloc{addr: uint32(at), length: 3, typ: machoRelUnsigned, to: to, at: into})
+				default:
+					return nil, fmt.Errorf("the object file for macOS: relocation %v to section %s in section %s", rtype, f.Sections[es.Section].Name, sec.name)
+				}
+				continue
 			} else {
 				// A section and a distance into it: the place itself.
 				if sym, err = symbolAt(int(es.Section), uint64(addend)); err != nil {
@@ -890,7 +920,7 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 				machoPadWeakThreadVars(sec, &sections, &syms, vars.boot)
 				continue
 			}
-			machoPadWeakPlaced(sec, syms)
+			machoPadWeakPlaced(sec, syms, sections)
 		}
 	}
 
@@ -1035,7 +1065,7 @@ func machoPadWeakFirst(elfSyms []elf.Symbol, f *elf.File, parts [][]machoPart, n
 // machoPadWeakPlaced puts padding before a weak definition that begins sec,
 // after the symbols and the relocations of that section are placed. A
 // section that machoPadWeakFirst already moved has no such definition.
-func machoPadWeakPlaced(sec *machoSection, syms []*machoSym) {
+func machoPadWeakPlaced(sec *machoSection, syms []*machoSym, sections []*machoSection) {
 	if sec == nil {
 		return
 	}
@@ -1055,8 +1085,12 @@ func machoPadWeakPlaced(sec *machoSection, syms []*machoSym) {
 		}
 		for i := range sec.relocs {
 			sec.relocs[i].addr += uint32(pad)
-			if sec.relocs[i].to == sec {
-				sec.relocs[i].at += pad
+		}
+		for _, from := range sections {
+			for i := range from.relocs {
+				if from.relocs[i].to == sec {
+					from.relocs[i].at += pad
+				}
 			}
 		}
 		return

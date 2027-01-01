@@ -57,6 +57,7 @@ type irGen struct {
 	cleanup         cleanupState // cleanup.go
 	staticLits      map[*Node]string  // compound literals with static storage → global name
 	staticStrs      map[IRStrLit]string // string literals in static initializers, without Label → label
+	ownSource       bool              // the function is one that gaston wrote (genOwnFunc)
 	complexHelpers  map[string]bool   // routines of complexrt.go that the program calls
 	lattices        partLattices      // of the current function: see localLattices
 	lives           slotLives         // of the temporaries in the frame (frameshare.go)
@@ -98,7 +99,13 @@ func (g *irGen) newLabel() string {
 	return l
 }
 
-func (g *irGen) emit(q Quad)        { g.fn.Quads = append(g.fn.Quads, q) }
+func (g *irGen) emit(q Quad) {
+	if g.fn.Debug != nil {
+		g.fn.Debug.note(len(g.fn.Quads), q, g.pos)
+	}
+	g.fn.Quads = append(g.fn.Quads, q)
+}
+
 func (g *irGen) emitLabel(l string) { g.emit(Quad{Op: IRLabel, Extra: l}) }
 func (g *irGen) emitJump(l string)  { g.emit(Quad{Op: IRJump, Extra: l}) }
 
@@ -165,6 +172,7 @@ func genIR(prog *Node) *IRProgram {
 		}
 	}()
 	g.prog.SymAttrs, g.funcEnds, g.prog.FileAsm = prog.SymAttrs, prog.FuncEnds, prog.FileAsm
+	g.prog.Debug = newUnitDebug(prog)
 	for tag := range prog.Vectors {
 		defineVector(g.prog.StructDefs, tag)
 	}
@@ -312,7 +320,7 @@ func (g *irGen) genFunc(n *Node) {
 	g.pos = n.Pos
 	g.fn = &IRFunc{Name: n.Name, ReturnType: n.Type, ReturnPointee: n.Pointee,
 		ReturnStructTag: n.StructTag, IsStatic: n.IsStatic, IsWeak: n.IsWeak, SectionName: n.SectionName,
-		Align: funcAlignOf(g.prog.SymAttrs, n.Name)}
+		Align: funcAlignOf(g.prog.SymAttrs, n.Name), Debug: g.newFuncDebug(n)}
 	g.tempN = 0
 	g.labelN = 0
 	g.lives, g.flow = slotLives{}, flowMarks{noReturn: g.promisedNoReturn(n)}
@@ -375,6 +383,9 @@ func (g *irGen) genFunc(n *Node) {
 	// Implicit void return at end of function, if something reaches it.
 	if g.ends(body, true) {
 		g.flow.end = true
+		if d := g.fn.Debug; d != nil && d.end.line > 0 {
+			g.pos = srcPos{file: d.end.file, line: d.end.line}
+		}
 		g.emitReturn(Quad{Op: IRReturn})
 	}
 	g.genGotoPads()
@@ -412,6 +423,7 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 	defer g.endLives(g.beginLives(&g.lives.stmt))
 	{
 		g.pos = child.Pos
+		defer g.fn.Debug.finish(g.fn.Debug.begin())
 		if child.Kind == KindStructDef {
 			// Inline struct/union type defined inside a function body.
 			var defErrs []string // reported by semcheck
@@ -494,9 +506,17 @@ func (g *irGen) genStmt(n *Node) {
 	if n == nil {
 		return
 	}
+	outer := g.pos
 	if n.Pos.line > 0 {
 		g.pos = n.Pos
 	}
+	begun := g.fn.Debug.begin()
+	g.stmt(n)
+	g.fn.Debug.finish(begun)
+	g.pos = outer // what follows is of the statement that n is in; not on a panic, as in genExpr
+}
+
+func (g *irGen) stmt(n *Node) {
 	defer g.endLives(g.beginLives(&g.lives.stmt))
 	switch n.Kind {
 	case KindExprStmt:

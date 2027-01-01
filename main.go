@@ -488,6 +488,7 @@ func main() {
 			}
 
 			lex := newLexer(src, name)
+			lex.mainFile = originalName(name, rawSrc)
 			yyParse(lex)
 			if lex.errors > 0 {
 				fmt.Fprintf(os.Stderr, "gaston: %d error(s), aborting\n", lex.errors)
@@ -595,6 +596,7 @@ func main() {
 			}
 			deps.add(name, opts.output, opts.output, true, pp)
 			lex := newLexer(src, name)
+			lex.mainFile = originalName(name, rawSrc)
 			yyParse(lex)
 			if lex.errors > 0 {
 				fmt.Fprintf(os.Stderr, "gaston: %d error(s) in %s\n", lex.errors, name)
