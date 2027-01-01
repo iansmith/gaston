@@ -40,9 +40,9 @@ func remapPath(maps []prefixMap, path string) string {
 
 // unitDebug is what the debug information says of the whole file.
 type unitDebug struct {
-	name string // as the command has it
-	dir  string // the working directory
-	types *sourceTypes
+	name  string // as the command has it
+	dir   string // the working directory
+	types sourceTypes
 }
 
 // linePos is a source line.
@@ -252,7 +252,7 @@ func newUnitDebug(prog *Node) *unitDebug {
 	if err != nil {
 		dir = "."
 	}
-	return &unitDebug{name: prog.Pos.file, dir: dir, types: prog.Debug}
+	return &unitDebug{name: prog.Pos.file, dir: dir, types: *prog.Debug}
 }
 
 // newFuncDebug is that of the definition n, nil for a function of gaston's own.

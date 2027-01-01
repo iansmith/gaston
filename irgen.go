@@ -407,9 +407,9 @@ func (g *irGen) genFunc(n *Node) {
 
 // genCompound generates a block.
 func (g *irGen) genCompound(n *Node) {
-	g.fn.Debug.openBlock(len(g.fn.Quads))
+	g.openBlock()
 	g.genItems(n)
-	g.fn.Debug.closeBlock(len(g.fn.Quads))
+	g.closeBlock()
 }
 
 // genItems generates what is in a block.
@@ -636,7 +636,7 @@ func (g *irGen) stmt(n *Node) {
 		}
 	case KindVarDecl, KindStructDef, KindFunDecl, KindEnumDef:
 		// C99 declarations in statement position (e.g. inside switch cases).
-		// Wrap in a synthetic compound and delegate to genCompound.
+		// Wrap in a synthetic compound and delegate to genItems.
 		synth := &Node{Kind: KindCompound, Children: []*Node{n}}
 		g.genItems(synth)
 	}
@@ -740,8 +740,8 @@ func (g *irGen) genFor(n *Node) {
 	// declarations are in scope until the end of the loop.
 	depth := g.scopeDepth()
 	entry, dead := g.takeDead(n)
-	g.fn.Debug.openBlock(len(g.fn.Quads))
-	defer func() { g.fn.Debug.closeBlock(len(g.fn.Quads)) }()
+	g.openBlock()
+	defer g.closeBlock()
 	switch init := n.Children[0]; {
 	case init == nil:
 	case init.Kind != KindCompound && !dead:
@@ -1509,8 +1509,8 @@ func (g *irGen) genStmtExpr(n *Node) IRAddr {
 }
 
 func (g *irGen) genStmtExprBody(n *Node) IRAddr {
-	g.fn.Debug.openBlock(len(g.fn.Quads))
-	defer func() { g.fn.Debug.closeBlock(len(g.fn.Quads)) }()
+	g.openBlock()
+	defer g.closeBlock()
 	children := n.Children
 
 	// Find the index of the last non-VarDecl child (the final statement).
@@ -1529,7 +1529,7 @@ func (g *irGen) genStmtExprBody(n *Node) IRAddr {
 		return IRAddr{Kind: AddrConst, IVal: 0}
 	}
 
-	// Process everything up to (but not including) the last statement via genCompound.
+	// Process everything up to (but not including) the last statement via genItems.
 	// This registers var decls and emits intermediate statements.
 	synth := &Node{Kind: KindCompound, Children: children[:lastStmtIdx]}
 	g.genItems(synth)

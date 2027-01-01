@@ -29,8 +29,11 @@ type typedefName struct {
 	of   *CType
 }
 
-// byName is the type ct as the typedef name names it.
+// byName is the type ct as the typedef name names it, with -g.
 func (ct *CType) byName(name string) *CType {
+	if !debugInfo {
+		return ct
+	}
 	c := *ct
 	c.named = &typedefName{name, ct}
 	return c.copied()
@@ -67,6 +70,9 @@ func (s *sourceTypes) noteEnum(ct *CType, constants []*Node, own bool) {
 }
 
 func (s *sourceTypes) noteUnion(tag string) {
+	if !debugInfo {
+		return
+	}
 	if s.unions == nil {
 		s.unions = map[string]bool{}
 	}
@@ -81,8 +87,8 @@ type debugVar struct {
 	ct   *CType
 	decl linePos
 
-	// Of a variable with static storage: its entry in IRProgram.Globals, nil
-	// for one in the frame. local is true if a block declares it.
+	// Of a variable with static storage: its entry in IRProgram.Globals, and
+	// whether a block declares it. Both are of no use for one in the frame.
 	global *IRGlobal
 	local  bool
 
@@ -102,24 +108,25 @@ type debugBlock struct {
 	start, end int
 }
 
-// openBlock begins a block at the quad with the number at, and closeBlock ends
-// the innermost one.
-func (d *funcDebug) openBlock(at int) {
-	if d != nil {
-		b := &debugBlock{from: at}
+// openBlock begins a block at the next quad, and closeBlock ends the innermost
+// one there.
+func (g *irGen) openBlock() {
+	if d := g.fn.Debug; d != nil {
+		b := &debugBlock{from: len(g.fn.Quads)}
 		outer := d.open[len(d.open)-1]
 		outer.blocks = append(outer.blocks, b)
 		d.open = append(d.open, b)
 	}
 }
 
-func (d *funcDebug) closeBlock(at int) {
+func (g *irGen) closeBlock() {
+	d := g.fn.Debug
 	if d == nil {
 		return
 	}
 	b := d.open[len(d.open)-1]
 	d.open = d.open[:len(d.open)-1]
-	if b.to = at; len(b.vars) == 0 {
+	if b.to = len(g.fn.Quads); len(b.vars) == 0 {
 		// The blocks in it take its place.
 		outer := d.open[len(d.open)-1]
 		outer.blocks = append(outer.blocks[:len(outer.blocks)-1], b.blocks...)
@@ -136,13 +143,11 @@ func (d *funcDebug) declare(v *debugVar) {
 // the compiler's own.
 func (g *irGen) declareLocal(n *Node, ct *CType) {
 	if d := g.fn.Debug; d != nil && !strings.HasPrefix(n.Name, "#") {
-		for _, p := range d.params {
-			if p.made == oldArgPrefix+n.Name {
-				// A parameter of an old-style definition in its declared
-				// type: it is that one's place that the program uses.
-				*p = *g.frameVar(n, ct)
-				return
-			}
+		if arg := arrivesAs(n); arg != "" {
+			// It is the place in the declared type that the program uses.
+			i := slices.IndexFunc(d.params, func(p *debugVar) bool { return p.made == arg })
+			d.params[i] = g.frameVar(n, ct)
+			return
 		}
 		d.declare(g.frameVar(n, ct))
 	}
@@ -151,16 +156,16 @@ func (g *irGen) declareLocal(n *Node, ct *CType) {
 // enterBody notes, behind the declaration n, that the function still gets its
 // parameters there: a debugger that stops for it goes on to the next quad.
 func (g *irGen) enterBody(n *Node) {
-	if d := g.fn.Debug; d != nil && len(n.Children) > 0 && n.Children[0].Kind == KindVar && n.Children[0].Name == oldArgPrefix+n.Name {
+	if d := g.fn.Debug; d != nil && arrivesAs(n) != "" {
 		d.entry = len(g.fn.Quads)
 	}
 }
 
 func (g *irGen) frameVar(n *Node, ct *CType) *debugVar {
-	return &debugVar{made: n.Name, ct: ct, decl: lineOf(n.Pos), local: true, byAddress: sizeVarOf(ct, g.prog.StructDefs) != ""}
+	return &debugVar{made: n.Name, ct: ct, decl: lineOf(n.Pos), byAddress: sizeVarOf(ct, g.prog.StructDefs) != ""}
 }
 
-// eachBlock calls f for b and the blocks in it.
+// each calls f for b and the blocks in it.
 func (b *debugBlock) each(f func(*debugBlock)) {
 	f(b)
 	for _, in := range b.blocks {
@@ -188,9 +193,7 @@ func (g *elfGen) placeVars() {
 	d.body.each(func(b *debugBlock) {
 		b.start, b.end = at(b.from), at(b.to)
 		for _, v := range b.vars {
-			if v.global == nil {
-				place(v)
-			}
+			place(v) // one with static storage has no place here
 		}
 	})
 	d.sizes = map[string]int{}
@@ -229,7 +232,7 @@ type debugTypes struct {
 	n        int
 	inStruct int // in the members of a struct, which belong to no function
 
-	// Of the function that is being written.
+	// Of the function that is being written; functions are the last entries.
 	fn    *funcDebug
 	fnDie *die
 	local typeTable
@@ -238,12 +241,9 @@ type debugTypes struct {
 
 func (t *debugTypes) beginFunc(fn *funcDebug, d *die) {
 	t.fn, t.fnDie, t.vlas = fn, d, 0
-	if len(t.local.byKey)+len(t.local.byCT) > 0 || t.local.byKey == nil {
-		t.local = newTypeTable()
-	}
+	clear(t.local.byKey)
+	clear(t.local.byCT)
 }
-
-func (t *debugTypes) endFunc() { t.fn, t.fnDie = nil, nil }
 
 // ref adds a reference to the type ct; none means void.
 func (t *debugTypes) ref(d *die, ct *CType) { d.typ(t.of(ct)) }
@@ -262,7 +262,7 @@ func (t *debugTypes) of(ct *CType) *debugType {
 	if d, ok := t.all.byCT[ct]; ok {
 		return d
 	}
-	if d, ok := t.local.byCT[ct]; ok && t.fn != nil {
+	if d, ok := t.local.byCT[ct]; ok {
 		return d
 	}
 	d := t.find(ct)
@@ -345,11 +345,7 @@ func (t *debugTypes) plain(ct *CType) *debugType {
 	case isNullptrT(ct):
 		return t.entry("nullptr_t", dwTagUnspecifiedType, false, func(d *debugType) { d.string(dwAtName, "typeof (nullptr)") })
 	case isPtrType(ct.Kind):
-		to := ct.Pointee
-		if ct.Kind == TypeCharPtr {
-			to = charPtee
-		}
-		return t.made(dwTagPointerType, "", t.of(to), func(d *debugType) { d.num(dwAtByteSize, dwFormData1, 8) })
+		return t.made(dwTagPointerType, "", t.of(pointeeOf(ct)), func(d *debugType) { d.num(dwAtByteSize, dwFormData1, 8) })
 	case ct.Kind == TypeIntArray:
 		return t.array(ct)
 	case ct.Kind == TypeStruct:
@@ -368,23 +364,32 @@ func (t *debugTypes) base(ct *CType) *debugType {
 	switch {
 	case ct.Kind == TypeBool:
 		encoding = dwATEBoolean
-	case isFPType(ct.Kind) || ct.Kind == TypeQuad:
+	case isFPType(ct.Kind):
 		encoding = dwATEFloat
 	case size == 1 && isSignedMem(ct.Kind):
 		encoding = dwATESignedChar
 	case size == 1:
 		encoding = dwATEUnsignedChar
-	case isUnsignedType(ct.Kind) || ct.Kind == TypeUint128:
+	case isUnsignedType(ct.Kind):
 		encoding = dwATEUnsigned
 	}
 	if ct.Kind == TypeLongDouble {
 		size = 8 // the rest of its 16 bytes is not part of the value
 	}
-	name := gccArithName(&CType{Kind: ct.Kind, Alt: ct.Alt}, 0)
-	return t.entry("base "+name, dwTagBaseType, false, func(d *debugType) {
+	key := [3]byte{'b', byte(ct.Kind)}
+	if ct.Alt {
+		key[2] = 1
+	}
+	return t.baseEntry(string(key[:]), size, encoding, func() string { return gccArithName(&CType{Kind: ct.Kind, Alt: ct.Alt}, 0) })
+}
+
+// baseEntry makes the entry for a type that is made of no other. It asks for
+// the name once.
+func (t *debugTypes) baseEntry(key string, size int, encoding uint64, name func() string) *debugType {
+	return t.entry(key, dwTagBaseType, false, func(d *debugType) {
 		d.num(dwAtByteSize, dwFormData1, uint64(size))
 		d.num(dwAtEncoding, dwFormData1, encoding)
-		d.string(dwAtName, name)
+		d.string(dwAtName, name())
 	})
 }
 
@@ -450,7 +455,7 @@ func (t *debugTypes) array(ct *CType) *debugType {
 // subrange gives an array its length: n or, if that is not known, what the
 // variable count says.
 func (t *debugTypes) subrange(array *die, n int, count *die) {
-	index := t.base(&CType{Kind: TypeUnsignedLong})
+	index := t.base(leafCType(TypeUnsignedLong))
 	r := array.child(dwTagSubrangeType)
 	r.typ(index)
 	if n >= 0 {
@@ -488,9 +493,9 @@ func (t *debugTypes) vlaCount(ct *CType) *die {
 	v := t.fnDie.child(dwTagVariable)
 	v.string(dwAtName, fmt.Sprint("__vla_expr", t.vlas)) // lldb looks for the name
 	t.vlas++
-	v.typ(t.base(&CType{Kind: TypeUnsignedLong}))
+	v.typ(t.base(leafCType(TypeUnsignedLong)))
 	v.flag(dwAtArtificial)
-	v.expr(append(expr, dwOpDiv, dwOpStackValue), debugPlace{}, 0)
+	v.expr(dwAtLocation, append(expr, dwOpDiv, dwOpStackValue), "")
 	return v
 }
 
@@ -510,12 +515,8 @@ func (t *debugTypes) structure(tag string) *debugType {
 	name := writtenTag(tag)
 	if part := complexPart(tag); part != nil {
 		name = "complex " + gccArithName(part, 0) // as gcc has it
-		if size := memSize(part.Kind); isFPType(part.Kind) && part.Kind != TypeLongDouble || part.Kind == TypeQuad {
-			return t.entry("base "+name, dwTagBaseType, false, func(d *debugType) {
-				d.num(dwAtByteSize, dwFormData1, uint64(2*size))
-				d.num(dwAtEncoding, dwFormData1, dwATEComplexFloat)
-				d.string(dwAtName, name)
-			})
+		if isFPType(part.Kind) && part.Kind != TypeLongDouble {
+			return t.baseEntry(tag, 2*memSize(part.Kind), dwATEComplexFloat, func() string { return name })
 		}
 	}
 	def := t.defs[tag]
@@ -563,7 +564,7 @@ func (t *debugTypes) enum(ct *CType) *debugType {
 			return
 		}
 		d.num(dwAtByteSize, dwFormData1, uint64(size))
-		d.typ(t.base(&CType{Kind: ct.Kind, Alt: ct.Alt}))
+		d.typ(t.base(ct))
 		for _, c := range t.unit.types.enums[ct.Enum] {
 			form := uint64(dwFormUdata)
 			if isSignedMem(c.Type) {
@@ -578,12 +579,6 @@ func (t *debugTypes) enum(ct *CType) *debugType {
 
 // ── variables ───────────────────────────────────────────────────────────────
 
-// expr adds the place of a variable; the 8 bytes at the distance at in it are
-// the address to, if that is one.
-func (d *die) expr(expr []byte, to debugPlace, at int) {
-	d.attrs = append(d.attrs, dieAttr{attr: dwAtLocation, form: dwFormExprloc, expr: expr, to: to, num: uint64(at)})
-}
-
 // variable adds the entry of a variable or a parameter.
 func (w *debugWriter) variable(parent *die, tag uint64, v *debugVar) {
 	d := parent.child(tag)
@@ -597,7 +592,7 @@ func (w *debugWriter) variable(parent *die, tag uint64, v *debugVar) {
 	w.types.ref(d, v.ct)
 	switch g := v.global; {
 	case g != nil:
-		if !v.local && !g.IsStatic {
+		if !g.IsStatic {
 			d.flag(dwAtExternal)
 		}
 		// If an asm label gave it another symbol, that is not said: gdb would
@@ -609,10 +604,10 @@ func (w *debugWriter) variable(parent *die, tag uint64, v *debugVar) {
 		addr := make([]byte, 8)
 		switch {
 		case !g.IsThread:
-			d.expr(append([]byte{dwOpAddr}, addr...), debugPlace{symbol: g.Name}, 1)
+			d.expr(dwAtLocation, append([]byte{dwOpAddr}, addr...), g.Name)
 		case targetSystem.format == formatMachO:
 			// The address is that of its descriptor.
-			d.expr(append(append([]byte{dwOpConst8u}, addr...), dwOpFormTLSAddress), debugPlace{symbol: g.Name}, 1)
+			d.expr(dwAtLocation, append(append([]byte{dwOpConst8u}, addr...), dwOpFormTLSAddress), g.Name)
 		}
 		// On Linux for AArch64 no relocation is for the place of a
 		// thread-local variable in its module, so gcc and clang say nothing.
@@ -621,13 +616,13 @@ func (w *debugWriter) variable(parent *die, tag uint64, v *debugVar) {
 		if v.byAddress {
 			expr = append(expr, dwOpDeref)
 		}
-		d.expr(expr, debugPlace{}, 0)
+		d.expr(dwAtLocation, expr, "")
 	}
 }
 
 // globals adds the variables of file scope: those that the file defines, and
-// of the others those that its code uses.
-func (w *debugWriter) globals(cu *die, globals []IRGlobal, codes []*codeBuilder) {
+// of the others those that it uses.
+func (w *debugWriter) globals(cu *die, globals []IRGlobal, used map[string]bool) {
 	for i := range globals {
 		g := &globals[i]
 		v := g.Debug
@@ -635,7 +630,7 @@ func (w *debugWriter) globals(cu *die, globals []IRGlobal, codes []*codeBuilder)
 			continue
 		}
 		v.global = g
-		if v.local || g.IsExtern && !slices.ContainsFunc(codes, func(cb *codeBuilder) bool { return cb.addrUsed[g.Name] }) {
+		if v.local || g.IsExtern && !used[g.Name] {
 			continue
 		}
 		w.variable(cu, dwTagVariable, v)

@@ -504,13 +504,17 @@ func lldbSteps(t *testing.T, prog string) {
 
 // TestDebugLLDBSteps: lldb on Linux stops at the same lines as gdb.
 func TestDebugLLDBSteps(t *testing.T) {
+	lldbOnLinux(t, "steps", lldbSteps)
+}
+
+func lldbOnLinux(t *testing.T, source string, check func(t *testing.T, prog string)) {
 	requireProgRunner(t)
 	if _, err := exec.LookPath("lldb"); err != nil {
 		t.Skip("needs lldb")
 	}
 	prog := filepath.Join(t.TempDir(), "prog")
-	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/steps.c")
-	lldbSteps(t, prog)
+	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/"+source+".c")
+	check(t, prog)
 }
 
 // TestMacOSRunDebugSteps: lldb does the same on a Mac, with a program linked by
@@ -593,6 +597,18 @@ f = 1.5`, `(char) c = 'b'
 (float) f = 1.5`, "x #arg.c"},
 }
 
+// stopCommands tells a debugger to stop at each of valueStops, with the line
+// behind breakAt, and to say there what show asks for.
+func stopCommands(breakAt string, show ...string) []string {
+	var breaks, shows []string
+	for _, stop := range valueStops {
+		breaks = append(breaks, breakAt+strconv.Itoa(stop.line))
+		shows = append(append(shows, "continue"), show...)
+	}
+	shows[0] = "run"
+	return append(breaks, shows...)
+}
+
 // checkStops looks in what a debugger said, which marker divides into the
 // stops, for the lines of each stop.
 func checkStops(t *testing.T, said, marker string, want func(valueStop) string) {
@@ -622,16 +638,7 @@ func TestDebugGDBValues(t *testing.T) {
 	gdbOrSkip(t)
 	prog := filepath.Join(t.TempDir(), "prog")
 	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/values.c")
-	var breaks, shows []string
-	for i, stop := range valueStops {
-		breaks = append(breaks, fmt.Sprintf("break values.c:%d", stop.line))
-		next := "continue"
-		if i == 0 {
-			next = "run"
-		}
-		shows = append(shows, next, `printf "STOP\n"`, "info args", "info locals")
-	}
-	got := gdbSays(t, prog, slices.Concat(breaks, shows, []string{"finish"})...)
+	got := gdbSays(t, prog, append(stopCommands("break values.c:", `printf "STOP\n"`, "info args", "info locals"), "finish")...)
 	checkStops(t, got, "STOP\n", func(s valueStop) string { return s.gdb })
 	wantSaid(t, got, "scalars (t=true, c=120 'x', sc=-4", "col=BLUE, w=OFF) at ", "Value returned is $1 = 99")
 
@@ -648,16 +655,7 @@ func TestDebugGDBValues(t *testing.T) {
 // lldbValues is the same for lldb.
 func lldbValues(t *testing.T, prog string) {
 	t.Helper()
-	var breaks, shows []string
-	for i, stop := range valueStops {
-		breaks = append(breaks, fmt.Sprintf("breakpoint set --file values.c --line %d", stop.line))
-		next := "continue"
-		if i == 0 {
-			next = "run"
-		}
-		shows = append(shows, next, "frame variable")
-	}
-	r := lldbSays(t, prog, slices.Concat(breaks, shows)...)
+	r := lldbSays(t, prog, stopCommands("breakpoint set --file values.c --line ", "frame variable")...)
 	checkStops(t, r.stdout, "(lldb) frame variable\n", func(s valueStop) string { return s.lldb })
 
 	r = lldbSays(t, prog, "breakpoint set --file values.c --line 75", "run", "p first.grid[1][2]", "p first.high", "p first.f", "p table[1]", "p weak",
@@ -669,13 +667,7 @@ func lldbValues(t *testing.T, prog string) {
 }
 
 func TestDebugLLDBValues(t *testing.T) {
-	requireProgRunner(t)
-	if _, err := exec.LookPath("lldb"); err != nil {
-		t.Skip("needs lldb")
-	}
-	prog := filepath.Join(t.TempDir(), "prog")
-	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/values.c")
-	lldbValues(t, prog)
+	lldbOnLinux(t, "values", lldbValues)
 }
 
 func TestMacOSRunDebugValues(t *testing.T) {
@@ -686,7 +678,7 @@ func TestMacOSRunDebugValues(t *testing.T) {
 // name, the place and the type of each variable, and every type once.
 func TestDebugTypes(t *testing.T) {
 	want := []string{
-		"alone: restrict *int", "arrays.line: [-1]int", "c: char", "first: node", "given: *int", "huge: __int128", "i: int", "n: int", "plane: [-1][0]long int",
+		"alone: restrict *int", "line: [-1]int", "c: char", "first: node", "given: *int", "huge: __int128", "i: int", "n: int", "plane: [-1][0]long int",
 		"reads: *const volatile int", "renamed: int", "s: short int", "t: _Bool", "table: [3]const short int", "tentative: [3]int",
 		"to: *[-1]int", "unknown: *struct hidden", "us: short unsigned int", "w: power", "weak: int", "z: complex double",
 	}
@@ -721,9 +713,6 @@ func TestDebugTypes(t *testing.T) {
 					continue
 				}
 				has[name+": "+typ.String()] = true
-				if name == "line" {
-					has["arrays.line: "+typ.String()] = true
-				}
 				if place := e.Val(dwarf.AttrLocation); name != "" && place == nil && (name != "each" || target[0] == macTarget) {
 					t.Errorf("%s: %q has no place", target[0], name)
 				}

@@ -85,6 +85,7 @@ type debugWriter struct {
 	names   []debugFile
 	paths   []string
 	types   debugTypes
+	key     []byte // of write, to use again
 }
 
 type debugFile struct {
@@ -101,8 +102,8 @@ type die struct {
 }
 
 // dieAttr is an attribute and its value: a number, a string, a place, another
-// entry, or the bytes of an expression, with an address in it at the distance
-// num if to has a symbol.
+// entry, or the bytes of an expression, in which the address of the variable
+// str follows the first byte if str is not "".
 type dieAttr struct {
 	attr, form uint64
 	num        uint64
@@ -123,6 +124,12 @@ func (d *die) num(attr, form, v uint64) {
 func (d *die) flag(attr uint64) { d.num(attr, dwFormFlagPresent, 0) }
 func (d *die) place(attr, form uint64, to debugPlace) {
 	d.attrs = append(d.attrs, dieAttr{attr: attr, form: form, to: to})
+}
+
+// expr adds an expression, such as the place of a variable. If symbol is not
+// "", the 8 bytes behind the first one are its address.
+func (d *die) expr(attr uint64, expr []byte, symbol string) {
+	d.attrs = append(d.attrs, dieAttr{attr: attr, form: dwFormExprloc, expr: expr, str: symbol})
 }
 
 // string adds a string: in the entry itself if it is no longer than the
@@ -159,7 +166,7 @@ func (w *debugWriter) stringAt(sec dwarfSec, s string) debugPlace {
 func (w *debugWriter) write(d *die) {
 	info := &w.secs[dwarfInfo]
 	d.at = uint32(len(info.data))
-	key := binary.AppendUvarint(nil, d.tag)
+	key := binary.AppendUvarint(w.key[:0], d.tag)
 	if len(d.children) > 0 {
 		key = append(key, 1)
 	} else {
@@ -168,6 +175,7 @@ func (w *debugWriter) write(d *die) {
 	for _, a := range d.attrs {
 		key = binary.AppendUvarint(binary.AppendUvarint(key, a.attr), a.form)
 	}
+	w.key = key
 	code, ok := w.abbrevs[string(key)]
 	if !ok {
 		code = uint64(len(w.abbrevs) + 1)
@@ -202,8 +210,8 @@ func (w *debugWriter) write(d *die) {
 			info.u32(0)
 		case dwFormExprloc:
 			info.uleb(uint64(len(a.expr)))
-			if a.to.symbol != "" {
-				info.relas = append(info.relas, debugRela{uint64(len(info.data)) + a.num, a.to})
+			if a.str != "" {
+				info.relas = append(info.relas, debugRela{uint64(len(info.data)) + 1, debugPlace{symbol: a.str}})
 			}
 			info.byte(a.expr...)
 		default:
@@ -244,8 +252,8 @@ func (w *debugWriter) dir(name string) uint64 {
 }
 
 // debugSections makes the debug sections of irp, whose sections of code are
-// codes.
-func debugSections(irp *IRProgram, codes []*codeBuilder) []*debugOut {
+// codes. used are the variables whose address it takes.
+func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) []*debugOut {
 	unit := irp.Debug
 	w := &debugWriter{abbrevs: map[string]uint64{}, files: map[string]uint64{}, dirs: map[string]uint64{}}
 	for i := range w.secs {
@@ -269,8 +277,8 @@ func debugSections(irp *IRProgram, codes []*codeBuilder) []*debugOut {
 	cu.string(dwAtCompDir, dir)
 	w.ranges(cu, codes)
 	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
-	w.types = debugTypes{unit: unit, defs: irp.StructDefs, cu: cu, all: newTypeTable()}
-	w.globals(cu, irp.Globals, codes)
+	w.types = debugTypes{unit: unit, defs: irp.StructDefs, cu: cu, all: newTypeTable(), local: newTypeTable()}
+	w.globals(cu, irp.Globals, used)
 	for _, ct := range unit.types.own {
 		w.types.of(ct) // also if only its constants are used
 	}
@@ -384,9 +392,8 @@ func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
 	}
 	d.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(fn.start) * 4})
 	d.num(dwAtHighPC, dwFormData4, uint64(fn.end-fn.start)*4)
-	d.attrs = append(d.attrs, dieAttr{attr: dwAtFrameBase, form: dwFormExprloc, expr: []byte{dwOpReg29}})
+	d.expr(dwAtFrameBase, []byte{dwOpReg29}, "")
 	w.types.beginFunc(said, d)
-	defer w.types.endFunc()
 	if !said.typ.NoProto {
 		d.flag(dwAtPrototyped)
 	}
