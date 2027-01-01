@@ -419,7 +419,9 @@ func lldbSteps(t *testing.T, prog string) {
 	if lines := stopLines(`(?m)^ *frame #0: .* at steps\.c:(\d+)`, r.stdout); !slices.Equal(lines, stepsWanted) {
 		t.Errorf("lldb stops at\n%v, want\n%v:\n%s", lines, stepsWanted, r.stdout)
 	}
-	r = lldbSays(t, prog, "breakpoint set --file steps.c --line 21", "breakpoint set --file steps.h --line 3", "breakpoint set --name push", "run", "thread backtrace")
+	// The libraries of a Mac have a push of their own.
+	r = lldbSays(t, prog, "breakpoint set --file steps.c --line 21", "breakpoint set --file steps.h --line 3",
+		"breakpoint set --shlib "+filepath.Base(prog)+" --name push", "run", "thread backtrace")
 	wantSaid(t, r.stdout+r.stderr, "nothing + ", "at steps.c:21", "half + ", "steps.h:3", "push at steps.c:13", "main at steps.c:28")
 }
 
