@@ -93,7 +93,8 @@ the same programs linked by gaston.
   the same for a weak variable, for zeroes, for constants, for a constant
   that holds an address, for a named section, and for a weak thread-local
   variable: no weak definition is at offset 0, including the descriptor in
-  `__thread_vars`. A weak `.quad` that is first of an assembly section stays
+  `__thread_vars`. That section stays a multiple of 24 bytes: the pad is
+  one unused descriptor. A weak `.quad` that is first of an assembly section stays
   8-aligned. A file whose first thread-local is not weak is not padded in
   `__thread_vars`. `TestMacOSWeakFirstLink` links each with gaston's linker.
 - On a Mac, the tests named `TestMacOSRun...` compile with gaston, link with

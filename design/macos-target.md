@@ -104,7 +104,10 @@ compiler asks there and does not know the systems itself.
   least 8 for other sections, then a multiple of the section's alignment.
   The descriptors of thread-local variables are made after that padding,
   so a weak descriptor that would begin `__DATA,__thread_vars` is padded
-  the same way. The same rule applies to an object of assembly that does
+  too. Apple's linker requires that section to be a multiple of 24 bytes,
+  so the pad is one unused descriptor, not eight bytes of zeroes. The
+  unused descriptor names the bootstrap of the system and a byte of its
+  own in `__thread_bss`. The same rule applies to an object of assembly that does
   not say `.subsections_via_symbols`. Files that do say it are left as
   they are.
 - **Linux output is checked separately.** The object files, messages

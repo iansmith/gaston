@@ -356,8 +356,8 @@ func macWeakTLSPad(t *testing.T, f *macho.File, name, initSec string) {
 	if vars == nil {
 		t.Fatal("no __thread_vars")
 	}
-	if vars.Size != 8+machoThreadVarLen {
-		t.Errorf("__thread_vars is %d bytes, want %d", vars.Size, 8+machoThreadVarLen)
+	if vars.Size != 2*machoThreadVarLen {
+		t.Errorf("__thread_vars is %d bytes, want %d: Apple's linker wants a multiple of %d", vars.Size, 2*machoThreadVarLen, machoThreadVarLen)
 	}
 	var desc, init *macho.Symbol
 	for i := range f.Symtab.Syms {
@@ -372,8 +372,8 @@ func macWeakTLSPad(t *testing.T, f *macho.File, name, initSec string) {
 		t.Fatalf("the object file has not both %s and %s%s", name, name, machoThreadInit)
 	}
 	off, ok := macSymOff(f, *desc)
-	if !ok || off != 8 {
-		t.Errorf("%s is at offset %#x of __thread_vars, want 8", name, off)
+	if !ok || off != machoThreadVarLen {
+		t.Errorf("%s is at offset %#x of __thread_vars, want %d", name, off, machoThreadVarLen)
 	}
 	initOff, initOK := macSymOff(f, *init)
 	if !initOK || initOff != 8 {
@@ -390,8 +390,14 @@ func macWeakTLSPad(t *testing.T, f *macho.File, name, initSec string) {
 	for _, r := range vars.Relocs {
 		at[r.Addr] = f.Symtab.Syms[r.Value].Name
 	}
-	if at[8] != machoThreadBoot || at[24] != name+machoThreadInit {
-		t.Errorf("the descriptor of %s names %q at 8 and %q at 24", name, at[8], at[24])
+	if at[0] != machoThreadBoot || at[16] != "l_tlv_pad"+machoThreadInit {
+		t.Errorf("the unused descriptor names %q at 0 and %q at 16", at[0], at[16])
+	}
+	if at[machoThreadVarLen] != machoThreadBoot || at[machoThreadVarLen+16] != name+machoThreadInit {
+		t.Errorf("the descriptor of %s names %q at %d and %q at %d", name, at[machoThreadVarLen], machoThreadVarLen, at[machoThreadVarLen+16], machoThreadVarLen+16)
+	}
+	if vars.Size%machoThreadVarLen != 0 {
+		t.Errorf("__thread_vars is %d bytes, which is not a multiple of %d", vars.Size, machoThreadVarLen)
 	}
 }
 
