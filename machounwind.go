@@ -79,7 +79,7 @@ var machoCIE = []byte{16, 0, 0, 0, 0, 0, 0, 0, 1, 'z', 'R', 0, 1, 0x78, unwindRe
 type machoFramed struct {
 	sym    *machoSym
 	length uint64
-	funcFrame
+	steps  frameSteps
 }
 
 // machoUnwind writes the entries of the functions fns, which are in the order
@@ -110,7 +110,7 @@ func machoUnwind(fns []machoFramed, compact, eh *machoSection) *machoSym {
 		begin := uint32(len(eh.data))
 		eh.data = binary.LittleEndian.AppendUint64(eh.data, start.value-uint64(begin))
 		eh.data = binary.LittleEndian.AppendUint64(eh.data, f.length)
-		eh.data = append(append(eh.data, 0), f.instructions()...)
+		eh.data = append(append(eh.data, 0), f.steps.instructions()...)
 		for len(eh.data)%8 != 0 {
 			eh.data = append(eh.data, cfaNop)
 		}

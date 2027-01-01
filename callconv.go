@@ -315,12 +315,6 @@ func (g *elfGen) incomingAddr(rd, off int) {
 
 func (g *elfGen) emitPrologue(fn *IRFunc) {
 	f := g.fr
-	g.framed = funcFrame{
-		record:   0, // X29 is the stack pointer, where the two registers were stored
-		callerSP: f.frameSize,
-		slot:     f.entrySP,
-		inSlot:   f.align > 16,
-	}
 	if f.align > 16 {
 		g.cb.emit(encADDimm(regX16, regSP, 0))
 		g.unwindOp(cfiDefCFA(unwindRegX16, 0))
@@ -338,9 +332,6 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 		g.storeMem(TypeLong, regX16, regSP, f.entrySP)
 		g.unwindOp(cfiDefCFAExpr(append(dwBreg(unwindRegX29, f.entrySP), dwOpDeref)))
 	}
-	// What an unwinder needs of the frame that is now set up
-	// (funcframe.go). It is said here, with the code that makes it so.
-	g.framed.prologue = uint64(len(g.cb.instrs)-g.cb.labels[funcLabel(fn.Name)]) * 4
 
 	// A struct returned in memory: X8 holds the caller's destination. Save it
 	// before any inner call can clobber it.

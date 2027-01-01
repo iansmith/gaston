@@ -14,10 +14,8 @@ const (
 	unwindRegX29, unwindRegX30, unwindRegSP = 29, 30, 31 // as DWARF numbers them
 
 	// Of an expression of DWARF.
-	dwOpDeref  = 0x06
-	dwOpBreg0  = 0x70
-	dwOpBreg29 = dwOpBreg0 + unwindRegX29
-	dwOpBreg31 = dwOpBreg0 + unwindRegSP
+	dwOpDeref = 0x06
+	dwOpBreg0 = 0x70
 
 	cfaDefCFAExpression = 0x0f
 	cfaExpression       = 0x10
@@ -25,24 +23,6 @@ const (
 
 	unwindRegX16 = 16
 )
-
-// funcFrame is the frame of a function of the C code as its prologue leaves
-// it, in what an unwinder needs. emitPrologue says it, where the code is
-// that makes it so; here it is only written down. ops are the call frame
-// instructions at each place of the function, filled as the code is made.
-type funcFrame struct {
-	prologue uint64 // the bytes of code that set the frame up
-	// X29 and X30 are saved one above the other, X29 first, record bytes
-	// above where X29 points.
-	record int
-	// The caller's stack pointer is callerSP bytes above where X29 points.
-	// Or, with inSlot, it is kept in the frame, slot bytes above there: a
-	// frame that is aligned to more than 16 bytes does that.
-	callerSP int
-	slot     int
-	inSlot   bool
-	ops      []frameStep
-}
 
 // frameStep is a run of call frame instructions that take effect at a byte
 // of the function: after the instruction before that byte has run.
@@ -73,12 +53,17 @@ func cfiRestore(reg int) []byte {
 	return uleb(cfaRestoreExt, int64(reg))
 }
 
-// instructions are the call frame instructions of the function, from the
-// places that the code generator recorded.
-func (f funcFrame) instructions() []byte {
+// frameSteps are the steps of a function in the order of its code. At its
+// start the caller's stack pointer is the stack pointer. After the prologue it
+// is as many bytes above X29 as the frame has, or, if the frame is aligned to
+// more than 16 bytes, in the slot entrySP of the frame.
+type frameSteps []frameStep
+
+// instructions are the call frame instructions of the function.
+func (steps frameSteps) instructions() []byte {
 	var b []byte
 	var pc uint64
-	for _, op := range f.ops {
+	for _, op := range steps {
 		if op.at < pc {
 			continue
 		}
@@ -104,99 +89,58 @@ func dwarfReg(reg int) int {
 	return reg
 }
 
-// recordsFrames reports whether the steps of the frames are asked for.
-func (g *elfGen) recordsFrames() bool { return g.frames != nil || g.debug }
-
-func (g *elfGen) unwindPC() uint64 {
-	return uint64(len(g.cb.instrs)-g.cb.labels[funcLabel(g.fn.Name)]) * 4
-}
-
+// unwindOp notes what holds after the instruction that was just made.
 func (g *elfGen) unwindOp(code []byte) {
-	if !g.recordsFrames() || len(code) == 0 {
-		return
-	}
-	g.framed.ops = append(g.framed.ops, frameStep{at: g.unwindPC(), code: code})
-}
-
-// unwindSubSP subtracts imm from SP and, for a frame whose CFA is then SP
-// plus what was taken, says so after each instruction that moves SP.
-func (g *elfGen) unwindSubSP(imm int) {
-	if imm == 0 {
-		return
-	}
-	taken := 0
-	step := func() {
-		if !g.framed.inSlot {
-			g.unwindOp(cfiDefCFA(unwindRegSP, taken))
-		}
-	}
-	abs := imm
-	switch {
-	case abs < 1<<12:
-		g.cb.emit(encSUBimm(regSP, regSP, abs))
-		taken = abs
-		step()
-	case abs < 1<<24:
-		g.cb.emit(encSUBimmLSL12(regSP, regSP, abs>>12))
-		taken = abs &^ 0xFFF
-		step()
-		if abs&0xFFF != 0 {
-			g.cb.emit(encSUBimm(regSP, regSP, abs&0xFFF))
-			taken = abs
-			step()
-		}
-	default:
-		g.cb.emitMOVimm(regX17, int64(-imm))
-		g.cb.emit(encADDext(regSP, regSP, regX17))
-		taken = abs
-		step()
+	if g.record {
+		at := uint64(len(g.cb.instrs)-g.made.start) * 4
+		g.made.steps = append(g.made.steps, frameStep{at: at, code: code})
 	}
 }
 
-func (g *elfGen) unwindAddSP(imm int) {
-	if imm == 0 {
-		g.unwindAfterSPRestored()
-		return
+// cfaInSlot reports whether the caller's stack pointer is kept in the frame.
+func (g *elfGen) cfaInSlot() bool { return g.fr.align > 16 }
+
+// moveSP adds imm to SP, and calls step after each instruction that moves it,
+// with what is still to be added. Two instructions are those of addImm.
+func (g *elfGen) moveSP(imm int, step func(rest int)) {
+	if low := imm % (1 << 12); low != 0 && low != imm && max(imm, -imm) < 1<<24 {
+		g.addImm(regSP, regSP, imm-low)
+		step(low)
+		imm = low
 	}
-	left := imm
-	abs := imm
-	switch {
-	case abs < 1<<12:
-		g.cb.emit(encADDimm(regSP, regSP, abs))
-		left = 0
-	case abs < 1<<24:
-		g.cb.emit(encADDimmLSL12(regSP, regSP, abs>>12))
-		left = abs & 0xFFF
-		if left != 0 {
-			g.unwindOp(cfiDefCFA(unwindRegSP, left))
-			g.cb.emit(encADDimm(regSP, regSP, left))
-			left = 0
+	g.addImm(regSP, regSP, imm)
+	step(0)
+}
+
+// unwindSubSP takes the frame from SP.
+func (g *elfGen) unwindSubSP(size int) {
+	g.moveSP(-size, func(rest int) {
+		if !g.cfaInSlot() {
+			g.unwindOp(cfiDefCFA(unwindRegSP, size+rest))
 		}
-	default:
-		g.cb.emitMOVimm(regX17, int64(imm))
-		g.cb.emit(encADDext(regSP, regSP, regX17))
-		left = 0
-	}
-	if left == 0 {
-		g.unwindAfterSPRestored()
-	}
+	})
+}
+
+// unwindAddSP gives the frame back.
+func (g *elfGen) unwindAddSP(size int) {
+	g.moveSP(size, func(rest int) { g.unwindOp(cfiDefCFA(unwindRegSP, rest)) })
 }
 
 func (g *elfGen) unwindAfterSTP() {
-	if g.framed.inSlot {
+	if g.cfaInSlot() {
 		g.unwindOp(append(cfiExpr(unwindRegX29, dwBreg(unwindRegSP, 0)), cfiExpr(unwindRegX30, dwBreg(unwindRegSP, 8))...))
 		return
 	}
-	n := g.framed.callerSP
+	n := g.fr.frameSize
 	g.unwindOp(append(cfiOffset(unwindRegX29, int64(-n)), cfiOffset(unwindRegX30, int64(8-n))...))
 }
 
 func (g *elfGen) unwindAfterFP() {
-	if g.framed.inSlot {
+	if g.cfaInSlot() {
 		g.unwindOp(append(cfiExpr(unwindRegX29, dwBreg(unwindRegX29, 0)), cfiExpr(unwindRegX30, dwBreg(unwindRegX29, 8))...))
 		return
 	}
-	g.unwindOp(cfiDefCFA(unwindRegX29, g.framed.callerSP))
+	g.unwindOp(cfiDefCFA(unwindRegX29, g.fr.frameSize))
 }
 
 func (g *elfGen) unwindEpilogueStart() {
@@ -205,11 +149,11 @@ func (g *elfGen) unwindEpilogueStart() {
 
 func (g *elfGen) unwindAfterLDP() {
 	code := append(cfiRestore(unwindRegX29), cfiRestore(unwindRegX30)...)
-	if g.framed.inSlot {
-		g.unwindOp(append(code, cfiDefCFAExpr(append(dwBreg(unwindRegSP, g.framed.slot), dwOpDeref))...))
+	if g.cfaInSlot() {
+		g.unwindOp(append(code, cfiDefCFAExpr(append(dwBreg(unwindRegSP, g.fr.entrySP), dwOpDeref))...))
 		return
 	}
-	g.unwindOp(append(code, cfiDefCFA(unwindRegSP, g.framed.callerSP)...))
+	g.unwindOp(append(code, cfiDefCFA(unwindRegSP, g.fr.frameSize)...))
 }
 
 func (g *elfGen) unwindAfterSPRestored() {
@@ -221,7 +165,7 @@ func (g *elfGen) unwindEpilogueEnd() {
 }
 
 func (g *elfGen) unwindBefore(q Quad) {
-	if !g.recordsFrames() {
+	if !g.record {
 		return
 	}
 	switch g.asmPhase {
@@ -240,12 +184,13 @@ func (g *elfGen) unwindBefore(q Quad) {
 	}
 }
 
-func (g *elfGen) unwindAfter(q Quad) {
-	if !g.recordsFrames() {
+// unwindAfter is called after the code of q, the quad with the number i.
+func (g *elfGen) unwindAfter(i int, q Quad) {
+	if !g.record {
 		return
 	}
 	if g.asmSavesReg(q) && (g.asmPhase == 0 || g.asmPhase == 1) {
-		g.asmSaves = append(g.asmSaves, savedReg{g.asmSaveReg(q), g.asmSaveOff(q)})
+		g.asmSaves = append(g.asmSaves, savedReg{g.asmSaveReg(q), g.asmSaveOff(i, q)})
 		g.asmPhase = 1
 		return
 	}
@@ -273,11 +218,11 @@ func (g *elfGen) unwindAfter(q Quad) {
 func (g *elfGen) unwindAsmSaved() {
 	code := []byte{cfaRemember}
 	for _, s := range g.asmSaves {
-		if g.framed.inSlot {
+		if g.cfaInSlot() {
 			code = append(code, cfiExpr(dwarfReg(s.reg), dwBreg(unwindRegX29, s.off))...)
 			continue
 		}
-		code = append(code, cfiOffset(int64(dwarfReg(s.reg)), int64(s.off-g.framed.callerSP))...)
+		code = append(code, cfiOffset(int64(dwarfReg(s.reg)), int64(s.off-g.fr.frameSize))...)
 	}
 	g.unwindOp(code)
 }
@@ -309,13 +254,14 @@ func (g *elfGen) asmRestores(q Quad) bool {
 	return false
 }
 
-func (g *elfGen) asmSaveOff(q Quad) int {
+func (g *elfGen) asmSaveOff(i int, q Quad) int {
 	if q.Op == IRRegStore {
 		return g.fr.offsets[q.Dst.Name]
 	}
+	// The address of the slot was taken shortly before.
 	name := q.Src1.Name
-	for _, p := range g.fn.Quads {
-		if p.Op == IRGetAddr && p.Dst.Name == name {
+	for i--; i >= 0; i-- {
+		if p := g.fn.Quads[i]; p.Op == IRGetAddr && p.Dst.Name == name {
 			return g.fr.offsets[p.Src1.Name]
 		}
 	}

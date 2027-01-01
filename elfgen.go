@@ -16,7 +16,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"slices"
 )
 
 // ── ELF layout constants ───────────────────────────────────────────────────────
@@ -89,7 +88,7 @@ type codeBuilder struct {
 	labels          map[string]int // label name → instruction index
 	labelLog        []string       // labels in the order they were defined
 	funcEnds        map[string]int // function label → index past its last instruction
-	funcs           []codeFunc     // with -g: debugline.go
+	funcs           []codeFunc     // the functions in their order, if elfGen.record asks for them
 	fixups          []branchFixup
 	addrRefs        []addrRef
 	addrUsed        map[string]bool  // variables whose address the code takes
@@ -411,13 +410,11 @@ type elfGen struct {
 	asms       []*asmText      // of the statements that go to it
 	outerFrames map[*IRFunc]*frame // of functions around nested ones (nestedgen.go)
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
-	// What an unwinder needs of each function, by its label (funcframe.go);
-	// framed is the frame of the one being made, which emitPrologue says.
-	frames map[string]funcFrame
-	framed funcFrame
-	debug  bool       // -g: cb.funcs gets each function
-	lines  []codeLine // of the function being generated, with -g (debugline.go)
-	nextLine int // the first of its funcDebug.lines that has no place yet
+	// record asks for what a debugger and an unwinder need to know of each
+	// function: cb.funcs gets it. made is that of the one being generated.
+	record   bool
+	made     codeFunc
+	nextLine int // the first of its funcDebug.lines that has no place yet (debugline.go)
 	// Where an asm statement of the function being made saved registers
 	// that it names, for the entry of the unwinder (#182).
 	asmSaves       []savedReg
@@ -858,11 +855,9 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 	if g.cb.funcEnds != nil {
 		g.cb.funcEnds[label] = len(g.cb.instrs)
 	}
-	if g.frames != nil {
-		g.frames[label] = g.framed
-	}
-	if g.debug {
-		g.cb.funcs = append(g.cb.funcs, codeFunc{fn: fn, start: g.cb.labels[label], end: len(g.cb.instrs), lines: slices.Clone(g.lines), frame: g.framed})
+	if g.record {
+		g.made.end = len(g.cb.instrs)
+		g.cb.funcs = append(g.cb.funcs, g.made)
 	}
 	return nil
 }
@@ -874,7 +869,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.pendingParams = g.pendingParams[:0]
 
 	g.cb.defineLabel(funcLabel(fn.Name))
-	g.framed = funcFrame{}
+	g.made = codeFunc{fn: fn, start: len(g.cb.instrs), frame: g.fr}
 	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
 	g.startLines(fn)
@@ -1155,7 +1150,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRAsm:
 			if n := q.Src2.IVal; n > 0 {
 				g.asmText(&fn.Quads[i], g.asms[n-1])
-				g.unwindAfter(q)
+				g.unwindAfter(i, q)
 				continue
 			}
 			for i := 0; i < len(q.Extra); i += 4 {
@@ -1278,7 +1273,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 				g.aggregateBase(q.Dst, 10)
 				g.load128(q.Src1, regX0, regX1)
 				g.cb.emit(encSTP(regX0, regX1, 10, 0))
-				g.unwindAfter(q)
+				g.unwindAfter(i, q)
 				continue
 			}
 			g.aggregateBase(q.Src1, 11)
@@ -1400,7 +1395,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRFuncAddr:
 			if !q.Quiet && g.nestAddr(q.Extra, regX0) {
 				g.store(regX0, q.Dst)
-				g.unwindAfter(q)
+				g.unwindAfter(i, q)
 				continue
 			}
 			g.cb.emitAddr(regX0, addrOfFunc, funcLabel(q.Extra))
@@ -1412,7 +1407,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRReturn:
 			g.emitReturn(q)
 		}
-		g.unwindAfter(q)
+		g.unwindAfter(i, q)
 	}
 }
 

@@ -153,8 +153,9 @@ func (fn *IRFunc) insertQuads(at int, code ...Quad) {
 type codeFunc struct {
 	fn         *IRFunc
 	start, end int
-	lines      []codeLine // none for a function of gaston's own
-	frame      funcFrame
+	frame      *frame
+	steps      frameSteps // funcframe.go
+	lines      []codeLine // with -g, but none for a function of gaston's own
 }
 
 type codeLine struct {
@@ -165,12 +166,12 @@ type codeLine struct {
 
 // startLines begins the lines of fn, whose prologue has just been generated.
 func (g *elfGen) startLines(fn *IRFunc) {
-	g.lines, g.nextLine = g.lines[:0], 0
+	g.nextLine = 0
 	if fn.Debug == nil {
 		return
 	}
-	g.lines = append(g.lines,
-		codeLine{at: g.cb.labels[funcLabel(fn.Name)], linePos: fn.Debug.decl},
+	g.made.lines = append(g.made.lines,
+		codeLine{at: g.made.start, linePos: fn.Debug.decl},
 		codeLine{at: len(g.cb.instrs), linePos: fn.Debug.decl, body: true})
 }
 
@@ -180,10 +181,10 @@ func (g *elfGen) lineBefore(i int) {
 	lines := g.fn.Debug.lines
 	for ; g.nextLine < len(lines) && lines[g.nextLine].quad <= i; g.nextLine++ {
 		at, pos := len(g.cb.instrs), lines[g.nextLine].linePos
-		if last := &g.lines[len(g.lines)-1]; last.at == at {
+		if last := &g.made.lines[len(g.made.lines)-1]; last.at == at {
 			last.linePos = pos
 		} else {
-			g.lines = append(g.lines, codeLine{at: at, linePos: pos})
+			g.made.lines = append(g.made.lines, codeLine{at: at, linePos: pos})
 		}
 	}
 }
@@ -196,8 +197,8 @@ func (g *elfGen) lineOfEnd() {
 	if d == nil || d.end.line == 0 {
 		return
 	}
-	if at, last := len(g.cb.instrs), g.lines[len(g.lines)-1]; last.at != at && last.linePos != d.end {
-		g.lines = append(g.lines, codeLine{at: at, linePos: d.end})
+	if at, last := len(g.cb.instrs), g.made.lines[len(g.made.lines)-1]; last.at != at && last.linePos != d.end {
+		g.made.lines = append(g.made.lines, codeLine{at: at, linePos: d.end})
 	}
 }
 

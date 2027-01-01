@@ -427,7 +427,7 @@ type machoNotes struct {
 	hints   []machoHint
 	// frames are the frames of the functions of the C code, by the names
 	// of the object writer, for the unwinder (machounwind.go).
-	frames map[string]funcFrame
+	frames map[string]frameSteps
 }
 
 // machoPlace is a place in a section, which has the name that the object
@@ -709,8 +709,8 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 	// the code (machounwind.go).
 	var framed []machoFramed
 	for i, s := range elfSyms {
-		if fr, ok := notes.frames[s.Name]; ok && bySym[i] != nil && bySym[i].sect != nil {
-			framed = append(framed, machoFramed{bySym[i], s.Size, fr})
+		if steps, ok := notes.frames[s.Name]; ok && bySym[i] != nil && bySym[i].sect != nil {
+			framed = append(framed, machoFramed{bySym[i], s.Size, steps})
 		}
 	}
 	if len(framed) > 0 {

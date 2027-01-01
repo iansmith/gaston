@@ -412,19 +412,21 @@ func TestDebugGDBSteps(t *testing.T) {
 // gdb finds the caller, its stack pointer and the registers that are kept for
 // it.
 func TestDebugGDBFrames(t *testing.T) {
-	gdb := gdbOrSkip(t)
-	dir := t.TempDir()
-	prog := filepath.Join(dir, "prog")
+	gdbOrSkip(t)
+	prog := filepath.Join(t.TempDir(), "prog")
 	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/frames.c")
+	script, err := filepath.Abs("testdata/debug/frames.py")
+	if err != nil {
+		t.Fatal(err)
+	}
 	functions := []string{"plain", "large", "moving", "aligned", "saves", "saves_aligned", "elsewhere", "divided"}
-	r := runIn(t, ".", gdb, "-batch", "-nx", "-iex", "set debuginfod enabled off", "-ex", "set args "+strings.Join(functions, " "),
-		"-x", "testdata/debug/frames.py", prog)
-	if strings.Contains(r.stderr, "Python scripting is not supported") {
+	got := gdbSays(t, prog, "set args "+strings.Join(functions, " "), "source "+script)
+	if strings.Contains(got, "Python scripting is not supported") {
 		t.Skip("gdb has no Python")
 	}
 	for _, f := range functions {
-		if m := regexp.MustCompile(`(?m)^`+f+`: (\d+) instructions, 0 wrong$`).FindStringSubmatch(r.stdout); m == nil || len(m[1]) < 2 {
-			t.Errorf("gdb does not get through %s:\n%s%s", f, r.stdout, r.stderr)
+		if m := regexp.MustCompile(`(?m)^` + f + `: (\d+) instructions, 0 wrong$`).FindStringSubmatch(got); m == nil || len(m[1]) < 2 {
+			t.Errorf("gdb does not get through %s:\n%s", f, got)
 		}
 	}
 	llvmReads(t, prog, []string{"llvm-dwarfdump", "--debug-frame"})
