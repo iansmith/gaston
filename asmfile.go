@@ -474,6 +474,7 @@ type asmSym struct {
 	expr   *asmExpr
 	busy   bool // its expression is being evaluated
 	anon   bool // a place, or a numeric label: it has no name in the object
+	begins bool // it is the name of a section, and where that begins (nameSections)
 	called string
 
 	bind    elf.SymBind
@@ -834,6 +835,7 @@ func (a *assembler) finish() {
 	a.final = true
 	a.layout()
 	a.finishCFI()
+	a.nameSections() // it may have made one
 	a.layout()
 	for _, l := range a.numeric {
 		l.next.kind = asmUndefined
@@ -888,14 +890,14 @@ func (a *assembler) finish() {
 
 // nameSections makes the name of a section, if the text uses it and nothing
 // says what it is, a label where the section begins. On macOS no symbol has
-// such a name.
+// such a name. What .globl, .weak or .local names is a symbol, and stays one.
 func (a *assembler) nameSections() {
 	if a.mac != nil {
 		return
 	}
 	for _, sec := range a.sections {
 		if s := a.symbols[sec.name]; s != nil && s.kind == asmUndefined && !s.bound && s.weakref == nil {
-			s.kind, s.loc, s.anon = asmLabelSym, asmLoc{frag: sec.subs[0].frags[0]}, true
+			s.kind, s.loc, s.anon, s.begins = asmLabelSym, asmLoc{frag: sec.subs[0].frags[0]}, true, true
 		}
 	}
 }
@@ -1094,7 +1096,7 @@ func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmRelo
 			}
 			return word, nil
 		}
-		if to.flags&elf.SHF_TLS == 0 && !asmTLSReloc(r.typ) && (to.flags&elf.SHF_MERGE == 0 || n == 0) && s.typ != elf.STT_GNU_IFUNC {
+		if to.flags&elf.SHF_TLS == 0 && !asmTLSReloc(r.typ) && (to.flags&elf.SHF_MERGE == 0 || n == 0 || s.begins) && s.typ != elf.STT_GNU_IFUNC {
 			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, section: to.out, addend: n + int64(s.loc.address())})
 			return word, nil
 		}
@@ -1278,6 +1280,9 @@ func assembleObject(src *asmSource, debug bool) ([]byte, string) {
 	}
 	a.options()
 	a.run(src)
+	if debug {
+		a.readyDebug()
+	}
 	a.finish()
 	if debug && !a.failed() {
 		a.makeDebug()

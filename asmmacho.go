@@ -162,8 +162,9 @@ func (a *assembler) begin(sec *asmSection) {
 	was := a.sec
 	a.sec = sec
 	name := fmt.Sprintf("ltmp%d", a.mac.temps)
-	a.label(0, name)
-	a.symbol(name).pos = asmPos{} // it is not in the text
+	if a.label(0, name) == nil {
+		a.symbol(name).pos = asmPos{} // it is not in the text
+	}
 	a.sec = was
 	a.mac.temps++
 }

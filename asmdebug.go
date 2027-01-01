@@ -138,6 +138,14 @@ func (a *assembler) debugSection(kind dwarfSec) *asmSection {
 	return a.sections[i]
 }
 
+// readyDebug is called before the sections are completed: a text may name
+// .debug_line without having it.
+func (a *assembler) readyDebug() {
+	if a.mac == nil && a.debug.own && a.symbols[dwarfLine.elfName()] != nil && a.debugSection(dwarfLine) == nil {
+		a.newSection(dwarfLine.elfName()).typ = elf.SHT_PROGBITS
+	}
+}
+
 // makeDebug adds the debug information to the sections, which are complete.
 func (a *assembler) makeDebug() {
 	d, w := a.debug, a.debug.w

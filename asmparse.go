@@ -186,7 +186,7 @@ func (src *asmSource) marksTo(off int) int {
 // setLine says that the next line of the text is line n of file, for .line.
 func (src *asmSource) setLine(file string, n int) {
 	if src.pos <= len(src.text) && src.text[src.pos-1] == ';' {
-		n-- // what follows is still on this one
+		n = max(n-1, 0) // what follows is still on this one
 	}
 	src.marks = slices.Insert(src.marks, src.marksTo(src.pos), asmLineMark{off: src.pos, file: file, line: n})
 }

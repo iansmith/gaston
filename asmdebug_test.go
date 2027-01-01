@@ -134,6 +134,8 @@ func TestDebugAssemblySequences(t *testing.T) {
 		"whole.s": "_a: nop\n_b: nop\n",
 		"data.s":  ".data\n.word 1\n",
 		"subs.s":  ".text\n.file 1 \"a.c\"\n.loc 1 10\nnop\n.subsection 1\n.loc 1 50\nnop\nnop\n.previous\n.loc 1 11\nret\n.loc 1 12 view -0\n",
+		"zero.s":  ".line 0; nop\nnop\n",
+		"ltmp.s":  ".globl ltmp1\nltmp1: nop\n.data\n.long 1\n",
 		"lines.s": " nop\n .line 400 ; nop\n nop\n .rept 2\n .line 100\n nop\n .endr\n .macro m\n nop\n .line 200\n nop\n .endm\n m\n",
 	})
 	for _, tt := range []struct{ file, target, want string }{
@@ -141,6 +143,7 @@ func TestDebugAssemblySequences(t *testing.T) {
 		{"macos.s", macTarget, "0 macos.s:1|4 macos.s:2|8 macos.s:3|c end|10 macos.s:5|14 end|14 macos.s:7|18 end"},
 		{"subs.s", "--target=aarch64-linux", "0 a.c:10|4 a.c:11|8 a.c:12|8 a.c:50|10 end"},
 		{"lines.s", "--target=aarch64-linux", "0 lines.s:1|4 lines.s:399|8 lines.s:400|c lines.s:100|14 lines.s:410|18 lines.s:200|1c end"},
+		{"zero.s", "--target=aarch64-linux", "0 zero.s:0|4 zero.s:1|8 end"},
 		{"whole.s", macTarget, "0 whole.s:1|4 whole.s:2|8 end"},
 	} {
 		got := strings.Join(lineRows(t, assembled(t, dir, tt.file, tt.target, "-g")), "|")
@@ -152,6 +155,9 @@ func TestDebugAssemblySequences(t *testing.T) {
 	want := []string{"CompileUnit macos.s", "Label a 0", "Label b c", "Label c 10", "Label d 14"}
 	if got := debugEntries(t, assembled(t, dir, "macos.s", macTarget, "-g")); !slices.Equal(got, want) {
 		t.Errorf("the entries are %q, want %q", got, want)
+	}
+	if got := debugEntries(t, assembled(t, dir, "ltmp.s", macTarget, "-g")); !slices.Equal(got, []string{"CompileUnit ltmp.s 0", "Label ltmp1 0"}) {
+		t.Errorf("the entries are %q", got)
 	}
 	if a, b := assembled(t, dir, "data.s", "-g"), assembled(t, dir, "data.s"); string(a) != string(b) {
 		t.Error("a file without instructions has debug information")
@@ -233,8 +239,9 @@ func TestDebugAssemblyLoc(t *testing.T) {
 		"twice.s": ".file 1 \"a.c\"\n.file 1 \"a.c\"\n.file 1 \"b.c\"\nnop\n",
 		"many.s":  ".file 99999999999 \"a.c\"\nnop\n",
 		// What a compiler writes has sections of its own.
-		"table.s": "nop\n.section .debug_line,\"\",@progbits\n.word 1\n",
-		"info.s":  "nop\n.section .debug_info,\"\",@progbits\n.word 1\n",
+		"table.s":  "nop\n.section .debug_line,\"\",@progbits\n.word 1\n",
+		"refers.s": "nop\n.file 1 \"a.c\"\n.loc 1 7\nnop\n.section .debug_info,\"\",@progbits\n.word .debug_line\n",
+		"info.s":   "nop\n.section .debug_info,\"\",@progbits\n.word 1\n",
 	})
 	data := assembled(t, dir, "own.s", "-g")
 	want := "4 made.c:5:2|c made.c:6|c x.h:7:4 no|10 made.c:8 no body|14 made.c:9:1 leaves|18 end"
@@ -265,6 +272,17 @@ func TestDebugAssemblyLoc(t *testing.T) {
 			t.Errorf("%s: status %d, %q, want %q", file, r.status, r.stderr, want)
 		}
 		mustRun(t, dir, driverBin(t), "-c", file) // nothing asks for the lines
+	}
+	refers, err := elf.NewFile(bytes.NewReader(assembled(t, dir, "refers.s", "-g")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syms, err := refers.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := refers.Section(".debug_line"); s == nil || s.Size == 0 || slices.ContainsFunc(syms, func(s elf.Symbol) bool { return s.Name == ".debug_line" }) {
+		t.Errorf("refers.s: .debug_line is not where it is referred to: %v, %v", s, syms)
 	}
 	for _, file := range []string{"table.s", "info.s"} {
 		if a, b := assembled(t, dir, file, "-g"), assembled(t, dir, file); string(a) != string(b) {
@@ -309,6 +327,15 @@ func TestAssemblerSectionNames(t *testing.T) {
 	.word later-.abbrev
 	.xword .mine
 	.xword .elsewhere
+	.xword .strings+3
+	.xword .eh_frame
+	.section .strings,"aMS",@progbits,1
+	.string "ab"
+	.string "cd"
+	.text
+	.cfi_startproc
+	nop
+	.cfi_endproc
 	.section .abbrev,"",@progbits
 	.word 1, 2, 3
 later:
@@ -341,13 +368,33 @@ later:
 		}
 		got = append(got, fmt.Sprintf("%d: %s+%d", binary.LittleEndian.Uint64(data), name, binary.LittleEndian.Uint64(data[16:])))
 	}
-	want := []string{"0: section .abbrev+0", "4: section .abbrev+4", "12: section .data+4", "20: symbol .elsewhere+0"}
+	want := []string{"0: section .abbrev+0", "4: section .abbrev+4", "12: section .data+4", "20: symbol .elsewhere+0", "28: section .strings+3", "36: section .eh_frame+0"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the relocations are %q, want %q", got, want)
 	}
 	info, err := f.Section(".info").Data()
 	if err != nil || binary.LittleEndian.Uint32(info[8:]) != 12 {
 		t.Errorf("the distance from the beginning is %v, %v", info[8:12], err)
+	}
+}
+
+// TestAssemblerSectionNamesRun: a place behind the name of a section whose
+// strings and constants the linker merges is what was there.
+func TestAssemblerSectionNamesRun(t *testing.T) {
+	requireProgRunner(t)
+	dir := tree(t, map[string]string{"a.c": `asm(".section .rodata.str1.1,\"aMS\",@progbits,1\n.string \"zz\"\n.string \"hello\"\n.string \"zz\"\n.string \"abcq\"\n"
+    ".section .rodata.cst8,\"aM\",@progbits,8\n.xword 1, 1, 2\n"
+    ".data\n.globl p\np: .xword .rodata.str1.1+12\n.globl q\nq: .xword .rodata.cst8+16\n.text\n");
+extern const char *p;
+extern long *q;
+int main(void) { return !(p[0] == 'a' && p[3] == 'q' && *q == 2); }
+`})
+	mustRun(t, dir, driverBin(t), "-o", "prog", "a.c")
+	mustRun(t, dir, filepath.Join(dir, "prog"))
+	if _, err := exec.LookPath("gcc"); err == nil && runtime.GOARCH == "arm64" {
+		mustRun(t, dir, driverBin(t), "-c", "a.c")
+		mustRun(t, dir, "gcc", "-o", "prog", "a.o")
+		mustRun(t, dir, filepath.Join(dir, "prog"))
 	}
 }
 
