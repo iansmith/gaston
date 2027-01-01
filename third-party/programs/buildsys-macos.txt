@@ -466,6 +466,7 @@ gmp check:t-ui_div PASS
 gmp check:t-urbui PASS
 gmp check:t-urmui PASS
 gmp check:t-urndmm PASS
+libffi patch PASS
 libffi configure PASS
 libffi make PASS
 libffi install PASS
@@ -979,8 +980,8 @@ libffi check:call/struct_return_2H.c-O0 PASS
 libffi check:call/struct_return_2H.c-O2 PASS
 libffi check:call/struct_return_8H.c-O0 PASS
 libffi check:call/struct_return_8H.c-O2 PASS
-libffi check:call/struct_stack_small.c-O0 FAIL  # #180: libffi takes gaston, which says it is GCC, for GCC's port to Darwin, and lays the argument out as that does
-libffi check:call/struct_stack_small.c-O2 FAIL  # #180: libffi takes gaston, which says it is GCC, for GCC's port to Darwin, and lays the argument out as that does
+libffi check:call/struct_stack_small.c-O0 PASS
+libffi check:call/struct_stack_small.c-O2 PASS
 libffi check:call/uninitialized.c-O0 PASS
 libffi check:call/uninitialized.c-O2 PASS
 libffi check:call/va_1.c-O0 PASS
@@ -1287,8 +1288,8 @@ libffi check:complex/complex_i128.c-O0 PASS
 libffi check:complex/complex_i128.c-O2 PASS
 libffi check:complex/complex_int.c-O0 PASS
 libffi check:complex/complex_int.c-O2 PASS
-libffi check:complex/complex_int_small.c-O0 FAIL  # #180: libffi takes gaston, which says it is GCC, for GCC's port to Darwin, and lays the argument out as that does
-libffi check:complex/complex_int_small.c-O2 FAIL  # #180: libffi takes gaston, which says it is GCC, for GCC's port to Darwin, and lays the argument out as that does
+libffi check:complex/complex_int_small.c-O0 PASS
+libffi check:complex/complex_int_small.c-O2 PASS
 libffi check:complex/complex_last_reg.c-O0 PASS
 libffi check:complex/complex_last_reg.c-O2 PASS
 libffi check:complex/complex_longdouble.c-O0 PASS

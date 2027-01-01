@@ -365,6 +365,9 @@ with its shared library, which a step looks at with `otool` and `nm`; GMP and
 libffi, whose shared libraries are looked at the same way; and OpenSSL,
 CPython and Perl. The extension that the SQLite of the shared build loads is
 a plug-in. libpng and CPython use the zlib of the system, which the SDK has.
+libffi 3.8.3 is patched before `configure` with
+`workloads/buildsys-libffi-darwin.patch`, so that its `configure` asks the
+compiler how it passes a small structure on the stack (#180).
 
     sh third-party/programs/fetch.sh zlib-1.3.1 libpng-1.6.43 pcre2-10.43 xz-5.4.7 sqlite-autoconf-3460100 \
         curl-8.24.0 gmp-6.3.0 libffi-3.8.3 openssl-3.0.15 Python-3.12.7 perl-5.38.4
@@ -394,17 +397,16 @@ takes for a no, and gaston's takes the option; and gaston warns that
 `-S`, which writes no assembly: libffi and GMP read a directive from it. curl
 asks for `__builtin_available`, which is clang's and gaston does not have.
 
-With gaston as with the reference, every step passes, and of the 4,505
+With gaston as with the reference, every step passes, and of the 4,506
 results these do not:
 
 | Package | With gaston | With the `cc` of the Mac |
 |---|---|---|
-| libffi (882 tests) | 4 fail: small structures and small complex numbers passed on the stack. libffi takes gaston, which says that it is GCC, for GCC's port to Darwin, and lays them out as that does (#180) | all pass |
 | CPython (275 test modules) | 3 fail, with SIGSEGV in the tests of deep recursion: the build has no `-O` | the same 3 |
 | Perl (2,761 test files) | 1 fails: `04-xs-rpath-darwin.t` runs `$Config{cc}` as the name of one program, and CC here has `--target` in it. 1 more is skipped: there is no C++ compiler beside gaston | all pass |
 
-The 107 recipes of OpenSSL, the tests of curl (static and shared) and of GMP
-give the same with both. The shared library of libpng has a file of
+The 107 recipes of OpenSSL, the tests of curl (static and shared), of GMP
+and of libffi give the same with both. The shared library of libpng has a file of
 assembly, `arm/filter_neon.S`, and OpenSSL and GMP have theirs, which gaston
 assembles for macOS (#158). Perl found two things in the compiler, which are
 fixed: `-E` named gaston's own headers as files in its line markers, which

@@ -562,7 +562,8 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   every epilogue (#186). The object of `unwind_through.c` has 576 bytes
   of `__eh_frame` where it had 344. An `asm` statement that clobbers a
   callee-saved register has that register saved around the statement,
-  and the entry says where from the save to the restore (#182).
+  and the entry says where from the save until every restore of that
+  statement, including the stub of an `asm goto` (#182).
 - The cost is an entry of `__eh_frame` for every function of the C, where
   a frame that is the record alone had none. Fifty functions that only
   call the one before them have 2816 bytes of `__eh_frame` in the object
@@ -711,7 +712,9 @@ The tests are in `macdriver_test.go`.
   `ld64 1115.7.3`.
 
 Real packages are built by `cmd/buildsys -macos`
-(`third-party/programs/README.md`).
+(`third-party/programs/README.md`). libffi 3.8.3 is patched before
+`configure` so that it asks the compiler how a small structure is passed
+on the stack (#180).
 
 ## The programs of others
 

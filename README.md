@@ -79,7 +79,7 @@ The [macOS workflow](.github/workflows/macos.yml) builds the same C sources with
 | Real programs | All 42 workloads pass, including the checks of output, exit status and files written. |
 | Conformance | Of 2,064 tests, 1,948 pass, 107 are skipped by the reference and 6 require unsupported features. The [three other results](third-party/conformance/TRIAGE.md) are a crash in `eeprof-1`, a difference in printed stack addresses and an exit status from `void main`. Both linkers give identical results. |
 | Random C programs | Of 840 seeds, 703 agree, 133 time out in the reference and 4 give different output after an undefined floating-point to integer conversion. |
-| Package builds and tests | The [package baseline](third-party/programs/buildsys-macos.txt) records 4,230 passes, 267 skips and 8 failures. Four are in libffi, three deep-recursion tests also fail with Apple's compiler, and a Perl test treats a compiler command with options as a single filename. |
+| Package builds and tests | The [package baseline](third-party/programs/buildsys-macos.txt) records 4,235 passes, 267 skips and 4 failures. Three deep-recursion tests also fail with Apple's compiler, and a Perl test treats a compiler command with options as a single filename. |
 
 The Mac tests also mix objects from both compilers, run shared libraries and plug-ins, check crash reports and catch C++ exceptions thrown through C code with both gaston's linker and Apple's.
 
@@ -103,7 +103,7 @@ These tests are good evidence, not proof, that gaston compiles a given program c
 - The target is C on Apple silicon. There is no Objective-C, C++, Swift, Blocks, Intel Mac code, arm64e pointer authentication, universal binary or iOS target.
 - Programs use the system libraries. Static executables, the Linux picolibc runtime, relocatable linking with `-r`, debug information and `.dSYM` bundles are unavailable. Signing is ad hoc. Identity signing and notarization are outside gaston. Native builds are tested on Macs. Cross-builds on Linux with a real Apple SDK are untested.
 - A nested function can be called directly. Taking its address is an error when it captures enclosing automatic variables and needs a stack trampoline. A Mac cannot execute that trampoline.
-- libffi built with gaston selects the wrong stack layout for some small structures ([#180](https://github.com/iansmith/gaston/issues/180)). The Microsoft bit-field layout requested by `ms_struct` is unsupported ([#181](https://github.com/iansmith/gaston/issues/181)).
+- libffi 3.8.3 chooses how a small structure is laid out on the stack by the name of the compiler that builds it, and takes gaston for GCC's port to Darwin. In the unpacked libffi source, apply [`third-party/programs/workloads/buildsys-libffi-darwin.patch`](third-party/programs/workloads/buildsys-libffi-darwin.patch) with `patch -p1` before `configure`. Its `configure` then asks the compiler how it passes such a structure. The Microsoft bit-field layout requested by `ms_struct` is unsupported ([#181](https://github.com/iansmith/gaston/issues/181)).
 - Apple's linker can report a duplicate symbol when another object replaces a weak definition at the start of a section ([#185](https://github.com/iansmith/gaston/issues/185)).
 
 #### Linux without `-musl`
