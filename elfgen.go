@@ -413,6 +413,12 @@ type elfGen struct {
 	// framed is the frame of the one being made, which emitPrologue says.
 	frames map[string]machoFrame
 	framed machoFrame
+	// Where an asm statement of the function being made saved registers
+	// that it names, for the entry of the unwinder (#182).
+	asmSaves       []machoSave
+	asmPhase       int // 0 none, 1 saving, 2 in the statement, 3 restoring, 4 maybe another path
+	asmRestored    int
+	asmRestoreNeed int // restore sequences still to run: 1, or 1 and each stub of an asm goto
 }
 
 // newLabel returns a unique internal label for comparison temporaries.
@@ -795,19 +801,23 @@ func (g *elfGen) emitAddSP(imm int) {
 }
 
 func (g *elfGen) emitEpilogue() {
+	g.unwindEpilogueStart()
 	if g.fr.hasVLA {
 		// SP may have moved below FP due to VLA allocation.
 		// Restore SP = FP so the saved FP/LR are at [SP, #0].
 		g.cb.emit(encADDimm(regSP, regFP, 0))
 	}
 	g.cb.emit(encLDP(regFP, regLR, regSP, 0))
+	g.unwindAfterLDP()
 	if g.fr.align > 16 {
 		g.loadMem(TypeLong, regX16, regSP, g.fr.entrySP)
 		g.cb.emit(encADDimm(regSP, regX16, 0))
+		g.unwindAfterSPRestored()
 	} else {
-		g.emitAddSP(g.fr.frameSize)
+		g.unwindAddSP(g.fr.frameSize)
 	}
 	g.cb.emit(encRET())
+	g.unwindEpilogueEnd()
 }
 
 // ── IR quad emission ──────────────────────────────────────────────────────────
@@ -855,9 +865,12 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.pendingParams = g.pendingParams[:0]
 
 	g.cb.defineLabel(funcLabel(fn.Name))
+	g.framed = machoFrame{}
+	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
 
 	for i, q := range fn.Quads {
+		g.unwindBefore(q)
 		switch q.Op {
 		case IREnter:
 			// prologue already emitted
@@ -1129,6 +1142,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRAsm:
 			if n := q.Src2.IVal; n > 0 {
 				g.asmText(&fn.Quads[i], g.asms[n-1])
+				g.unwindAfter(q)
 				continue
 			}
 			for i := 0; i < len(q.Extra); i += 4 {
@@ -1251,6 +1265,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 				g.aggregateBase(q.Dst, 10)
 				g.load128(q.Src1, regX0, regX1)
 				g.cb.emit(encSTP(regX0, regX1, 10, 0))
+				g.unwindAfter(q)
 				continue
 			}
 			g.aggregateBase(q.Src1, 11)
@@ -1372,6 +1387,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRFuncAddr:
 			if !q.Quiet && g.nestAddr(q.Extra, regX0) {
 				g.store(regX0, q.Dst)
+				g.unwindAfter(q)
 				continue
 			}
 			g.cb.emitAddr(regX0, addrOfFunc, funcLabel(q.Extra))
@@ -1383,6 +1399,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 		case IRReturn:
 			g.emitReturn(q)
 		}
+		g.unwindAfter(q)
 	}
 }
 

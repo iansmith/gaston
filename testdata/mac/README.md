@@ -540,31 +540,37 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   encoding, of which there are a few kinds. The kind with a frame record
   (`0x04000000`) says that the record is at the top of the frame, where
   clang puts it. gaston's record is at the bottom, with the variables above
-  it, so the word fits a function of gaston's only when its frame is the
-  record alone. Every other function has the encoding `0x03000000`, "see
-  `__TEXT,__eh_frame`", and an entry there in the call frame instructions of
-  DWARF, which say exactly where the caller's stack pointer and the two
-  registers are. A frame that is aligned to more than 16 bytes keeps the
-  caller's stack pointer in a slot, and its entry says to read it there. An
-  array of variable length and `alloca` change nothing: they move the stack
-  pointer, and the frame is found from X29. gaston's code keeps nothing in
-  the other registers that a function saves for its caller, so no entry says
-  where one of them is. clang, for the same C, has `0x04000000` with the
-  pairs of registers that it saved, and `0x02000000` with the size of the
-  frame for a function that calls nothing; clang's own assembler, given the
-  directives for a frame of gaston's shape, writes `0x03000000` too.
-- The tables are for unwinding from a call, which is where an exception
-  passes and where `backtrace()` looks, and not from any instruction. The
-  entry of a function says nothing until its prologue is through, though
-  the first instruction has moved the stack pointer by then, and it has no
-  rule for the instructions of the epilogue after X29 and X30 are loaded. A
-  debugger or a sampler that stops a function at one of those few
-  instructions finds the caller wrongly from there. The compact encoding
-  has the same limit, with clang too (#186).
-- The cost is an entry of `__eh_frame` for nearly every function, about 40
-  bytes, where clang's program has none: the program of `unwind_stack.c`
-  has 116 bytes of `__unwind_info` and 296 of `__eh_frame` for its 7
-  functions, and clang's has 96 bytes of `__unwind_info`.
+  it, so the word would fit a function of gaston's only when its frame is
+  the record alone. Every function of the C has the encoding `0x03000000`,
+  "see `__TEXT,__eh_frame`", and an entry there in the call frame
+  instructions of DWARF, which say exactly where the caller's stack pointer
+  and the two registers are. A frame that is aligned to more than 16 bytes
+  keeps the caller's stack pointer in a slot, and its entry says to read it
+  there. An array of variable length and `alloca` change nothing: they move
+  the stack pointer, and the frame is found from X29. gaston's C keeps
+  nothing in the other registers that a function saves for its caller,
+  except around an `asm` statement that names one of them. clang, for the
+  same C, has `0x04000000` with the pairs of registers that it saved, and
+  `0x02000000` with the size of the frame for a function that calls
+  nothing; clang's own assembler, given the directives for a frame of
+  gaston's shape, writes `0x03000000` too.
+- The compact encoding describes a function as a whole, after the
+  prologue and before the epilogue. A debugger that stops at any other
+  instruction needs the steps, which only DWARF can say. Every function
+  of the C therefore has the encoding `0x03000000` and an entry of
+  `__eh_frame` that describes each instruction of the prologue and of
+  every epilogue (#186). The object of `unwind_through.c` has 576 bytes
+  of `__eh_frame` where it had 344. An `asm` statement that clobbers a
+  callee-saved register has that register saved around the statement,
+  and the entry says where from the save until every restore of that
+  statement, including the stub of an `asm goto` (#182).
+- The cost is an entry of `__eh_frame` for every function of the C, where
+  a frame that is the record alone had none. Fifty functions that only
+  call the one before them have 2816 bytes of `__eh_frame` in the object
+  file, where they had 2016. The program of `unwind_stack.c` had 116
+  bytes of `__unwind_info` and 296 of `__eh_frame` for its 7 functions
+  with the tables that described calls, and clang's has 96 bytes of
+  `__unwind_info`.
 - The directives of assembly (`.cfi_startproc` and the rest) give the same
   two sections, as clang 18 writes them byte for byte: the encoding that
   LLVM computes from the directives, the routine and the table of handlers
@@ -601,12 +607,17 @@ of clang's alone that gaston's linker had linked. The tables are for that.
 The tests:
 
 - `TestMacOSUnwindObject`, on any host: the test reads the two sections of
-  an object file itself, and the first instructions of each function. What
+  an object file itself, and the instructions of each function. What
   the sections say of the function, run as an unwinder runs the call frame
-  instructions, is the frame that the code sets up: nothing until the last
-  instruction of the prologue, and from there to the end of the function
-  the caller's stack pointer and the two registers. `unwind_through.c` has a
-  frame of each shape.
+  instructions, is where the caller's stack pointer, X29 and X30 are at
+  every instruction: each step of the prologue, the body, and each
+  epilogue. `unwind_through.c` has a frame of each shape.
+- `TestMacOSUnwindAsmSaved`, on any host: a function with an `asm` that
+  clobbers X19 and D8. Inside the statement the entry says where both are
+  saved; after it they are in their registers. A function with two such
+  statements in a row describes each save on its own. An `asm goto` that
+  clobbers X19 still names X19 as saved at the stub's restore, and not
+  after it.
 - `TestMacOSUnwindSharedEntry`: the entry that the functions of C code share
   in `__eh_frame` is the one that the assembler writes.
 - `checkMacProgram`, by which every test that links a program reads it,
@@ -638,6 +649,14 @@ The tests:
   that the C++ kept values in have them again. The C is gaston's or
   clang's, and the linker gaston's or Apple's: four programs that print
   `unwind_throw.want`.
+- `TestMacOSUnwindLLDB`, on a Mac: `lldb --batch` stops at the first
+  instruction and at the `ret` of `fourth` in `unwind_stack.c` and names
+  `third`, `second`, `first` and `main`. The `ret` is found in the stopped
+  process. With gaston's linker and with Apple's.
+- `TestMacOSUnwindAsmException`, on a Mac: C++ of clang's keeps values in
+  X19 to X28 and calls C of gaston whose `asm` changes those registers
+  and then calls C++ that throws. The handler finds the values. With
+  gaston's linker and with Apple's.
 
 ## The command as build systems use it
 
@@ -743,6 +762,8 @@ than the tracked one, and the tracked results are the artifacts of such a job.
 | `chars.c` | The types of `types.c` at run time: what the code and the constants make of them. |
 | `unwind_stack.c`, `unwind_stack.want` | A program that prints its stack four calls deep, with `backtrace()`: as it runs, from the handler of a signal, or not at all, dying there for the system to report. |
 | `unwind_through.c`, `unwind_throw.cc`, `unwind_throw.want` | C with a frame of each shape, between C++ that calls it and C++ that it calls back and that throws; and what the program prints. Neither file needs a header. |
+| `unwind_asm.c` | An `asm` statement that clobbers X19 and D8, two statements in a row, and an `asm goto` that clobbers X19, for the entry of the unwinder around each statement. |
+| `unwind_asm_throw.c`, `unwind_asm_throw.cc`, `unwind_asm_throw.want` | C whose `asm` changes X19 to X28 and calls C++ that throws, the C++ that keeps values in those registers, and what the program prints. |
 | `asm/objects.txt` | Assembly for macOS, a case to a line, with the digest of the object file that clang 18 makes of it, or `refused`. Not written by hand but for the cases: `GASTON_UPDATE_MAC_ASM=1` fills the digests in. |
 | `asm/compiled.c` | A C file for clang to compile to assembly, which gaston assembles. |
 | `asm/unit.c`, `asm/unit_more.s`, `asm/unit.want` | A C file with assembly at file scope and in statements, what its object file says, and a file of assembly that it links with. |
@@ -775,3 +796,7 @@ These come with the tickets that make something for them to test.
   whichever library has the name when the program runs.
 - Objective-C: its files, `-ObjC` and `-fobjc-*`.
 - The `ms_struct` layout of bit-fields, which clang has for arm64 (#181).
+- Compact unwind for a C function whose frame is the record alone: the
+  word cannot describe the prologue and the epilogue, so the function
+  has an entry of `__eh_frame` (#186). Tables stay larger than clang's
+  (#183).
