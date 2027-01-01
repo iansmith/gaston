@@ -161,7 +161,9 @@ func (a *assembler) begin(sec *asmSection) {
 	}
 	was := a.sec
 	a.sec = sec
-	a.label(0, fmt.Sprintf("ltmp%d", a.mac.temps))
+	name := fmt.Sprintf("ltmp%d", a.mac.temps)
+	a.label(0, name)
+	a.symbol(name).pos = asmPos{} // it is not in the text
 	a.sec = was
 	a.mac.temps++
 }
@@ -198,14 +200,8 @@ func (k *machoSectionKind) ofObjects() bool {
 // fixups in the order of theirs, in which the first relocation against a
 // local label decides whether the label is in the table of symbols.
 func (a *assembler) settle() {
+	a.orderFrags()
 	for _, sec := range a.sections {
-		n := 0
-		for _, sub := range sec.subs {
-			for _, f := range sub.frags {
-				f.order = n
-				n++
-			}
-		}
 		sec.atoms = nil
 	}
 	for _, s := range a.order {

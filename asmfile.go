@@ -514,7 +514,6 @@ func (a *assembler) symbol(name string) *asmSym {
 		s = &asmSym{asm: a, name: name}
 		a.symbols[name] = s
 		a.order = append(a.order, s)
-		// The name of a section, if nothing defines it, is its beginning.
 	} else if s.cfiOnly && !a.cfi.naming {
 		// Its place among the symbols is where it is named now.
 		s.cfiOnly = false
@@ -831,6 +830,7 @@ func (a *assembler) finish() {
 			a.dumpPools()
 		}
 	}
+	a.nameSections()
 	a.final = true
 	a.layout()
 	a.finishCFI()
@@ -883,6 +883,34 @@ func (a *assembler) finish() {
 	}
 	for _, sec := range a.sections {
 		slices.SortStableFunc(sec.out.relas, func(x, y relRela) int { return cmp.Compare(x.offset, y.offset) })
+	}
+}
+
+// nameSections makes the name of a section, if the text uses it and nothing
+// says what it is, a label where the section begins. On macOS no symbol has
+// such a name.
+func (a *assembler) nameSections() {
+	if a.mac != nil {
+		return
+	}
+	for _, sec := range a.sections {
+		if s := a.symbols[sec.name]; s != nil && s.kind == asmUndefined && !s.bound && s.weakref == nil {
+			s.kind, s.loc, s.anon = asmLabelSym, asmLoc{frag: sec.subs[0].frags[0]}, true
+		}
+	}
+}
+
+// orderFrags numbers the fragments of each section in the order of their
+// places.
+func (a *assembler) orderFrags() {
+	for _, sec := range a.sections {
+		n := 0
+		for _, sub := range sec.subs {
+			for _, f := range sub.frags {
+				f.order = n
+				n++
+			}
+		}
 	}
 }
 

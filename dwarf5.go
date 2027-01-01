@@ -6,7 +6,8 @@ import (
 	"strings"
 )
 
-// dwarf5.go: the debug information in an object file of C code, for -g.
+// dwarf5.go: the debug information in an object file, for -g: that of C code, and
+// the writer that asmdebug.go has too.
 //
 // It is DWARF 5 in the sections that gcc 13 uses for it. The entries are a tree
 // (die) that is written at once, so an entry can name one that comes later.

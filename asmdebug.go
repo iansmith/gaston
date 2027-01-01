@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"debug/elf"
 	"slices"
 	"strings"
@@ -53,9 +52,10 @@ func (a *assembler) noteLine() {
 }
 
 // shown is the place that a debugger shows for p: for the text of a macro its
-// call, and for what is repeated where that is written.
+// call, and for what is repeated where that is written. If .line in such a text
+// says another line, it is that.
 func (p asmPos) shown() asmPos {
-	for p.src.parent.src != nil {
+	for p.src.parent.src != nil && p.src.marksTo(p.off) == 0 {
 		src, off := p.src, p.off
 		if p = src.parent; src.lines == 0 {
 			continue
@@ -178,6 +178,7 @@ type asmSequence struct {
 
 // lineSequences puts the rows in the order of their places.
 func (a *assembler) lineSequences() []asmSequence {
+	a.orderFrags()
 	bySection := map[*asmSection][]asmLine{}
 	for _, r := range a.debug.rows {
 		bySection[r.loc.frag.sec] = append(bySection[r.loc.frag.sec], r)
@@ -188,7 +189,7 @@ func (a *assembler) lineSequences() []asmSequence {
 		if !sec.code || len(rows) == 0 {
 			continue
 		}
-		slices.SortStableFunc(rows, func(x, y asmLine) int { return cmp.Compare(x.loc.address(), y.loc.address()) })
+		slices.SortStableFunc(rows, func(x, y asmLine) int { return compareAsmPlaces(x.loc, 0, y.loc, 0) })
 		// Where a linker for macOS may cut the section.
 		var cuts []uint64
 		if a.mac != nil && a.mac.subsections && sec.atomizable() {
@@ -241,7 +242,7 @@ func (a *assembler) debugFunctions(cu *die) {
 			}
 			continue
 		}
-		if s.typ != elf.STT_FUNC || s.size == nil {
+		if s.typ != elf.STT_FUNC && s.typ != elf.STT_GNU_IFUNC || s.size == nil {
 			continue
 		}
 		size, state := s.size.eval()

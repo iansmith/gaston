@@ -280,7 +280,8 @@ func init() {
 			if err != nil {
 				return err
 			}
-			a.at.src.setLine(int(n))
+			file, _ := a.at.shown().line()
+			a.at.src.setLine(file, int(n))
 			return s.end()
 		},
 		".macro": (*assembler).directiveMacro, ".purgem": (*assembler).directivePurgem, ".exitm": (*assembler).directiveExitm,

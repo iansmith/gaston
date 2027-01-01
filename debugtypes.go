@@ -846,6 +846,9 @@ func (w *debugWriter) fileVars(cu *die, globals []IRGlobal, used map[string]bool
 			continue
 		}
 		w.globals[v.made] = g
+		if debugBrief && g.IsStatic {
+			continue // gdb takes one without a type for an int
+		}
 		if g.IsExtern && !v.alias && !used[g.Name] {
 			continue
 		}

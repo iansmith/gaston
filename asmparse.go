@@ -183,15 +183,12 @@ func (src *asmSource) marksTo(off int) int {
 	return sort.Search(len(src.marks), func(i int) bool { return src.marks[i].off > off })
 }
 
-// setLine says that the text from here on is line n of the same file, for
-// .line.
-func (src *asmSource) setLine(n int) {
-	i := src.marksTo(src.pos)
-	m := asmLineMark{off: src.pos, line: n}
-	if i > 0 {
-		m.file = src.marks[i-1].file
+// setLine says that the next line of the text is line n of file, for .line.
+func (src *asmSource) setLine(file string, n int) {
+	if src.pos <= len(src.text) && src.text[src.pos-1] == ';' {
+		n-- // what follows is still on this one
 	}
-	src.marks = slices.Insert(src.marks, i, m)
+	src.marks = slices.Insert(src.marks, src.marksTo(src.pos), asmLineMark{off: src.pos, file: file, line: n})
 }
 
 // blankAsmComments replaces the comments of text by blanks, so that offsets

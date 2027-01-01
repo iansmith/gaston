@@ -125,7 +125,7 @@ name that gaston does not know is an error, "unsupported builtin".
 | `__attribute__((noipa))` | 0 | 0 |  | GCC: no analysis across the function's boundary. | Dropped. Harmless: gaston has none. | ignored |
 | `__attribute__((no_icf))` | 0 | 0 |  | GCC: the function is not merged with an identical one. | Dropped. Harmless: gaston merges none. | ignored |
 | `__attribute__((flatten))` | 0 | 0 |  | GCC: everything the function calls is inlined into it. | Dropped. Harmless: the calls do the same. | ignored |
-| `__attribute__((artificial))` | 0 | 0 |  | GCC: debuggers step over the inlined function. | Dropped. Harmless: gaston emits no debug information. | ignored |
+| `__attribute__((artificial))` | 0 | 0 |  | GCC: debuggers step over the inlined function. | Dropped. Harmless: a debugger goes into the function, where the program is the same. | ignored |
 | `__attribute__((cold))` | 0 | 0 |  | GCC: the function is unlikely to run: optimized for size, placed apart. | Dropped. Harmless: placement and speed only. | ignored |
 | `__attribute__((hot))` | 0 | 0 |  | GCC: the function runs often. | Dropped. Harmless: placement and speed only. | ignored |
 | `__attribute__((leaf))` | 0 | 0 |  | GCC: the function does not call back into its caller's file. | Dropped. Harmless: a promise that permits optimizations gaston does not make. | ignored |

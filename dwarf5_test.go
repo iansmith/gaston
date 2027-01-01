@@ -365,9 +365,9 @@ func TestDebugLevels(t *testing.T) {
 // TestDebugBrief: with -g1 there are the lines, every function and the names of
 // the variables of the file, and the lines are those of -g.
 func TestDebugBrief(t *testing.T) {
-	dir := tree(t, map[string]string{"a.c": `int g = 4; extern int ex; enum e { A, B } ev = B; struct s { int a; } sv;
+	dir := tree(t, map[string]string{"a.c": `int g = 4; extern int ex; enum e { A, B } ev = B; struct s { int a; } sv; static double hidden = 1;
 static int f(int a) { int b = a + g; int in(int c) { static int kept; return c + b + kept++; } return in(b); }
-int main(void) { extern int ex; return f(g) + ex + sv.a; }
+int main(void) { extern int ex; return f(g) + ex + sv.a + hidden; }
 `})
 	brief, full := assembled(t, dir, "a.c", "-g3", "-g1"), assembled(t, dir, "a.c", "-g")
 	want := []string{"CompileUnit a.c", "Variable g", "Variable ex", "Variable ev", "Variable sv", "Subprogram f", "Subprogram main", "Subprogram in"}

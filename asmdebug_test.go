@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"debug/dwarf"
+	"debug/elf"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -130,16 +133,25 @@ func TestDebugAssemblySequences(t *testing.T) {
 		"macos.s": "_a: nop\nnop\nL1: nop\n_b: .word 1\n_c: nop\n.section __TEXT,__b,regular,pure_instructions\n_d: nop\n.subsections_via_symbols\n",
 		"whole.s": "_a: nop\n_b: nop\n",
 		"data.s":  ".data\n.word 1\n",
+		"subs.s":  ".text\n.file 1 \"a.c\"\n.loc 1 10\nnop\n.subsection 1\n.loc 1 50\nnop\nnop\n.previous\n.loc 1 11\nret\n.loc 1 12 view -0\n",
+		"lines.s": " nop\n .line 400 ; nop\n nop\n .rept 2\n .line 100\n nop\n .endr\n .macro m\n nop\n .line 200\n nop\n .endm\n m\n",
 	})
 	for _, tt := range []struct{ file, target, want string }{
 		{"linux.s", "--target=aarch64-linux", "0 linux.s:1|4 linux.s:7|8 linux.s:5|c end|0 linux.s:3|4 end"},
 		{"macos.s", macTarget, "0 macos.s:1|4 macos.s:2|8 macos.s:3|c end|10 macos.s:5|14 end|14 macos.s:7|18 end"},
+		{"subs.s", "--target=aarch64-linux", "0 a.c:10|4 a.c:11|8 a.c:12|8 a.c:50|10 end"},
+		{"lines.s", "--target=aarch64-linux", "0 lines.s:1|4 lines.s:399|8 lines.s:400|c lines.s:100|14 lines.s:410|18 lines.s:200|1c end"},
 		{"whole.s", macTarget, "0 whole.s:1|4 whole.s:2|8 end"},
 	} {
 		got := strings.Join(lineRows(t, assembled(t, dir, tt.file, tt.target, "-g")), "|")
 		if got != tt.want {
 			t.Errorf("%s: the lines are\n%s, want\n%s", tt.file, got, tt.want)
 		}
+	}
+	// The label that gaston gives a section itself has no entry.
+	want := []string{"CompileUnit macos.s", "Label a 0", "Label b c", "Label c 10", "Label d 14"}
+	if got := debugEntries(t, assembled(t, dir, "macos.s", macTarget, "-g")); !slices.Equal(got, want) {
+		t.Errorf("the entries are %q, want %q", got, want)
 	}
 	if a, b := assembled(t, dir, "data.s", "-g"), assembled(t, dir, "data.s"); string(a) != string(b) {
 		t.Error("a file without instructions has debug information")
@@ -285,6 +297,57 @@ func TestDebugAssemblyOfCompiler(t *testing.T) {
 				sameLines(t, src+": entries", debugEntries(t, got), debugEntries(t, want))
 			}
 		})
+	}
+}
+
+// TestAssemblerSectionNames: the name of a section is where it begins, which
+// clang uses with -g -S, unless the text gives it to something else.
+func TestAssemblerSectionNames(t *testing.T) {
+	dir := tree(t, map[string]string{"a.s": `	.section .info,"",@progbits
+	.word .abbrev
+	.word .abbrev+4
+	.word later-.abbrev
+	.xword .mine
+	.xword .elsewhere
+	.section .abbrev,"",@progbits
+	.word 1, 2, 3
+later:
+	.section .mine,"aw"
+	.word 0
+	.data
+	.word 0
+.mine:
+	.section .elsewhere,"aw"
+	.globl .elsewhere
+`})
+	f, err := elf.NewFile(bytes.NewReader(assembled(t, dir, "a.s")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := f.Section(".rela.info").Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for ; len(data) >= 24; data = data[24:] {
+		s := syms[binary.LittleEndian.Uint32(data[12:])-1]
+		name := "symbol " + s.Name
+		if elf.ST_TYPE(s.Info) == elf.STT_SECTION {
+			name = "section " + f.Sections[s.Section].Name
+		}
+		got = append(got, fmt.Sprintf("%d: %s+%d", binary.LittleEndian.Uint64(data), name, binary.LittleEndian.Uint64(data[16:])))
+	}
+	want := []string{"0: section .abbrev+0", "4: section .abbrev+4", "12: section .data+4", "20: symbol .elsewhere+0"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the relocations are %q, want %q", got, want)
+	}
+	info, err := f.Section(".info").Data()
+	if err != nil || binary.LittleEndian.Uint32(info[8:]) != 12 {
+		t.Errorf("the distance from the beginning is %v, %v", info[8:12], err)
 	}
 }
 
