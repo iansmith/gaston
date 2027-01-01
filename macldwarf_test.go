@@ -57,25 +57,11 @@ func TestMacOSDebugSections(t *testing.T) {
 			if !slices.Contains(want, "unit two.c") {
 				t.Fatalf("the object files have no such unit:\n%s", strings.Join(want, "\n"))
 			}
-			_, data := linkForTest(t, macLinkOptions{entry: "_main", warn: t.Errorf}, objs...)
+			im, data := linkForTest(t, macLinkOptions{entry: "_main", warn: t.Errorf}, objs...)
 			sameLines(t, "the debug information", machoDebugLines(t, data), want)
-			f, err := macho.NewFile(bytes.NewReader(data))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			seg := f.Segment(machoDwarfSegment)
-			if seg == nil || seg.Prot != machoProtRead || seg.Maxprot != machoProtRead || seg.Filesz > seg.Memsz || seg.Addr+seg.Memsz != f.Segment("__LINKEDIT").Addr {
+			f := checkMacProgram(t, im, data).file
+			if seg := f.Segment(machoDwarfSegment); seg == nil || seg.Prot != machoProtRead || seg.Maxprot != machoProtRead || seg.Addr+seg.Memsz != f.Segment("__LINKEDIT").Addr {
 				t.Errorf("the segment %s: %+v", machoDwarfSegment, seg)
-			}
-			prog := filepath.Join(dir, "prog")
-			if err := os.WriteFile(prog, data, 0o777); err != nil {
-				t.Fatal(err)
-			}
-			if tool := llvmToolOrNone("llvm-dwarfdump"); tool != "" {
-				if r := runIn(t, dir, tool, "--verify", prog); r.status != 0 {
-					t.Errorf("llvm-dwarfdump --verify: status %d\n%s%s", r.status, r.stdout, r.stderr)
-				}
 			}
 			for _, opts := range []macLinkOptions{{entry: "_main", strip: true}, {entry: "_main", stripDebug: true}} {
 				_, data := linkForTest(t, opts, objs...)
@@ -83,6 +69,11 @@ func TestMacOSDebugSections(t *testing.T) {
 					t.Errorf("strip %v, stripDebug %v: the program has the segment %s", opts.strip, opts.stripDebug, machoDwarfSegment)
 				}
 			}
+			prog := filepath.Join(dir, "prog")
+			if err := os.WriteFile(prog, data, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			llvmReads(t, prog, []string{"llvm-dwarfdump", "--verify"})
 		})
 	}
 }
@@ -97,47 +88,41 @@ func TestMacOSDebugDamaged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, victim := range o.sections {
-		if !victim.debug() || !slices.Contains(macKeptDebug, victim.name) {
-			continue
+	var data [dwarfSecs][]byte
+	for _, s := range o.sections {
+		if i := slices.Index(dwarfSecNames[:], s.name); i > 0 {
+			data[i] = s.data
 		}
-		whole := victim.data
-		read := func() error {
-			_, err := dwarfOffsets(func(name string) []byte {
-				for _, s := range o.sections {
-					if s.name == name && s.debug() {
-						return s.data
-					}
-				}
-				return nil
-			})
-			return err
-		}
+	}
+	if refs, err := dwarfOffsets(data); err != nil || len(refs) == 0 {
+		t.Fatalf("as it was: %d references, %v", len(refs), err)
+	}
+	for sec, whole := range data {
 		for i := range whole {
-			victim.data = whole[:i]
-			read()
-			victim.data = slices.Clone(whole)
+			data[sec] = whole[:i]
+			dwarfOffsets(data)
+			data[sec] = slices.Clone(whole)
 			for _, b := range []byte{0, 0x7f, 0xff} {
-				victim.data[i] = b
-				read()
+				data[sec][i] = b
+				dwarfOffsets(data)
 			}
 		}
-		victim.data = whole
-		if err := read(); err != nil {
-			t.Fatalf("as it was: %v", err)
-		}
+		data[sec] = whole
 	}
 }
 
-// lldbSays runs the commands in lldb on a program and returns what it prints.
-func lldbSays(t *testing.T, prog string, commands ...string) string {
+// lldbSays runs the commands in lldb on a program.
+func lldbSays(t *testing.T, prog string, commands ...string) ran {
 	t.Helper()
 	args := []string{"--batch", "-o", "target create " + prog}
 	for _, c := range commands {
 		args = append(args, "-o", c)
 	}
 	r := runIn(t, filepath.Dir(prog), "lldb", args...)
-	return r.stdout + r.stderr
+	if r.status != 0 {
+		t.Fatalf("lldb %q: status %d\n%s%s", commands, r.status, r.stdout, r.stderr)
+	}
+	return r
 }
 
 // wantSaid is an error for each line that a debugger was to print and did not.
@@ -171,5 +156,5 @@ func TestMacOSRunDebugClang(t *testing.T) {
 		t.Errorf("the program prints %q", got)
 	}
 	got := lldbSays(t, prog, "breakpoint set --file two.c --line 10", "run", "frame variable sum", "p *p", "p origin.y", "thread backtrace", "up", "frame variable r")
-	wantSaid(t, got, "(int) sum = 26", "x = 3", "y = 4", "two.c:10", "one.c:17", "(int) r = 25")
+	wantSaid(t, got.stdout+got.stderr, "(int) sum = 26", "x = 3", "y = 4", "two.c:10", "one.c:17", "(int) r = 25")
 }

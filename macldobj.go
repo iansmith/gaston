@@ -115,7 +115,7 @@ func machoZeroType(flags uint32) bool {
 }
 
 // debug reports whether the section is for a debugger only (macldwarf.go).
-func (s *macSection) debug() bool { return s.flags&machoSecAttrDebug != 0 || s.seg == "__DWARF" }
+func (s *macSection) debug() bool { return s.flags&machoSecAttrDebug != 0 || s.seg == machoDwarfSegment }
 
 func (s *macSection) String() string { return s.seg + "," + s.name }
 

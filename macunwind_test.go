@@ -1668,15 +1668,7 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 			callers := []string{"third", "second", "first", "main"}
 			check := func(when string, cmds ...string) {
 				t.Helper()
-				args := []string{"--batch", "-o", "target create " + prog}
-				for _, c := range cmds {
-					args = append(args, "-o", c)
-				}
-				args = append(args, "-o", "thread backtrace", "-o", "quit")
-				r := runIn(t, dir, "lldb", args...)
-				if r.status != 0 {
-					t.Fatalf("lldb %s: status %d\n%s%s", when, r.status, r.stdout, r.stderr)
-				}
+				r := lldbSays(t, prog, append(cmds, "thread backtrace", "quit")...)
 				var names []string
 				for _, line := range strings.Split(r.stdout, "\n") {
 					n := lldbFrameFunc(line)

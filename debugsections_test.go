@@ -160,24 +160,18 @@ func TestDebugSectionsSameAsLd(t *testing.T) {
 			if !slices.Contains(want, "unit two.c") || !slices.ContainsFunc(want, func(s string) bool { return strings.HasPrefix(s, "  function other at other+0,") }) {
 				t.Fatalf("what GNU ld links has no such unit:\n%s", strings.Join(want, "\n"))
 			}
-			for _, kind := range []string{"", "-no-pie", "-pie"} {
-				if kind == "-pie" && !strings.Contains(flags, "-O2") {
-					continue // the code is not for one; one try of it is enough
-				}
-				args := append([]string{"-nostdlib", "-o", "gaston"}, inputs...)
-				switch kind {
-				case "":
-					args = append([]string{"-musl", "-static"}, args...)
-				case "-pie":
-					gccDebugObjects(t, dir, append(strings.Fields(flags), "-fPIE", "-ffreestanding")...)
-					mustRun(t, dir, "gcc", "-nostdlib", "-static-pie", "-o", "ld", "start.o", "one.o", "two.o")
-					want = elfDebugLines(t, filepath.Join(dir, "ld"))
-					args = append([]string{"-musl", "-static-pie"}, args...)
-				default:
-					args = append([]string{"-musl", kind, "-Wl,-dynamic-linker,/lib/ld-linux-aarch64.so.1"}, args...)
-				}
-				mustRun(t, dir, driverBin(t), args...)
-				sameLines(t, "the debug information of "+kind, elfDebugLines(t, filepath.Join(dir, "gaston")), want)
+			check := func(flags ...string) {
+				t.Helper()
+				mustRun(t, dir, driverBin(t), slices.Concat([]string{"-musl", "-nostdlib", "-o", "gaston"}, flags, inputs)...)
+				sameLines(t, fmt.Sprintf("the debug information with %q", flags), elfDebugLines(t, filepath.Join(dir, "gaston")), want)
+			}
+			check("-static")
+			check("-no-pie", "-Wl,-dynamic-linker,"+hostLoader)
+			if strings.Contains(flags, "-O2") { // one try of it is enough
+				gccDebugObjects(t, dir, append(strings.Fields(flags), "-fPIE", "-ffreestanding")...)
+				mustRun(t, dir, "gcc", append([]string{"-nostdlib", "-static-pie", "-o", "ld"}, inputs...)...)
+				want = elfDebugLines(t, filepath.Join(dir, "ld"))
+				check("-static-pie")
 			}
 		})
 	}
@@ -211,13 +205,16 @@ func TestDebugSectionsLeftOut(t *testing.T) {
 	}
 	requireProgRunner(t)
 	runOutput(t, full) // the status is 0
-	for _, flag := range []string{"-s", "-Wl,-S", "-Wl,--strip-debug", "-Wl,-s"} {
-		path, debug := link("less", flag)
+	for _, tt := range []struct {
+		flag   string
+		symtab bool
+	}{{"-s", false}, {"-Wl,-s", false}, {"-Wl,-S", true}, {"-Wl,--strip-debug", true}} {
+		path, debug := link("less", tt.flag)
 		if len(debug) != 0 {
-			t.Errorf("%s: the program has the debug sections %q", flag, debug)
+			t.Errorf("%s: the program has the debug sections %q", tt.flag, debug)
 		}
-		if hasSection(t, path, ".symtab") != strings.HasSuffix(flag, "S") && flag != "-Wl,--strip-debug" {
-			t.Errorf("%s: a symbol table: %v", flag, hasSection(t, path, ".symtab"))
+		if got := hasSection(t, path, ".symtab"); got != tt.symtab {
+			t.Errorf("%s: a symbol table: %v", tt.flag, got)
 		}
 		samePrograms(t, full, path)
 	}
@@ -225,6 +222,54 @@ func TestDebugSectionsLeftOut(t *testing.T) {
 	mustRun(t, dir, gaston, "-r", "-o", "both.o", "one.o", "two.o")
 	mustRun(t, dir, gaston, "-o", "again", "both.o")
 	sameLines(t, "the debug information after -r", elfDebugLines(t, filepath.Join(dir, "again")), elfDebugLines(t, full))
+}
+
+// TestDebugSectionsUnread: an object whose debug sections the linker cannot
+// read is linked without them, and the other keeps its own.
+func TestDebugSectionsUnread(t *testing.T) {
+	requireProgRunner(t)
+	dir := t.TempDir()
+	gccDebugObjects(t, dir, "-g", "-fno-pie", "-ffreestanding")
+	path := filepath.Join(dir, "two.o")
+	f, err := elf.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rela := f.Section(".rela.debug_info")
+	f.Close()
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name   string
+		at     uint64 // in the first relocation
+		value  uint32
+		reason string
+	}{
+		{"an offset", 0, 1 << 30, "which has"},
+		{"a type", 8, uint32(elf.R_AARCH64_CALL26), "unsupported relocation type R_AARCH64_CALL26"},
+		{"a symbol", 12, 1 << 20, "against symbol 1048576"},
+	} {
+		data := slices.Clone(whole)
+		binary.LittleEndian.PutUint32(data[rela.Offset+tt.at:], tt.value)
+		if err := os.WriteFile(path, data, 0o666); err != nil {
+			t.Fatal(err)
+		}
+		r := runIn(t, dir, driverBin(t), "-o", "prog", "one.o", "two.o")
+		if r.status != 0 || !strings.Contains(r.stderr, "two.o: its debug information is left out: ") || !strings.Contains(r.stderr, tt.reason) {
+			t.Errorf("%s: status %d\n%s", tt.name, r.status, r.stderr)
+			continue
+		}
+		prog := filepath.Join(dir, "prog")
+		runOutput(t, prog) // the status is 0
+		if got := elfDebugLines(t, prog); !slices.Contains(got, "unit one.c") || slices.Contains(got, "unit two.c") {
+			t.Errorf("%s: the debug information is\n%s", tt.name, strings.Join(got, "\n"))
+		}
+		if r := runIn(t, dir, driverBin(t), "-s", "-o", "prog", "one.o", "two.o"); r.status != 0 || r.stderr != "" {
+			t.Errorf("%s, with -s: status %d\n%s", tt.name, r.status, r.stderr)
+		}
+	}
 }
 
 // gdbOrSkip is the gdb of this machine.
@@ -257,9 +302,5 @@ func TestDebugSectionsGDB(t *testing.T) {
 	gccDebugObjects(t, dir, "-g", "-fno-pie", "-ffreestanding")
 	mustRun(t, dir, driverBin(t), "-o", "prog", "one.o", "two.o")
 	got := gdbSays(t, filepath.Join(dir, "prog"), "break two.c:10", "run", "print sum", "print *p", "print origin.y", "up", "print r")
-	for _, want := range []string{"$1 = 26", `$2 = {x = 3, y = 4, name = `, "$3 = 2", "$4 = 25", "one.c:17"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("gdb does not say %q:\n%s", want, got)
-		}
-	}
+	wantSaid(t, got, "$1 = 26", `$2 = {x = 3, y = 4, name = `, "$3 = 2", "$4 = 25", "one.c:17")
 }

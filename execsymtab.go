@@ -47,6 +47,9 @@ func (o *options) keepSyms() symKeep {
 	return symAll
 }
 
+// noDebug reports whether the output has no sections for a debugger.
+func (o *options) noDebug() bool { return o.strip || o.stripDebug }
+
 // outSym is a symbol of the output.
 type outSym struct {
 	name       string
@@ -340,10 +343,10 @@ func symbolTable(t *outSymtab, headers []elf.Section64) (symtab, strtab []byte, 
 }
 
 // fileTail returns what follows the last loaded byte of the file, at the offset
-// at: the debug sections, the symbol table, if there is one, the names of the sections and the
-// section headers. headers and names are those of the loaded sections, with
-// the null section and its name first. shoff, shnum and shstrndx are for the
-// ELF header.
+// at: the debug sections, the symbol table, if there is one, the names of the
+// sections and the section headers. headers and names are those of the loaded
+// sections, with the null section and its name first. shoff, shnum and
+// shstrndx are for the ELF header.
 func fileTail(headers []elf.Section64, names []byte, debug []*outDebug, t *outSymtab, at uint64) (tail []byte, shoff uint64, shnum, shstrndx uint16) {
 	nameOf := func(name string) uint32 {
 		off := uint32(len(names))
@@ -354,6 +357,13 @@ func fileTail(headers []elf.Section64, names []byte, debug []*outDebug, t *outSy
 		off := alignUp64(at+uint64(len(tail)), align)
 		tail = append(tail, make([]byte, off-at-uint64(len(tail)))...)
 		return off
+	}
+	if len(debug) > 0 {
+		size := at
+		for _, d := range debug {
+			size = alignUp64(size, d.align) + uint64(len(d.data))
+		}
+		tail = make([]byte, 0, size-at)
 	}
 	for _, d := range debug {
 		off := pad(d.align)

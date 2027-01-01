@@ -186,11 +186,14 @@ func weakInterposedVA(obj *objFile, sym lnkSym, weakDef map[string]*objFile, sym
 
 // loadObjFile reads and parses an ET_REL file from disk.
 func loadObjFile(path string) (*objFile, error) {
-	f, err := elf.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("linker: open %s: %w", path, err)
 	}
-	defer f.Close()
+	f, err := elf.NewFile(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("linker: open %s: %w", path, err)
+	}
 	return parseObjELF(path, f)
 }
 
@@ -201,11 +204,11 @@ func loadObjFromBytes(name string, data []byte) (*objFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("linker: parse %s: %w", name, err)
 	}
-	defer f.Close()
 	return parseObjELF(name, f)
 }
 
-// parseObjELF extracts sections, symbols, and relocations from an open ELF file.
+// parseObjELF extracts sections, symbols, and relocations from an ELF file,
+// which the object keeps: debug sections are read when they are joined.
 func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	if f.Type != elf.ET_REL {
 		return nil, fmt.Errorf("linker: %s is not an ET_REL object file", path)
@@ -283,12 +286,8 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			obj.execStack = true
 		}
 		if isDebugSection(sec) {
-			d, err := readDebugSection(sec)
-			if err != nil {
-				return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err)
-			}
-			obj.debug = append(obj.debug, d)
-			debug[i] = d
+			debug[i] = &debugSection{sec: sec}
+			obj.debug = append(obj.debug, debug[i])
 			continue
 		}
 		// Notes describe the object to tools. The one that gcc marks as part of
@@ -461,38 +460,29 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			unsupported("relocation section %s for section %d", sec.Name, sec.Info)
 			continue
 		}
-		dbg := debug[int(sec.Info)]
-		if f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 && (dbg == nil || sec.Type == elf.SHT_REL) {
+		if d := debug[int(sec.Info)]; d != nil {
+			d.relaSec = sec
+			continue
+		}
+		if f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 {
 			continue // a comment and the like
 		}
 		target := standard[int(sec.Info)]
 		fi, folded := folds[uint16(sec.Info)]
-		if sec.Type == elf.SHT_REL || dbg == nil && !folded && target != ".text" && target != ".rodata" && target != ".data" {
+		if sec.Type == elf.SHT_REL || !folded && target != ".text" && target != ".rodata" && target != ".data" {
 			if sec.Size > 0 {
 				unsupported("relocation section %s", sec.Name)
 			}
 			continue
 		}
-		relaData, err2 := sec.Data()
-		if err2 != nil {
-			return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
+		relas, err := readRelas(sec)
+		if err != nil {
+			return nil, fmt.Errorf("linker: %s: %w", path, err)
 		}
-		if len(relaData)%24 != 0 {
-			return nil, fmt.Errorf("linker: %s: %s has %d bytes, not a multiple of 24", path, sec.Name, len(relaData))
-		}
-		relas := make([]lnkRela, 0, len(relaData)/24)
-		for ; len(relaData) >= 24; relaData = relaData[24:] {
-			info := binary.LittleEndian.Uint64(relaData[8:])
-			relas = append(relas, lnkRela{
-				offset: fi.off + binary.LittleEndian.Uint64(relaData),
-				symIdx: uint32(info >> 32),
-				rtype:  uint32(info),
-				addend: int64(binary.LittleEndian.Uint64(relaData[16:])),
-			})
+		for i := range relas {
+			relas[i].offset += fi.off
 		}
 		switch {
-		case dbg != nil:
-			dbg.relas = relas
 		case fi.chunk != nil:
 			fi.chunk.relas = relas
 		case target == ".text" || fi.target == ".text":
@@ -507,6 +497,28 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	}
 
 	return obj, nil
+}
+
+// readRelas reads a section of relocations with addends.
+func readRelas(sec *elf.Section) ([]lnkRela, error) {
+	data, err := sec.Data()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", sec.Name, err)
+	}
+	if len(data)%24 != 0 {
+		return nil, fmt.Errorf("%s has %d bytes, not a multiple of 24", sec.Name, len(data))
+	}
+	relas := make([]lnkRela, 0, len(data)/24)
+	for ; len(data) >= 24; data = data[24:] {
+		info := binary.LittleEndian.Uint64(data[8:])
+		relas = append(relas, lnkRela{
+			offset: binary.LittleEndian.Uint64(data),
+			symIdx: uint32(info >> 32),
+			rtype:  uint32(info),
+			addend: int64(binary.LittleEndian.Uint64(data[16:])),
+		})
+	}
+	return relas, nil
 }
 
 const noStdioInit = "__no_stdio_init"
@@ -1128,23 +1140,25 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 
 	// ── apply relocations ─────────────────────────────────────────────────
-	fileVA, fileOK := map[*objFile][]uint64{}, map[*objFile][]bool{} // for joinDebug
+	// symAddr is the address of symbol i of obj, and false if it has none.
+	symAddr := func(obj *objFile, i int) (uint64, bool) {
+		sym := obj.syms[i]
+		va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase)
+		if !ok && sym.binding != elf.STB_LOCAL && sym.name != "" {
+			// Undefined, or a tentative definition, which resolves to the
+			// merged BSS slot or a real definition elsewhere. A local symbol
+			// must not alias a global.
+			va, ok = symVA[sym.name]
+		}
+		return weakInterposedVA(obj, sym, weakDef, symVA, va), ok
+	}
 	for _, obj := range objs {
 		// Per-file symbol addresses (includes locals for ABS64 of str lits).
 		fileSymVA := make([]uint64, len(obj.syms))
 		fileSymOK := make([]bool, len(obj.syms))
-		for i, sym := range obj.syms {
-			va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase)
-			if !ok && sym.binding != elf.STB_LOCAL && sym.name != "" {
-				// Undefined, or a tentative definition, which resolves to the
-				// merged BSS slot or a real definition elsewhere. A local symbol
-				// must not alias a global.
-				va, ok = symVA[sym.name]
-			}
-			fileSymVA[i] = weakInterposedVA(obj, sym, weakDef, symVA, va)
-			fileSymOK[i] = ok
+		for i := range obj.syms {
+			fileSymVA[i], fileSymOK[i] = symAddr(obj, i)
 		}
-		fileVA[obj], fileOK[obj] = fileSymVA, fileSymOK
 		// resolve returns the address of the symbol a relocation refers to, and
 		// false if it has none, which it records for a strong reference.
 		resolve := func(rela lnkRela, section string) (uint64, bool, error) {
@@ -1321,7 +1335,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 	var debug []*outDebug
 	if !opts.noDebug {
-		if debug, result = joinDebug(objs, func(obj *objFile, i int) (uint64, bool) { return fileVA[obj][i], fileOK[obj][i] }); result != nil {
+		if debug, result = joinDebug(objs, symAddr); result != nil {
 			return result
 		}
 	}

@@ -33,7 +33,8 @@
 // The sections of the object files are joined whole, in the order of the
 // command: nothing is merged (two equal string literals stay two) and nothing
 // that is not referred to is left out. What a debugger reads is a segment of
-// its own, __DWARF, before __LINKEDIT (macldwarf.go). What the unwinder reads is made into one table (macldunwind.go).
+// its own, __DWARF, before __LINKEDIT (macldwarf.go). What the unwinder reads
+// is made into one table (macldunwind.go).
 //
 // A library that programs are linked with (-dylib) and a plug-in that a
 // program loads when it runs (-bundle) are the same file with three
@@ -278,8 +279,8 @@ func macBuildProgram(link *macLink, opts macLinkOptions) (*macImage, []byte, err
 }
 
 // macLinked reports whether a section of an object file is part of the
-// program as it is. What a debugger reads is joined in another way
-// (macldwarf.go). Not part of it is __LD,__compact_unwind, whatever its attributes:
+// program like all others. What a debugger reads is joined by itself
+// (macldwarf.go). __LD,__compact_unwind is not there, whatever its attributes:
 // the linker makes the table for the unwinder of it (macldunwind.go).
 func macLinked(s *macSection) bool { return !s.debug() && !s.is(machoCompactUnwind) }
 
@@ -730,6 +731,10 @@ func (im *macImage) fill() error {
 		o.data = make([]byte, o.size)
 		for _, p := range o.parts {
 			copy(o.data[p.outOff:], p.data)
+			if p.debug() {
+				im.relocateDebug(p, o.data[p.outOff:p.outOff+p.size])
+				continue
+			}
 			if err := im.relocate(p, o.data[p.outOff:p.outOff+p.size]); err != nil {
 				return err
 			}
@@ -769,7 +774,7 @@ func (im *macImage) fill() error {
 			im.fixups = append(im.fixups, macFixup{addr: at, target: addr})
 		}
 	}
-	if err := im.fillDebug(); err != nil {
+	if err := im.joinDebug(); err != nil {
 		return err
 	}
 	return im.fillUnwind()

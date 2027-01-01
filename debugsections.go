@@ -2,9 +2,8 @@ package main
 
 import (
 	"debug/elf"
-	"encoding/binary"
 	"fmt"
-	"math"
+	"os"
 	"strings"
 )
 
@@ -22,19 +21,11 @@ import (
 // equal strings of two objects stay apart; so do the copies of a section group
 // (the macros of a header, with gcc -g3), each of which its own object refers
 // to; and compressed sections are written as they are without compression.
-
-// debugSection is a debug section of an object.
-type debugSection struct {
-	name    string
-	data    []byte
-	align   uint64
-	flags   elf.SectionFlag
-	entsize uint64
-	relas   []lnkRela
-
-	out *outDebug // set by joinDebug, with off, the place of this piece there
-	off uint64
-}
+//
+// They are read only when they are joined: an object of an archive that the
+// program does not need, and a link with -s, pay nothing for them. A program
+// links as it does without them, so an object whose debug sections the linker
+// cannot read goes without, and the user is told.
 
 // outDebug is a debug section of the output.
 type outDebug struct {
@@ -45,37 +36,91 @@ type outDebug struct {
 	entsize uint64
 }
 
+// debugSection is one of an object.
+type debugSection struct {
+	outDebug
+	sec, relaSec *elf.Section // the second is nil if there are no relocations
+	relas        []lnkRela
+
+	out *outDebug // set by joinDebug, with off, the place of this piece there
+	off uint64
+}
+
 // isDebugSection reports whether a section of an object is one that the linker
 // keeps for a debugger.
 func isDebugSection(sec *elf.Section) bool {
 	return strings.HasPrefix(sec.Name, ".debug_") && sec.Flags&elf.SHF_ALLOC == 0 && sec.Type == elf.SHT_PROGBITS
 }
 
-// readDebugSection reads one. Data gives the contents of a compressed section
-// (gcc -gz) as they were before.
-func readDebugSection(sec *elf.Section) (*debugSection, error) {
-	data, err := sec.Data()
-	if err != nil {
-		return nil, err
+// read reads the section and its relocations, and is an error if relocate
+// would not apply one of them.
+func (d *debugSection) read(obj *objFile) (err error) {
+	// Data gives the contents of a compressed section (gcc -gz) as they were
+	// before.
+	if d.data, err = d.sec.Data(); err != nil {
+		return fmt.Errorf("%s: %w", d.sec.Name, err)
 	}
-	d := &debugSection{name: sec.Name, data: data, align: max(sec.Addralign, 1), entsize: sec.Entsize,
-		flags: sec.Flags & (elf.SHF_MERGE | elf.SHF_STRINGS)}
-	if sec.Flags&elf.SHF_COMPRESSED != 0 {
+	d.name, d.entsize, d.flags = d.sec.Name, d.sec.Entsize, d.sec.Flags&(elf.SHF_MERGE|elf.SHF_STRINGS)
+	if d.align = max(d.sec.Addralign, 1); d.sec.Flags&elf.SHF_COMPRESSED != 0 {
 		d.align = 1 // that of the compressed data has nothing to do with these
 	}
-	return d, nil
+	if d.relaSec == nil {
+		return nil
+	}
+	if d.relas, err = readRelas(d.relaSec); err != nil {
+		return err
+	}
+	for _, r := range d.relas {
+		width, _, ok := debugReloc(r.rtype)
+		switch n := uint64(len(d.data)); {
+		case r.symIdx >= uint32(len(obj.syms)):
+			return fmt.Errorf("a relocation in .rela%s against symbol %d of %d", d.name, r.symIdx, len(obj.syms))
+		case !ok:
+			return fmt.Errorf("unsupported relocation type %s in .rela%s", relocName(r.rtype), d.name)
+		case r.offset > n || n-r.offset < width:
+			return fmt.Errorf("a relocation at offset %d of %s, which has %d bytes", r.offset, d.name, n)
+		}
+	}
+	return nil
+}
+
+// debugReloc says how many bytes a relocation of a debug section sets, and
+// whether to a distance from itself. ok is false for a type that no compiler
+// has in one.
+func debugReloc(rtype uint32) (width uint64, relative, ok bool) {
+	switch rtype {
+	case uint32(elf.R_AARCH64_NONE):
+		return 0, false, true
+	case rAArch64Abs64:
+		return 8, false, true
+	case uint32(elf.R_AARCH64_ABS32):
+		return 4, false, true
+	case uint32(elf.R_AARCH64_ABS16):
+		return 2, false, true
+	case uint32(elf.R_AARCH64_PREL64):
+		return 8, true, true
+	case rAArch64Prel32:
+		return 4, true, true
+	}
+	return 0, false, false
 }
 
 // joinDebug joins the debug sections of the objects and applies their
 // relocations. addr returns the address of symbol i of an object, and false if
 // it has none; the address of a thread-local variable is its place in the
-// template. Nothing here is an error for a program that runs without the
-// sections: a symbol without an address, which a debugger would not find
+// template. A symbol without an address, which a debugger would not find
 // either, has the address 0, as with GNU ld for what it leaves out.
 func joinDebug(objs []*objFile, addr func(obj *objFile, i int) (uint64, bool)) ([]*outDebug, error) {
 	byName := map[string]*outDebug{}
+	size := map[*outDebug]uint64{}
 	var outs []*outDebug
+	var joined []*objFile
 	for _, obj := range objs {
+		if err := obj.readDebug(); err != nil {
+			fmt.Fprintf(os.Stderr, "linker: warning: %s: its debug information is left out: %v\n", obj.path, err)
+			continue
+		}
+		joined = append(joined, obj)
 		for _, d := range obj.debug {
 			out := byName[d.name]
 			if out == nil {
@@ -87,13 +132,16 @@ func joinDebug(objs []*objFile, addr func(obj *objFile, i int) (uint64, bool)) (
 				out.flags, out.entsize = 0, 0
 			}
 			out.align = max(out.align, d.align)
-			d.out, d.off = out, alignUp64(uint64(len(out.data)), d.align)
-			out.data = append(out.data, make([]byte, d.off-uint64(len(out.data)))...)
-			out.data = append(out.data, d.data...)
+			d.out, d.off = out, alignUp64(size[out], d.align)
+			size[out] = d.off + uint64(len(d.data))
 		}
 	}
-	for _, obj := range objs {
+	for _, out := range outs {
+		out.data = make([]byte, size[out])
+	}
+	for _, obj := range joined {
 		for _, d := range obj.debug {
+			copy(d.out.data[d.off:], d.data)
 			if err := d.relocate(obj, addr); err != nil {
 				return nil, err
 			}
@@ -102,30 +150,19 @@ func joinDebug(objs []*objFile, addr func(obj *objFile, i int) (uint64, bool)) (
 	return outs, nil
 }
 
+// readDebug reads the debug sections of the object.
+func (obj *objFile) readDebug() error {
+	for _, d := range obj.debug {
+		if err := d.read(obj); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // relocate applies the relocations of a section that has its place.
 func (d *debugSection) relocate(obj *objFile, addr func(obj *objFile, i int) (uint64, bool)) error {
-	le := binary.LittleEndian
 	for _, rela := range d.relas {
-		if rela.symIdx >= uint32(len(obj.syms)) {
-			return fmt.Errorf("linker: %s: relocation in .rela%s against symbol %d of %d", obj.path, d.name, rela.symIdx, len(obj.syms))
-		}
-		var width uint64
-		switch rela.rtype {
-		case uint32(elf.R_AARCH64_NONE):
-			continue
-		case rAArch64Abs64, uint32(elf.R_AARCH64_PREL64):
-			width = 8
-		case uint32(elf.R_AARCH64_ABS32), rAArch64Prel32:
-			width = 4
-		case uint32(elf.R_AARCH64_ABS16):
-			width = 2
-		default:
-			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s",
-				obj.path, relocName(rela.rtype), obj.syms[rela.symIdx].describe(), d.name)
-		}
-		if n := uint64(len(d.data)); rela.offset > n || n-rela.offset < width {
-			return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, d.name, n)
-		}
 		sym := obj.syms[rela.symIdx]
 		value := uint64(rela.addend)
 		if to := sym.debug; to != nil {
@@ -135,28 +172,18 @@ func (d *debugSection) relocate(obj *objFile, addr func(obj *objFile, i int) (ui
 		} else {
 			value = 0
 		}
+		width, relative, _ := debugReloc(rela.rtype)
 		at := d.off + rela.offset
-		switch rela.rtype {
-		case uint32(elf.R_AARCH64_PREL64), rAArch64Prel32:
+		if relative {
 			value -= at // a section that is not loaded begins at 0
 		}
-		switch width {
-		case 8:
-			le.PutUint64(d.out.data[at:], value)
-			continue
-		case 4:
-			if v := int64(value); v >= math.MinInt32 && v <= math.MaxUint32 {
-				le.PutUint32(d.out.data[at:], uint32(value))
-				continue
-			}
-		case 2:
-			if v := int64(value); v >= math.MinInt16 && v <= math.MaxUint16 {
-				le.PutUint16(d.out.data[at:], uint16(value))
-				continue
-			}
+		if v := int64(value); width > 0 && width < 8 && (v < -1<<(8*width-1) || v >= 1<<(8*width)) {
+			return fmt.Errorf("linker: %s: %s in %s is out of range (%#x); -s or -Wl,-S leaves the debug sections out",
+				obj.path, sym.describe(), d.name, value)
 		}
-		return fmt.Errorf("linker: %s: %s in %s is out of range (%#x); -s or -Wl,-S leaves the debug sections out",
-			obj.path, sym.describe(), d.name, value)
+		for i := range width {
+			d.out.data[at+i] = byte(value >> (8 * i))
+		}
 	}
 	return nil
 }

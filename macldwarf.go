@@ -3,9 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"math"
+	"slices"
 )
 
 // macldwarf.go: what a debugger reads, in the link of a program for macOS.
@@ -31,135 +31,144 @@ import (
 // like) stay out: lldb makes its own where there is none. So do the macros of
 // -fdebug-macro.
 
+// machoDwarfSegment is the segment that the sections are in, in an object file
+// and in the program.
+const machoDwarfSegment = "__DWARF"
+
+// dwarfSec is a debug section that the linker joins, in the order in which it
+// writes them.
+type dwarfSec uint8
+
 const (
-	machoDwarfSegment  = "__DWARF"
-	machoDebugAbbrev   = "__debug_abbrev"
-	machoDebugAddr     = "__debug_addr"
-	machoDebugAranges  = "__debug_aranges"
-	machoDebugFrame    = "__debug_frame"
-	machoDebugInfo     = "__debug_info"
-	machoDebugLine     = "__debug_line"
-	machoDebugLineStr  = "__debug_line_str"
-	machoDebugLoc      = "__debug_loc"
-	machoDebugLoclists = "__debug_loclists"
-	machoDebugMacinfo  = "__debug_macinfo"
-	machoDebugRanges   = "__debug_ranges"
-	machoDebugRnglists = "__debug_rnglists"
-	machoDebugStr      = "__debug_str"
-	machoDebugStrOffs  = "__debug_str_offs" // the name is cut at 16 bytes
+	dwarfNone dwarfSec = iota
+	dwarfAbbrev
+	dwarfInfo
+	dwarfLine
+	dwarfLineStr
+	dwarfStr
+	dwarfStrOffs
+	dwarfAddr
+	dwarfAranges
+	dwarfRnglists
+	dwarfRanges
+	dwarfLoclists
+	dwarfLoc
+	dwarfMacinfo
+	dwarfFrame
+	dwarfSecs // how many
 )
 
-// macKeptDebug are the sections that the linker joins, in the order in which
-// it writes them.
-var macKeptDebug = []string{
-	machoDebugAbbrev, machoDebugInfo, machoDebugLine, machoDebugLineStr, machoDebugStr, machoDebugStrOffs, machoDebugAddr,
-	machoDebugAranges, machoDebugRnglists, machoDebugRanges, machoDebugLoclists, machoDebugLoc, machoDebugMacinfo, machoDebugFrame,
+// The names of an object file of macOS, which are cut at 16 bytes.
+var dwarfSecNames = [dwarfSecs]string{
+	dwarfAbbrev: "__debug_abbrev", dwarfInfo: "__debug_info", dwarfLine: "__debug_line", dwarfLineStr: "__debug_line_str",
+	dwarfStr: "__debug_str", dwarfStrOffs: "__debug_str_offs", dwarfAddr: "__debug_addr", dwarfAranges: "__debug_aranges",
+	dwarfRnglists: "__debug_rnglists", dwarfRanges: "__debug_ranges", dwarfLoclists: "__debug_loclists", dwarfLoc: "__debug_loc",
+	dwarfMacinfo: "__debug_macinfo", dwarfFrame: "__debug_frame",
 }
+
+func (s dwarfSec) String() string { return dwarfSecNames[s] }
 
 // macDebugPart is the debug information of one object.
 type macDebugPart struct {
-	obj  *macObject
-	secs map[string]*macSection
-	base map[string]uint64 // where each of secs begins in the program's section
+	secs [dwarfSecs]*macSection
 	refs []dwarfOffset
 }
 
-// dwarfOffset is a place in a debug section that holds the distance of
-// something from the start of the section to.
+// dwarfOffset is a place in the debug section sec that holds, in width bytes,
+// the distance of something from the start of the section to.
 type dwarfOffset struct {
-	sec   string
-	at    uint64
-	width int // in bytes
-	to    string
+	at      uint64
+	sec, to dwarfSec
+	width   uint8
 }
 
-// collectDebug makes the sections of the segment __DWARF of the objects that
-// have debug information. An object whose information the linker cannot read
-// goes without, and the user is told: the program is none the worse.
+// collectDebug adds the debug sections of the objects to the program. An
+// object whose information the linker cannot read goes without, and the user is
+// told: the program is none the worse.
 func (im *macImage) collectDebug() {
 	if im.opts.strip || im.opts.stripDebug {
 		return
 	}
-	size := map[string]uint64{}
 	for _, obj := range im.link.objects {
-		part := &macDebugPart{obj: obj, secs: map[string]*macSection{}, base: map[string]uint64{}}
+		part := &macDebugPart{}
 		for _, s := range obj.sections {
-			if s.seg == machoDwarfSegment && s.size > 0 && !s.zerofill() {
-				part.secs[s.name] = s
+			if i := slices.Index(dwarfSecNames[:], s.name); i > 0 && s.seg == machoDwarfSegment && s.size > 0 && !s.zerofill() {
+				part.secs[i] = s
 			}
 		}
-		if part.secs[machoDebugInfo] == nil {
+		if part.secs[dwarfInfo] == nil {
 			continue
 		}
-		refs, err := dwarfOffsets(func(name string) []byte {
-			if s := part.secs[name]; s != nil {
-				return s.data
-			}
-			return nil
-		})
-		if err == nil {
-			err = part.checkRelocs()
-		}
-		if err != nil {
+		if err := part.read(); err != nil {
 			if im.opts.warn != nil {
 				im.opts.warn("linker: %s: its debug information is left out: %v", obj.name(), err)
 			}
 			continue
 		}
-		part.refs = refs
-		for _, name := range macKeptDebug {
-			if s := part.secs[name]; s != nil {
-				part.base[name] = alignUp64(size[name], s.align)
-				size[name] = part.base[name] + s.size
-			}
-		}
 		im.debug = append(im.debug, part)
 	}
-	for _, name := range macKeptDebug {
-		if size[name] > 0 {
-			im.section(machoDwarfSegment, name, machoSecAttrDebug).size = size[name]
+	for sec, name := range dwarfSecNames {
+		for _, part := range im.debug {
+			if s := part.secs[sec]; s != nil {
+				s.out = im.section(machoDwarfSegment, name, machoSecAttrDebug)
+				s.out.parts = append(s.out.parts, s)
+				s.out.align = max(s.out.align, s.align)
+			}
 		}
 	}
 }
 
-// checkRelocs is an error if a relocation of the debug information is of a
-// kind that fillDebug does not apply.
-func (p *macDebugPart) checkRelocs() error {
-	for _, name := range macKeptDebug {
-		s := p.secs[name]
+// read finds the references between the sections, and is an error if one of
+// the others is of a kind that relocateDebug does not apply.
+func (p *macDebugPart) read() (err error) {
+	var data [dwarfSecs][]byte
+	for i, s := range p.secs {
 		if s == nil {
 			continue
 		}
+		data[i] = s.data
 		for _, r := range s.relocs {
 			if r.kind != machoRelUnsigned || r.minus != nil || r.sect != nil && r.sect.debug() || r.sym != nil && r.sym.sect != nil && r.sym.sect.debug() {
 				return fmt.Errorf("section %s has %s at %#x", s, machoRelName(r.kind), r.offset)
 			}
 		}
 	}
-	return nil
+	p.refs, err = dwarfOffsets(data)
+	return err
 }
 
-// fillDebug makes the contents of the sections that collectDebug made.
-func (im *macImage) fillDebug() error {
+// relocateDebug sets the addresses in the debug section s of an object file in
+// out, which is its bytes in the program. What is not in the program has the
+// address 0. dyld does not change them when it loads the program elsewhere, and
+// a debugger knows that.
+func (im *macImage) relocateDebug(s *macSection, out []byte) {
+	for i := range s.relocs {
+		r := &s.relocs[i]
+		ref, addr, _, err := im.resolve(s, r)
+		if err != nil || ref.imported() {
+			addr = 0
+		}
+		if r.size == 8 {
+			binary.LittleEndian.PutUint64(out[r.offset:], addr)
+		} else {
+			binary.LittleEndian.PutUint32(out[r.offset:], uint32(addr))
+		}
+	}
+}
+
+// joinDebug sets the references between the debug sections, each to the part
+// of its object.
+func (im *macImage) joinDebug() error {
 	le := binary.LittleEndian
 	for _, p := range im.debug {
-		out := func(name string) []byte { // the object's part of a section
-			return im.byName[[2]string{machoDwarfSegment, name}].data[p.base[name]:]
-		}
-		for name := range p.base {
-			s, data := p.secs[name], out(name)
-			copy(data, s.data)
-			for _, r := range s.relocs {
-				addr := im.debugAddr(&r)
-				if r.size == 8 {
-					le.PutUint64(data[r.offset:], addr)
-				} else {
-					le.PutUint32(data[r.offset:], uint32(addr))
-				}
+		var out [dwarfSecs][]byte
+		for i, s := range p.secs {
+			if s != nil {
+				out[i] = s.out.data[s.outOff:]
 			}
 		}
 		for _, r := range p.refs {
-			data, add := out(r.sec)[r.at:], p.base[r.to]
+			data, add := out[r.sec][r.at:], p.secs[r.to].outOff
 			if r.width == 8 {
 				le.PutUint64(data, le.Uint64(data)+add)
 				continue
@@ -174,26 +183,6 @@ func (im *macImage) fillDebug() error {
 	return nil
 }
 
-// debugAddr is the address that a relocation of the debug information is to,
-// and 0 for what is not in the program.
-func (im *macImage) debugAddr(r *macReloc) uint64 {
-	if r.sym == nil {
-		if r.sect.out == nil {
-			return 0
-		}
-		return r.sect.out.addr + r.sect.outOff + uint64(r.addend)
-	}
-	ref, err := im.target(r.sym)
-	if err != nil || ref.imported() {
-		return 0
-	}
-	addr, _, err := im.addrOf(ref)
-	if err != nil {
-		return 0
-	}
-	return addr + uint64(r.addend)
-}
-
 // ── reading ───────────────────────────────────────────────────────────────
 
 // dwarfReader reads a debug section. After a read past the end bad is set, and
@@ -202,7 +191,11 @@ type dwarfReader struct {
 	data []byte
 	at   uint64
 	bad  bool
-	wide bool // the unit is of DWARF for 64 bits
+
+	sec dwarfSec
+	// Of the unit:
+	wide              bool // it is of DWARF for 64 bits
+	version, addrSize uint64
 }
 
 func (r *dwarfReader) done() bool { return r.bad || r.at >= uint64(len(r.data)) }
@@ -271,11 +264,10 @@ func (r *dwarfReader) unit() *dwarfReader {
 	if r.bad {
 		return &dwarfReader{bad: true}
 	}
-	return &dwarfReader{data: r.data[:r.at], at: start, wide: wide}
+	return &dwarfReader{data: r.data[:r.at], at: start, sec: r.sec, wide: wide}
 }
 
 // Forms and attributes of DWARF, by their names without DW_FORM_ and DW_AT_.
-// dwarf5.go writes some of them.
 const (
 	dwFormAddr          = 0x01
 	dwFormBlock2        = 0x03
@@ -326,32 +318,33 @@ const (
 
 // dwarfSectionOfAttr is the section that an attribute is a distance in, by the
 // number of the attribute: in version 5, and before it where that is another.
-var dwarfSectionOfAttr = map[uint64][2]string{
-	0x10: {machoDebugLine},                       // stmt_list
-	0x55: {machoDebugRnglists, machoDebugRanges}, // ranges
-	0x2c: {machoDebugRnglists, machoDebugRanges}, // start_scope
-	0x43: {machoDebugMacinfo},                    // macro_info
-	0x72: {machoDebugStrOffs},                    // str_offsets_base
-	0x73: {machoDebugAddr},                       // addr_base
-	0x74: {machoDebugRnglists},                   // rnglists_base
-	0x8c: {machoDebugLoclists},                   // loclists_base
-	0x02: {machoDebugLoclists, machoDebugLoc},    // location
-	0x19: {machoDebugLoclists, machoDebugLoc},    // string_length
-	0x2a: {machoDebugLoclists, machoDebugLoc},    // return_addr
-	0x38: {machoDebugLoclists, machoDebugLoc},    // data_member_location
-	0x40: {machoDebugLoclists, machoDebugLoc},    // frame_base
-	0x46: {machoDebugLoclists, machoDebugLoc},    // segment
-	0x48: {machoDebugLoclists, machoDebugLoc},    // static_link
-	0x4a: {machoDebugLoclists, machoDebugLoc},    // use_location
-	0x4d: {machoDebugLoclists, machoDebugLoc},    // vtable_elem_location
+var dwarfSectionOfAttr = map[uint64][2]dwarfSec{
+	0x10: {dwarfLine},                  // stmt_list
+	0x55: {dwarfRnglists, dwarfRanges}, // ranges
+	0x2c: {dwarfRnglists, dwarfRanges}, // start_scope
+	0x43: {dwarfMacinfo},               // macro_info
+	0x72: {dwarfStrOffs},               // str_offsets_base
+	0x73: {dwarfAddr},                  // addr_base
+	0x74: {dwarfRnglists},              // rnglists_base
+	0x8c: {dwarfLoclists},              // loclists_base
+	0x02: {dwarfLoclists, dwarfLoc},    // location
+	0x19: {dwarfLoclists, dwarfLoc},    // string_length
+	0x2a: {dwarfLoclists, dwarfLoc},    // return_addr
+	0x38: {dwarfLoclists, dwarfLoc},    // data_member_location
+	0x40: {dwarfLoclists, dwarfLoc},    // frame_base
+	0x46: {dwarfLoclists, dwarfLoc},    // segment
+	0x48: {dwarfLoclists, dwarfLoc},    // static_link
+	0x4a: {dwarfLoclists, dwarfLoc},    // use_location
+	0x4d: {dwarfLoclists, dwarfLoc},    // vtable_elem_location
 }
 
-// dwarfAbbrev is an entry of an abbreviation table.
-type dwarfAbbrev struct{ attrs [][2]uint64 } // attribute, form
+// dwarfAttr is an attribute of an abbreviation: its number, and the form of its
+// value.
+type dwarfAttr struct{ attr, form uint64 }
 
 // readAbbrevs reads the abbreviation table at a place of its section.
-func readAbbrevs(data []byte, at uint64) (map[uint64]dwarfAbbrev, error) {
-	table := map[uint64]dwarfAbbrev{}
+func readAbbrevs(data []byte, at uint64) (map[uint64][]dwarfAttr, error) {
+	table := map[uint64][]dwarfAttr{}
 	r := &dwarfReader{data: data, at: min(at, uint64(len(data)))}
 	for {
 		code := r.uleb()
@@ -363,205 +356,215 @@ func readAbbrevs(data []byte, at uint64) (map[uint64]dwarfAbbrev, error) {
 		}
 		r.uleb()  // the tag
 		r.uint(1) // whether it has children
-		var a dwarfAbbrev
+		var attrs []dwarfAttr
 		for {
-			attr, form := r.uleb(), r.uleb()
-			if form == dwFormImplicitConst {
+			a := dwarfAttr{r.uleb(), r.uleb()}
+			if a.form == dwFormImplicitConst {
 				r.uleb() // the value, which is signed and as long
 			}
-			if attr == 0 && form == 0 {
+			if a == (dwarfAttr{}) {
 				break
 			}
-			a.attrs = append(a.attrs, [2]uint64{attr, form})
+			attrs = append(attrs, a)
 		}
-		table[code] = a
+		table[code] = attrs
 	}
 }
 
-// dwarfOffsets finds every place of an object's debug sections that holds a
-// distance in another one.
-func dwarfOffsets(section func(name string) []byte) ([]dwarfOffset, error) {
-	var refs []dwarfOffset
-	// offset passes a distance in the section to.
-	offset := func(r *dwarfReader, sec, to string) uint64 {
-		at, width := r.at, r.width()
-		v := r.uint(width)
-		if !r.bad && to != "" && section(to) != nil {
-			refs = append(refs, dwarfOffset{sec, at, int(width), to})
-		}
-		return v
-	}
-	// form passes the value of an attribute.
-	var form func(r *dwarfReader, sec string, attr, f, version, addrSize uint64) error
-	form = func(r *dwarfReader, sec string, attr, f, version, addrSize uint64) error {
-		switch f {
-		case dwFormFlagPresent, dwFormImplicitConst:
-		case dwFormAddr:
-			r.skip(addrSize)
-		case dwFormData1, dwFormFlag, dwFormRef1, dwFormStrx1, dwFormAddrx1:
-			r.skip(1)
-		case dwFormData2, dwFormRef2, dwFormStrx2, dwFormAddrx2:
+// dwarfOffsets finds every place of an object's debug sections, which data
+// has, that holds a distance in another one.
+func dwarfOffsets(data [dwarfSecs][]byte) ([]dwarfOffset, error) {
+	f := &offsetFinder{data: data, tables: map[uint64]map[uint64][]dwarfAttr{}}
+	for _, part := range []struct {
+		sec  dwarfSec
+		unit func(r *dwarfReader) error
+	}{
+		{dwarfInfo, f.infoUnit},
+		{dwarfLine, f.lineUnit},
+		{dwarfAranges, func(r *dwarfReader) error {
 			r.skip(2)
-		case dwFormStrx3, dwFormAddrx3:
-			r.skip(3)
-		case dwFormData4, dwFormData8:
-			size := uint64(4)
-			if f == dwFormData8 {
-				size = 8
+			f.offset(r, dwarfInfo)
+			return nil
+		}},
+		{dwarfStrOffs, func(r *dwarfReader) error {
+			for r.skip(4); !r.done(); {
+				f.offset(r, dwarfStr)
 			}
-			if version < 4 && size == r.width() && dwarfSectionOfAttr[attr][0] != "" && attr != 0x38 {
-				return form(r, sec, attr, dwFormSecOffset, version, addrSize) // what version 3 has for it
+			return nil
+		}},
+		{dwarfFrame, func(r *dwarfReader) error {
+			at := *r
+			if id := r.uint(r.width()); id != 0xffffffff && id != math.MaxUint64 {
+				f.offset(&at, dwarfFrame) // of a function: where its CIE is
 			}
-			r.skip(size)
-		case dwFormRef4, dwFormStrx4, dwFormAddrx4:
-			r.skip(4)
-		case dwFormRef8, dwFormRefSig8:
-			r.skip(8)
-		case dwFormData16:
-			r.skip(16)
-		case dwFormSdata, dwFormUdata, dwFormRefUdata, dwFormStrx, dwFormAddrx, dwFormLoclistx, dwFormRnglistx:
-			r.uleb()
-		case dwFormString:
-			r.str()
-		case dwFormBlock1:
-			r.skip(r.uint(1))
-		case dwFormBlock2:
-			r.skip(r.uint(2))
-		case dwFormBlock4:
-			r.skip(r.uint(4))
-		case dwFormBlock, dwFormExprloc:
-			r.skip(r.uleb())
-		case dwFormStrp:
-			offset(r, sec, machoDebugStr)
-		case dwFormLineStrp:
-			offset(r, sec, machoDebugLineStr)
-		case dwFormRefAddr:
-			if version < 3 {
-				r.wide = addrSize == 8
-				offset(r, sec, machoDebugInfo)
-				r.wide = false
-				break
-			}
-			offset(r, sec, machoDebugInfo)
-		case dwFormSecOffset:
-			to := dwarfSectionOfAttr[attr]
-			if version < 5 && to[1] != "" {
-				offset(r, sec, to[1])
-			} else {
-				offset(r, sec, to[0])
-			}
-		case dwFormIndirect:
-			return form(r, sec, attr, r.uleb(), version, addrSize)
-		default:
-			return fmt.Errorf("form %#x of an attribute is unknown", f)
-		}
-		return nil
-	}
-
-	tables := map[uint64]map[uint64]dwarfAbbrev{}
-	for all := (&dwarfReader{data: section(machoDebugInfo)}); !all.done(); {
-		r := all.unit()
-		version := r.uint(2)
-		var table, addrSize uint64
-		switch {
-		case version == 5:
-			kind := r.uint(1)
-			addrSize = r.uint(1)
-			table = offset(r, machoDebugInfo, machoDebugAbbrev)
-			switch kind {
-			case dwUnitSkeleton, dwUnitSplitCompile:
-				r.skip(8)
-			case dwUnitType, dwUnitSplitType:
-				r.skip(8 + r.width())
-			}
-		case version >= 2 && version <= 4:
-			table = offset(r, machoDebugInfo, machoDebugAbbrev)
-			addrSize = r.uint(1)
-		case !r.bad:
-			return nil, fmt.Errorf("version %d of DWARF", version)
-		}
-		abbrevs, ok := tables[table]
-		if !ok && !r.bad {
-			var err error
-			if abbrevs, err = readAbbrevs(section(machoDebugAbbrev), table); err != nil {
-				return nil, err
-			}
-			tables[table] = abbrevs
-		}
-		for !r.done() {
-			code := r.uleb()
-			if code == 0 {
-				continue // the end of the children of an entry
-			}
-			a, ok := abbrevs[code]
-			if !ok {
-				return nil, fmt.Errorf("the entry before %#x of %s has no abbreviation", r.at, machoDebugInfo)
-			}
-			for _, attr := range a.attrs {
-				if err := form(r, machoDebugInfo, attr[0], attr[1], version, addrSize); err != nil {
+			return nil
+		}},
+	} {
+		for all := (&dwarfReader{data: data[part.sec], sec: part.sec}); !all.done(); {
+			r := all.unit()
+			if !r.bad {
+				if err := part.unit(r); err != nil {
 					return nil, err
 				}
 			}
-		}
-		if r.bad {
-			return nil, fmt.Errorf("section %s ends early", machoDebugInfo)
+			if r.bad {
+				return nil, fmt.Errorf("section %s ends early", part.sec)
+			}
 		}
 	}
+	return f.refs, nil
+}
 
-	for all := (&dwarfReader{data: section(machoDebugLine)}); !all.done(); {
-		r := all.unit()
-		version := r.uint(2)
-		if version < 5 {
-			continue // the names are in the table itself
+// offsetFinder is the state of dwarfOffsets.
+type offsetFinder struct {
+	data   [dwarfSecs][]byte
+	refs   []dwarfOffset
+	tables map[uint64]map[uint64][]dwarfAttr // of abbreviations, by their places
+}
+
+// offset passes a distance in the section to.
+func (f *offsetFinder) offset(r *dwarfReader, to dwarfSec) uint64 {
+	at, width := r.at, r.width()
+	v := r.uint(width)
+	if !r.bad && len(f.data[to]) > 0 {
+		f.refs = append(f.refs, dwarfOffset{at: at, sec: r.sec, to: to, width: uint8(width)})
+	}
+	return v
+}
+
+// form passes the value of an attribute.
+func (f *offsetFinder) form(r *dwarfReader, a dwarfAttr) error {
+	switch a.form {
+	case dwFormFlagPresent, dwFormImplicitConst:
+	case dwFormAddr:
+		r.skip(r.addrSize)
+	case dwFormData1, dwFormFlag, dwFormRef1, dwFormStrx1, dwFormAddrx1:
+		r.skip(1)
+	case dwFormData2, dwFormRef2, dwFormStrx2, dwFormAddrx2:
+		r.skip(2)
+	case dwFormStrx3, dwFormAddrx3:
+		r.skip(3)
+	case dwFormData4, dwFormData8:
+		size := uint64(4)
+		if a.form == dwFormData8 {
+			size = 8
 		}
-		addrSize := r.uint(1)
-		r.skip(1)         // the size of a segment's number
-		r.skip(r.width()) // the length of the header
-		r.skip(5)
-		r.skip(max(r.uint(1), 1) - 1) // how many operands each opcode has
-		for range 2 {                 // the directories, and then the files
-			formats := make([][2]uint64, r.uint(1))
-			for i := range formats {
-				formats[i] = [2]uint64{r.uleb(), r.uleb()}
+		if r.version < 4 && size == r.width() && dwarfSectionOfAttr[a.attr][0] != dwarfNone && a.attr != 0x38 {
+			return f.form(r, dwarfAttr{a.attr, dwFormSecOffset}) // what version 3 has for it
+		}
+		r.skip(size)
+	case dwFormRef4, dwFormStrx4, dwFormAddrx4:
+		r.skip(4)
+	case dwFormRef8, dwFormRefSig8:
+		r.skip(8)
+	case dwFormData16:
+		r.skip(16)
+	case dwFormSdata, dwFormUdata, dwFormRefUdata, dwFormStrx, dwFormAddrx, dwFormLoclistx, dwFormRnglistx:
+		r.uleb()
+	case dwFormString:
+		r.str()
+	case dwFormBlock1:
+		r.skip(r.uint(1))
+	case dwFormBlock2:
+		r.skip(r.uint(2))
+	case dwFormBlock4:
+		r.skip(r.uint(4))
+	case dwFormBlock, dwFormExprloc:
+		r.skip(r.uleb())
+	case dwFormStrp:
+		f.offset(r, dwarfStr)
+	case dwFormLineStrp:
+		f.offset(r, dwarfLineStr)
+	case dwFormRefAddr:
+		wide := r.wide
+		if r.version < 3 {
+			r.wide = r.addrSize == 8 // version 2 has an address
+		}
+		f.offset(r, dwarfInfo)
+		r.wide = wide
+	case dwFormSecOffset:
+		to := dwarfSectionOfAttr[a.attr]
+		if r.version < 5 && to[1] != dwarfNone {
+			to[0] = to[1]
+		}
+		f.offset(r, to[0])
+	case dwFormIndirect:
+		return f.form(r, dwarfAttr{a.attr, r.uleb()})
+	default:
+		return fmt.Errorf("form %#x of an attribute is unknown", a.form)
+	}
+	return nil
+}
+
+// infoUnit passes a unit of the entries.
+func (f *offsetFinder) infoUnit(r *dwarfReader) error {
+	var table uint64
+	switch r.version = r.uint(2); {
+	case r.version == 5:
+		kind := r.uint(1)
+		r.addrSize = r.uint(1)
+		table = f.offset(r, dwarfAbbrev)
+		switch kind {
+		case dwUnitSkeleton, dwUnitSplitCompile:
+			r.skip(8)
+		case dwUnitType, dwUnitSplitType:
+			r.skip(8 + r.width())
+		}
+	case r.version >= 2 && r.version <= 4:
+		table = f.offset(r, dwarfAbbrev)
+		r.addrSize = r.uint(1)
+	case !r.bad:
+		return fmt.Errorf("version %d of DWARF", r.version)
+	}
+	abbrevs, ok := f.tables[table]
+	if !ok && !r.bad {
+		var err error
+		if abbrevs, err = readAbbrevs(f.data[dwarfAbbrev], table); err != nil {
+			return err
+		}
+		f.tables[table] = abbrevs
+	}
+	for !r.done() {
+		code := r.uleb()
+		if code == 0 {
+			continue // the end of the children of an entry
+		}
+		attrs, ok := abbrevs[code]
+		if !ok {
+			return fmt.Errorf("the entry before %#x of %s has no abbreviation", r.at, r.sec)
+		}
+		for _, a := range attrs {
+			if err := f.form(r, a); err != nil {
+				return err
 			}
-			for n := min(r.uleb(), uint64(len(r.data))); n > 0 && !r.bad && len(formats) > 0; n-- {
-				for _, f := range formats {
-					if err := form(r, machoDebugLine, 0, f[1], version, addrSize); err != nil {
-						return nil, err
-					}
+		}
+	}
+	return nil
+}
+
+// lineUnit passes the header of a table of lines.
+func (f *offsetFinder) lineUnit(r *dwarfReader) error {
+	if r.version = r.uint(2); r.version < 5 {
+		return nil // the names are in the table itself
+	}
+	r.addrSize = r.uint(1)
+	r.skip(1)         // the size of a segment's number
+	r.skip(r.width()) // the length of the header
+	r.skip(5)
+	r.skip(max(r.uint(1), 1) - 1) // how many operands each opcode has
+	for range 2 {                 // the directories, and then the files
+		formats := make([]dwarfAttr, r.uint(1))
+		for i := range formats {
+			r.uleb() // what it is
+			formats[i].form = r.uleb()
+		}
+		for n := min(r.uleb(), uint64(len(r.data))); n > 0 && !r.bad && len(formats) > 0; n-- {
+			for _, a := range formats {
+				if err := f.form(r, a); err != nil {
+					return err
 				}
 			}
 		}
-		if r.bad {
-			return nil, fmt.Errorf("a header of section %s ends early", machoDebugLine)
-		}
 	}
-
-	for all := (&dwarfReader{data: section(machoDebugAranges)}); !all.done(); {
-		r := all.unit()
-		r.skip(2)
-		offset(r, machoDebugAranges, machoDebugInfo)
-	}
-	for all := (&dwarfReader{data: section(machoDebugStrOffs)}); !all.done(); {
-		r := all.unit()
-		for r.skip(4); !r.done(); {
-			offset(r, machoDebugStrOffs, machoDebugStr)
-		}
-	}
-	for all := (&dwarfReader{data: section(machoDebugFrame)}); !all.done(); {
-		r := all.unit()
-		at := *r
-		if id := r.uint(r.width()); id != 0xffffffff && id != math.MaxUint64 {
-			offset(&at, machoDebugFrame, machoDebugFrame) // of a function: where its CIE is
-		}
-	}
-	for _, name := range []string{machoDebugAranges, machoDebugStrOffs, machoDebugFrame} {
-		all := &dwarfReader{data: section(name)}
-		for !all.done() {
-			if all.unit().bad {
-				return nil, errors.New("section " + name + " ends early")
-			}
-		}
-	}
-	return refs, nil
+	return nil
 }
