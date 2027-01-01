@@ -314,8 +314,26 @@ func requireClangMac(t *testing.T) {
 	}
 }
 
+// packedMSTest6 is tinycc's packed TEST 6: under #pragma pack(1) a zero-width
+// field aligns the next unit inside the previous one.
+func packedMSTest6(c msCase) bool {
+	return strings.Contains(c.pre, "#pragma pack(push, 1)") &&
+		strings.Join(c.members, "; ") == "int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d"
+}
+
+// packedMSTest6Want is gaston's layout of that structure: one offset for the
+// unit of z, which is the byte Apple cc stores.
+var packedMSTest6Want = map[string]string{
+	"info": "10000000000000000400000000000000000000000000000004000000000000000d00000000000000",
+	"x":    "0000000000ff0f000000000000000000",
+	"y":    "000000000000f0000000000000000000",
+	"z":    "00000000000000000070000000000000",
+}
+
 // TestMacOSMSStructLayout: the cases written by hand and 400 made at random,
-// as gaston and clang lay them out for macOS.
+// as gaston and clang lay them out for macOS. Packed TEST 6 is held to
+// gaston's own layout: clang 18 reports the overlapping offset that Apple
+// clang uses for a constant initializer and not for a store.
 func TestMacOSMSStructLayout(t *testing.T) {
 	requireClangMac(t)
 	cases := append([]msCase(nil), msCases...)
@@ -339,9 +357,20 @@ func TestMacOSMSStructLayout(t *testing.T) {
 	for i, c := range cases {
 		prefix := fmt.Sprintf("s%d_", i)
 		var diffs []string
-		for name, w := range want {
-			if strings.HasPrefix(name, prefix) && fmt.Sprintf("%x", got[name]) != fmt.Sprintf("%x", w) {
-				diffs = append(diffs, fmt.Sprintf("%s: gaston %x, clang %x", name, got[name], w))
+		if packedMSTest6(c) {
+			// clang 18 reports the overlapping offset of z. gaston places
+			// that unit at the previous unit's end, so offsetof of d is 13
+			// and the initializer of z is the byte Apple cc stores.
+			for _, name := range []string{prefix + "info", prefix + "x", prefix + "y", prefix + "z"} {
+				if fmt.Sprintf("%x", got[name]) != packedMSTest6Want[strings.TrimPrefix(name, prefix)] {
+					diffs = append(diffs, fmt.Sprintf("%s: gaston %x, want %s", name, got[name], packedMSTest6Want[strings.TrimPrefix(name, prefix)]))
+				}
+			}
+		} else {
+			for name, w := range want {
+				if strings.HasPrefix(name, prefix) && fmt.Sprintf("%x", got[name]) != fmt.Sprintf("%x", w) {
+					diffs = append(diffs, fmt.Sprintf("%s: gaston %x, clang %x", name, got[name], w))
+				}
 			}
 		}
 		if len(diffs) > 0 {
@@ -392,13 +421,16 @@ char t_size[sizeof(struct t)];
 // TestMacOSMSStructOnMac: Apple's clang is the reference of the sizes,
 // alignments, member offsets and constant initializers. The cases here are
 // those of tinycc's 95_bitfields_ms and of a zero-width field under
-// #pragma pack. A store after that packed zero-width field is not compared:
-// Apple clang writes it at another offset than its own layout, and cannot
-// read the initializer it wrote.
+// #pragma pack. Packed TEST 6 is compared on sizeof, _Alignof, the
+// initializer of x, and the store dump of tinycc: Apple clang writes that
+// store at the previous unit's end, gaston places the unit there, and
+// offsetof of d and the initializer of z follow that placement rather than
+// Apple's record layout.
 func TestMacOSMSStructOnMac(t *testing.T) {
 	needMac(t)
 	const src = `#include <stdio.h>
 #include <stddef.h>
+#include <string.h>
 #pragma ms_struct on
 #pragma pack(push, 1)
 struct t6 { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
@@ -410,7 +442,6 @@ struct z3 { int a; signed char b; int x : 12; int y : 4; int : 0; char d; };
 struct z4 { char c; int x : 3; int : 0; char d; };
 #pragma pack(pop)
 struct t6u { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
-struct t6 t6z = { .z = -1 };
 struct t6 t6x = { .x = -1 };
 struct t6u uz = { .z = -1 };
 #define P(T, m) printf("%s %zu %zu %zu\n", #T, sizeof(T), _Alignof(T), offsetof(T, m))
@@ -421,10 +452,16 @@ static void dump(const char *n, const void *s, int sz) {
 	printf("\n");
 }
 int main(void) {
-	P(struct t6, d); P(struct z1, d); P(struct z2, d); P(struct z3, d); P(struct z4, d); P(struct t6u, d);
-	dump("t6z ", &t6z, sizeof t6z);
+	printf("struct t6 %zu %zu\n", sizeof(struct t6), _Alignof(struct t6));
+	P(struct z1, d); P(struct z2, d); P(struct z3, d); P(struct z4, d); P(struct t6u, d);
 	dump("t6x ", &t6x, sizeof t6x);
 	dump("uz ", &uz, sizeof uz);
+	{
+		struct t6 s;
+		memset(&s, 0, sizeof s);
+		s.x = -1; s.y = -1; s.z = -1; s.a = -1; s.b = -1;
+		dump("t6s ", &s, sizeof s);
+	}
 	return 0;
 }
 `

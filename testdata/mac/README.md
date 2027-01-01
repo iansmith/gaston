@@ -74,8 +74,10 @@ On macOS a field with an alignment of its own beyond the limit of
 `__attribute__((ms_struct))` ask for the Microsoft layout of bit-fields, which
 clang has for this target (`msstruct`). `TestMacOSMSStructLayout` compares
 `sizeof`, `_Alignof` and the bits of many such structures with clang for
-`arm64-apple-macos13-elf`. `TestMacOSMSStructOnMac` asks the clang of a Mac
-for the record layout of the packed cases of tinycc's test.
+`arm64-apple-macos13-elf`. Packed TEST 6 of tinycc is held to gaston's
+layout, which places the unit after the zero-width field at the previous
+unit's end. `TestMacOSMSStructOnMac` asks the clang of a Mac for the record
+layout of the packed cases, and for the store dump of that TEST 6.
 
 They are skipped where there is no clang (`apt-get install clang`). The
 workflow "AMD64" installs it and sets `GASTON_REQUIRE_CLANG`, with which they

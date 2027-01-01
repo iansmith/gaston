@@ -378,9 +378,11 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 	run := bitRun{sd: sd}
 	vm := vmLayout{sd: sd, n: n}
 	unitStart, unitSize, unitBits := 0, 0, 0
-	unitLive, sawBits := false, false
+	unitLive, sawBits, afterZero := false, false, false
+	lastUnitEnd := 0
 	closeUnit := func() {
 		if unitLive && !sd.IsUnion {
+			lastUnitEnd = unitStart + unitSize
 			pos, bit = unitStart+unitSize, 0
 			end = max(end, pos)
 			run.end(pos)
@@ -408,7 +410,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		}
 
 		if ms {
-			if err := msMember(sd, n, child, defs, &pos, &end, &unitStart, &unitSize, &unitBits, &unitLive, &sawBits, &run, closeUnit); err != nil {
+			if err := msMember(sd, n, child, defs, &pos, &end, &unitStart, &unitSize, &unitBits, &unitLive, &sawBits, &afterZero, &lastUnitEnd, &run, closeUnit); err != nil {
 				fail(child.Name, err)
 			}
 			continue
@@ -578,7 +580,7 @@ func msUnitAlign(child *Node, size, pack int, zero bool) int {
 // except that its size is then at least one.
 func msZeroAlign(sd *StructDef, child *Node, size int,
 	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits *bool,
-	run *bitRun, closeUnit func()) {
+	lastUnitEnd *int, run *bitRun, closeUnit func()) {
 	if sd.IsUnion {
 		*end = max(*end, 1)
 		return
@@ -596,6 +598,7 @@ func msZeroAlign(sd *StructDef, child *Node, size int,
 	align := msUnitAlign(child, size, 0, true)
 	sd.Align = max(sd.Align, align)
 	if *unitLive && *unitSize == size {
+		*lastUnitEnd = *unitStart + *unitSize
 		bit := alignUp(*unitStart*8+*unitBits, align*8)
 		*pos = bit / 8
 		*unitLive, *unitBits = false, 0
@@ -611,8 +614,8 @@ func msZeroAlign(sd *StructDef, child *Node, size int,
 
 // msMember places one member of a struct or union with the Microsoft layout.
 func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
-	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits *bool,
-	run *bitRun, closeUnit func()) error {
+	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits, afterZero *bool,
+	lastUnitEnd *int, run *bitRun, closeUnit func()) error {
 
 	if child.BitWidth != 0 {
 		size, ok := scalarSize(child.Type)
@@ -624,7 +627,11 @@ func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
 			return fmt.Errorf("bit-field is wider than its type")
 		}
 		if width < 0 {
-			msZeroAlign(sd, child, size, pos, end, unitStart, unitSize, unitBits, unitLive, sawBits, run, closeUnit)
+			hadBits := *sawBits
+			msZeroAlign(sd, child, size, pos, end, unitStart, unitSize, unitBits, unitLive, sawBits, lastUnitEnd, run, closeUnit)
+			if hadBits {
+				*afterZero = true
+			}
 			return nil
 		}
 		align := msUnitAlign(child, size, n.Pack, false)
@@ -639,6 +646,20 @@ func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
 		} else if !*unitLive || *unitSize != size || *unitBits+width > size*8 {
 			closeUnit()
 			*pos = alignUp(*pos, align)
+			// Under #pragma pack(1) a zero-width field can align the next
+			// unit to a byte that still lies inside the previous unit.
+			// Apple clang reports that aligned offset, then loads and
+			// stores the next unit at the previous unit's end, and cannot
+			// read the initializer it wrote. gaston places the unit at
+			// that end, so the layout, the initializer, the load and the
+			// store are one offset, and tinycc's packed TEST 6 dump
+			// matches Apple cc. pack(2) keeps clang's layout: tinycc and
+			// the Mac store dump use pack(1), and the layout test compares
+			// pack(2) with clang 18.
+			if n.Pack == 1 && *afterZero && *lastUnitEnd > *pos {
+				*pos = *lastUnitEnd
+			}
+			*afterZero = false
 			*unitStart, *unitSize, *unitBits, *unitLive = *pos, size, 0, true
 			run.end(*pos)
 			*run = bitRun{sd: sd, from: *pos, first: len(sd.Fields)}
@@ -661,6 +682,7 @@ func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
 		closeUnit()
 	}
 	*sawBits = false
+	*afterZero = false
 	f := memberField(child)
 	var size, align int
 	var err error

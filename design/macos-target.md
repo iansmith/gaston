@@ -108,15 +108,21 @@ compiler asks there and does not know the systems itself.
   `#pragma ms_struct` stays an unknown pragma for Linux, so it is silent
   unless `-Wall` asks. clang 18 and Apple clang 17 agree on the record
   layout of a packed structure with a zero-width field, and on the bytes of
-  a constant initializer of it. Under `#pragma pack` that field can align
-  the next unit to a byte that still lies inside the previous unit. Apple
-  clang then loads and stores the next unit at the previous unit's end, and
-  cannot read the initializer it wrote at the layout; clang 18 loads and
-  stores at yet another offset. gaston uses one offset for the layout, the
-  initializer, the load and the store: the record layout both clangs report.
-  `sizeof` and `offsetof` of that structure are Apple's. The alternative
-  was a second offset for the load and the store, which left gaston unable
-  to read its own static initializer of the field.
+  a constant initializer of it. Under `#pragma pack(1)` that field can align
+  the next unit to a byte that still lies inside the previous unit: in
+  tinycc's packed TEST 6 the unit of `x` and `y` begins at 5 and ends at 9,
+  and both clangs report the next unit at 8. Apple clang writes the
+  initializer at 8, then loads and stores at 9, and reads 0 from the
+  initializer it wrote. clang 18 stores at 12. `conformance -macos` compares
+  that store dump with Apple `cc`. gaston places the overlapping unit at the
+  previous unit's end, so the layout, the initializer, the load and the
+  store are one offset. `sizeof` of that structure is still 16, as Apple's;
+  `offsetof` of `d` is 13, where Apple has 12, because `d` follows the unit
+  gaston placed. The same shape under `#pragma pack(2)` still matches clang
+  18: tinycc and the Mac store dump use pack(1), and the layout test
+  compares pack(2) with clang 18. The alternative was a second offset for
+  the load and the store, which left gaston unable to read its own static
+  initializer.
 
 ## What is not there
 
