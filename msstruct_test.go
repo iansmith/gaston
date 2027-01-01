@@ -389,25 +389,19 @@ char t_size[sizeof(struct t)];
 	}
 }
 
-// TestMacOSMSStructOnMac: Apple's clang is the reference of the conformance
-// run on a Mac, and it is not clang 18. The cases here are those of
-// tinycc's 95_bitfields_ms and of a zero-width field under #pragma pack.
-//
-// The sizes, alignments, member offsets and constant initializers are the
-// record layout. A store into a packed field after a zero-width field is
-// not always: when that field aligned the next unit back into the previous
-// one, Apple clang writes the store at the previous unit's end. clang 18
-// writes it at yet another offset. gaston follows Apple clang, because the
-// conformance run on a Mac compares those bytes.
+// TestMacOSMSStructOnMac: Apple's clang is the reference of the sizes,
+// alignments, member offsets and constant initializers. The cases here are
+// those of tinycc's 95_bitfields_ms and of a zero-width field under
+// #pragma pack. A store after that packed zero-width field is not compared:
+// Apple clang writes it at another offset than its own layout, and cannot
+// read the initializer it wrote.
 func TestMacOSMSStructOnMac(t *testing.T) {
 	needMac(t)
 	const src = `#include <stdio.h>
 #include <stddef.h>
-#include <string.h>
 #pragma ms_struct on
 #pragma pack(push, 1)
 struct t6 { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
-struct t4 { int x : 3; int : 2; int y : 1; int : 0; int z : 5; int a : 7; unsigned int b : 7; };
 struct z1 { int x : 3; int : 0; char d; };
 struct z2 { char c; int x : 3; int : 0; char d; };
 struct z3 { int a; signed char b; int x : 12; int y : 4; int : 0; char d; };
@@ -427,18 +421,10 @@ static void dump(const char *n, const void *s, int sz) {
 	printf("\n");
 }
 int main(void) {
-	struct t6 s;
-	struct t4 u;
 	P(struct t6, d); P(struct z1, d); P(struct z2, d); P(struct z3, d); P(struct z4, d); P(struct t6u, d);
 	dump("t6z ", &t6z, sizeof t6z);
 	dump("t6x ", &t6x, sizeof t6x);
 	dump("uz ", &uz, sizeof uz);
-	memset(&s, 0, sizeof s);
-	s.x = -1; s.y = -1; s.z = -1; s.a = -1; s.b = -1;
-	dump("t6s ", &s, sizeof s);
-	memset(&u, 0, sizeof u);
-	u.x = -1; u.y = -1; u.z = -1; u.a = -1; u.b = -1;
-	dump("t4s ", &u, sizeof u);
 	return 0;
 }
 `
@@ -463,55 +449,88 @@ int main(void) {
 	}
 }
 
-// TestMacOSMSStructAppleProbe is temporary: Apple's values for the packed
-// overlap, including whether a static initializer of z can be read back.
-func TestMacOSMSStructAppleProbe(t *testing.T) {
+// TestMacOSMSStructReadsInit: gaston reads back a static and an automatic
+// initializer of the packed overlap of tinycc's TEST 6, and a store of the
+// same field. Apple clang writes the initializer at the layout and then
+// loads another place, so it reads 0; that split is not copied.
+func TestMacOSMSStructReadsInit(t *testing.T) {
 	needMac(t)
+	msStructReadsInit(t, macTarget)
+}
+
+// TestMacOSMSStructReadsInitELF is the same check on Linux, for the ELF
+// test target.
+func TestMacOSMSStructReadsInitELF(t *testing.T) {
+	requireClangMac(t)
+	if !runsNatively() {
+		t.Skip("needs a linux/arm64 host, or one that emulates it")
+	}
+	msStructReadsInitELF(t)
+}
+
+func msStructReadsInit(t *testing.T, target string) {
+	t.Helper()
 	const src = `#include <stdio.h>
-#include <stddef.h>
 #include <string.h>
 #pragma ms_struct on
 #pragma pack(push, 1)
 struct s { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
 #pragma pack(pop)
 struct s g = { .z = -1 };
-static void dump(const char *n, const void *s, int sz) {
-	const unsigned char *p = s;
-	printf("%s", n);
-	for (int i = 0; i < sz; i++) printf("%02x", p[i]);
-	printf("\n");
-}
 int main(void) {
 	struct s a = { .z = -1 };
 	struct s b;
-	printf("sz %zu al %zu offd %zu\n", sizeof(struct s), _Alignof(struct s), offsetof(struct s, d));
-	dump("g ", &g, sizeof g);
-	printf("g.z %d\n", g.z);
-	dump("a ", &a, sizeof a);
-	printf("a.z %d\n", a.z);
 	memset(&b, 0, sizeof b);
 	b.z = -1;
-	dump("b ", &b, sizeof b);
-	printf("b.z %d\n", b.z);
-	return 0;
+	printf("%d %d %d\n", g.z, a.z, b.z);
+	return g.z == -1 && a.z == -1 && b.z == -1 ? 0 : 1;
 }
 `
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ms.c"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	layout := clangOnMac(t, dir, "-Xclang", "-fdump-record-layouts", "-fsyntax-only", "probe.c")
-	t.Logf("Apple record layouts:\n%s%s", layout.stdout, layout.stderr)
-	clang := clangOnMac(t, dir, "-o", "clang", "probe.c")
-	if clang.status != 0 {
-		t.Fatalf("clang: status %d\n%s", clang.status, clang.stderr)
-	}
-	want := runIn(t, dir, "./clang")
-	t.Logf("Apple probe status %d\n%s%s", want.status, want.stdout, want.stderr)
-	gaston := runIn(t, dir, driverBin(t), macTarget, "-o", "gaston", "probe.c")
-	if gaston.status != 0 {
-		t.Fatalf("gaston: status %d\n%s", gaston.status, gaston.stderr)
+	built := runIn(t, dir, driverBin(t), target, "-o", "gaston", "ms.c")
+	if built.status != 0 {
+		t.Fatalf("gaston: status %d\n%s", built.status, built.stderr)
 	}
 	got := runIn(t, dir, "./gaston")
-	t.Logf("gaston probe status %d\n%s%s", got.status, got.stdout, got.stderr)
+	if got.status != 0 || got.stdout != "-1 -1 -1\n" {
+		t.Fatalf("gaston reads %q status %d, want -1 -1 -1", got.stdout, got.status)
+	}
+}
+
+func msStructReadsInitELF(t *testing.T) {
+	t.Helper()
+	const src = `#pragma ms_struct on
+#pragma pack(push, 1)
+struct s { int a; signed char b; int x : 12; int y : 4; int : 0; int : 4; int z : 3; char d; };
+#pragma pack(pop)
+struct s g = { .z = -1 };
+void _start(void) {
+	struct s a = { .z = -1 };
+	struct s b;
+	unsigned char *p = (unsigned char *)&b;
+	for (int i = 0; i < (int)sizeof b; i++) p[i] = 0;
+	b.z = -1;
+	long ok = g.z == -1 && a.z == -1 && b.z == -1;
+	register long x0 __asm__("x0") = ok ? 0 : 1;
+	register long x8 __asm__("x8") = 93;
+	__asm__ volatile("svc #0" :: "r"(x0), "r"(x8));
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ms.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := runIn(t, dir, driverBin(t), "--target=arm64-apple-macos-elf", "-w", "-c", "-o", "ms.o", "ms.c"); r.status != 0 {
+		t.Fatalf("gaston: status %d\n%s", r.status, r.stderr)
+	}
+	if out, err := exec.Command("ld", "-o", filepath.Join(dir, "ms"), filepath.Join(dir, "ms.o")).CombinedOutput(); err != nil {
+		t.Fatalf("ld: %v\n%s", err, out)
+	}
+	got := runIn(t, dir, "./ms")
+	if got.status != 0 {
+		t.Fatalf("gaston did not read its initializer of z: status %d\n%s", got.status, got.stderr)
+	}
 }

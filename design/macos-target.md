@@ -110,13 +110,13 @@ compiler asks there and does not know the systems itself.
   layout of a packed structure with a zero-width field, and on the bytes of
   a constant initializer of it. Under `#pragma pack` that field can align
   the next unit to a byte that still lies inside the previous unit. Apple
-  clang then loads and stores the next unit at the previous unit's end;
-  clang 18 writes the same store at yet another offset. gaston follows
-  Apple clang for the load and the store, because the conformance run on a
-  Mac compares those bytes, and keeps the record layout for `sizeof`,
-  `offsetof` and a constant initializer. The alternative was to store the
-  bits where the layout says, which left `tinycc/95_bitfields_ms` with a
-  different dump from Apple clang.
+  clang then loads and stores the next unit at the previous unit's end, and
+  cannot read the initializer it wrote at the layout; clang 18 loads and
+  stores at yet another offset. gaston uses one offset for the layout, the
+  initializer, the load and the store: the record layout both clangs report.
+  `sizeof` and `offsetof` of that structure are Apple's. The alternative
+  was a second offset for the load and the store, which left gaston unable
+  to read its own static initializer of the field.
 
 ## What is not there
 

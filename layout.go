@@ -378,11 +378,9 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 	run := bitRun{sd: sd}
 	vm := vmLayout{sd: sd, n: n}
 	unitStart, unitSize, unitBits := 0, 0, 0
-	unitLive, sawBits, afterZero := false, false, false
-	lastUnitEnd, unitSkew := 0, 0
+	unitLive, sawBits := false, false
 	closeUnit := func() {
 		if unitLive && !sd.IsUnion {
-			lastUnitEnd = unitStart + unitSize
 			pos, bit = unitStart+unitSize, 0
 			end = max(end, pos)
 			run.end(pos)
@@ -410,7 +408,7 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		}
 
 		if ms {
-			if err := msMember(sd, n, child, defs, &pos, &end, &unitStart, &unitSize, &unitBits, &unitLive, &sawBits, &afterZero, &lastUnitEnd, &unitSkew, &run, closeUnit); err != nil {
+			if err := msMember(sd, n, child, defs, &pos, &end, &unitStart, &unitSize, &unitBits, &unitLive, &sawBits, &run, closeUnit); err != nil {
 				fail(child.Name, err)
 			}
 			continue
@@ -580,7 +578,7 @@ func msUnitAlign(child *Node, size, pack int, zero bool) int {
 // except that its size is then at least one.
 func msZeroAlign(sd *StructDef, child *Node, size int,
 	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits *bool,
-	lastUnitEnd *int, run *bitRun, closeUnit func()) {
+	run *bitRun, closeUnit func()) {
 	if sd.IsUnion {
 		*end = max(*end, 1)
 		return
@@ -598,7 +596,6 @@ func msZeroAlign(sd *StructDef, child *Node, size int,
 	align := msUnitAlign(child, size, 0, true)
 	sd.Align = max(sd.Align, align)
 	if *unitLive && *unitSize == size {
-		*lastUnitEnd = *unitStart + *unitSize
 		bit := alignUp(*unitStart*8+*unitBits, align*8)
 		*pos = bit / 8
 		*unitLive, *unitBits = false, 0
@@ -614,8 +611,8 @@ func msZeroAlign(sd *StructDef, child *Node, size int,
 
 // msMember places one member of a struct or union with the Microsoft layout.
 func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
-	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits, afterZero *bool,
-	lastUnitEnd, unitSkew *int, run *bitRun, closeUnit func()) error {
+	pos, end, unitStart, unitSize, unitBits *int, unitLive, sawBits *bool,
+	run *bitRun, closeUnit func()) error {
 
 	if child.BitWidth != 0 {
 		size, ok := scalarSize(child.Type)
@@ -627,11 +624,7 @@ func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
 			return fmt.Errorf("bit-field is wider than its type")
 		}
 		if width < 0 {
-			hadBits := *sawBits
-			msZeroAlign(sd, child, size, pos, end, unitStart, unitSize, unitBits, unitLive, sawBits, lastUnitEnd, run, closeUnit)
-			if hadBits {
-				*afterZero = true
-			}
+			msZeroAlign(sd, child, size, pos, end, unitStart, unitSize, unitBits, unitLive, sawBits, run, closeUnit)
 			return nil
 		}
 		align := msUnitAlign(child, size, n.Pack, false)
@@ -647,23 +640,11 @@ func msMember(sd *StructDef, n *Node, child *Node, defs map[string]*StructDef,
 			closeUnit()
 			*pos = alignUp(*pos, align)
 			*unitStart, *unitSize, *unitBits, *unitLive = *pos, size, 0, true
-			// Under #pragma pack a zero-width field can align the next unit
-			// to a byte that still lies inside the previous unit. Apple clang
-			// then loads and stores that next unit at the previous unit's end,
-			// while the record layout and a constant initializer keep the
-			// aligned offset. TEST 6 of tinycc's 95_bitfields_ms is that case:
-			// the int unit of x and y begins at 5 and the next unit at 8.
-			*unitSkew = 0
-			if n.Pack > 0 && *afterZero && *lastUnitEnd > *unitStart {
-				*unitSkew = (*lastUnitEnd - *unitStart) * 8
-			}
-			*afterZero = false
 			run.end(*pos)
 			*run = bitRun{sd: sd, from: *pos, first: len(sd.Fields)}
 		}
 		f := StructField{Name: child.Name, Type: child.Type, IsBitField: true, BitWidth: width, CT: typeOf(child)}
 		f.fixedOffset, f.BitOffset = *unitStart, *unitBits
-		f.BitSkew = *unitSkew
 		if *unitStart%size != 0 {
 			f.IsPackedBits = true
 		}
