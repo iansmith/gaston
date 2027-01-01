@@ -15,25 +15,29 @@ import "encoding/binary"
 //     it begins, its length, a word that describes its frame (the encoding),
 //     and for C++ the routine and the table that know its handlers. The
 //     linker makes __TEXT,__unwind_info of them (macldunwind.go).
-//   - __TEXT,__eh_frame has, for a function whose frame the word cannot
-//     describe, the description in the call frame instructions of DWARF, as
-//     .eh_frame of ELF has. The word then says only that it is there.
+//   - __TEXT,__eh_frame has the description of each function of the C in the
+//     call frame instructions of DWARF, as .eh_frame of ELF has. The compact
+//     word then says only that it is there.
 //
-// The word can say one frame with a frame record: X29 and X30 at the top of
-// it, so that the caller's stack pointer is X29 + 16, and below them pairs
-// of the registers that a function keeps for its caller. That is clang's
-// frame. gaston's has the record at the bottom, where the stack pointer is
-// after the prologue, with the variables above it (emitPrologue): the
-// caller's stack pointer is X29 + the size of the frame. So the word fits a
-// function of gaston's only when its frame is the record alone, and every
-// other one has an entry of DWARF, which says exactly where things are. A
-// frame that is aligned to more than 16 bytes keeps the caller's stack
-// pointer in a slot, and its entry says to read it there. An array of
-// variable length and alloca move the stack pointer and not X29, so they
-// change nothing.
+// The compact word can say one frame with a frame record: X29 and X30 at
+// the top of it, so that the caller's stack pointer is X29 + 16. That is
+// clang's frame. gaston's has the record at the bottom, where the stack
+// pointer is after the prologue, with the variables above it
+// (emitPrologue): the caller's stack pointer is X29 + the size of the
+// frame. A frame that is aligned to more than 16 bytes keeps the caller's
+// stack pointer in a slot. An array of variable length and alloca move the
+// stack pointer and not X29, so they change nothing of the body.
 //
-// gaston's code uses none of the registers that a function keeps for its
-// caller but X29 and X30, so no entry says where another one is saved.
+// gaston's C uses none of the registers that a function keeps for its
+// caller but X29 and X30, except around an asm statement that names one of
+// them: that register is saved in the frame for the statement, and the
+// entry says so while the statement runs.
+//
+// The compact word describes a function as a whole, after its prologue and
+// before its epilogue, as clang's does. A debugger or a sampler that stops
+// at any other instruction needs the steps, which only DWARF can say. Every
+// function of the C therefore has an entry of __eh_frame, including one
+// whose frame is the record alone.
 //
 // What assembly says with .cfi_ directives goes the same way, written by the
 // assembler as LLVM's writes it (asmcfi.go).
@@ -57,11 +61,15 @@ const (
 
 	// Of an expression of DWARF.
 	dwOpDeref  = 0x06
-	dwOpBreg29 = 0x70 + unwindRegX29
+	dwOpBreg0  = 0x70
+	dwOpBreg29 = dwOpBreg0 + unwindRegX29
+	dwOpBreg31 = dwOpBreg0 + unwindRegSP
 
 	cfaDefCFAExpression = 0x0f
 	cfaExpression       = 0x10
 	cfaNop              = 0
+
+	unwindRegX16 = 16
 )
 
 // The two sections, with the attributes that clang gives them, and the one
@@ -75,7 +83,8 @@ var (
 
 // machoFrame is the frame of a function of the C code as its prologue leaves
 // it, in what an unwinder needs. emitPrologue says it, where the code is
-// that makes it so; here it is only written down.
+// that makes it so; here it is only written down. ops are the call frame
+// instructions at each place of the function, filled as the code is made.
 type machoFrame struct {
 	prologue uint64 // the bytes of code that set the frame up
 	// X29 and X30 are saved one above the other, X29 first, record bytes
@@ -87,31 +96,52 @@ type machoFrame struct {
 	callerSP int
 	slot     int
 	inSlot   bool
+	ops      []machoCFI
 }
 
-// compact reports whether the word of an entry can describe the frame: the
-// kind of word for a frame record says this one frame, the record where X29
-// points and the caller's stack pointer right above it. (For assembly LLVM's
-// rule decides, which reads the directives: compactEncoding of asmcfi.go.
-// It has to give clang's object file, and takes for such a frame also what
-// is none.)
-func (f machoFrame) compact() bool { return !f.inSlot && f.record == 0 && f.callerSP == 16 }
+// machoCFI is a run of call frame instructions that take effect at a byte
+// of the function: after the instruction before that byte has run.
+type machoCFI struct {
+	at   uint64
+	code []byte
+}
 
-// instructions are the call frame instructions of the function: nothing is
-// changed before the prologue is through, and from then on the caller's
-// stack pointer and the two registers are found from X29.
-func (f machoFrame) instructions() []byte {
-	b := cfiAdvance(int64(f.prologue))
-	if f.inSlot {
-		at := func(off int) []byte { return append([]byte{dwOpBreg29}, asmLEB(int64(off), true, 0)...) }
-		block := func(op []byte, expr []byte) []byte { return append(append(op, byte(len(expr))), expr...) }
-		b = append(b, block([]byte{cfaDefCFAExpression}, append(at(f.slot), dwOpDeref))...)
-		b = append(b, block([]byte{cfaExpression, unwindRegX30}, at(f.record+8))...)
-		return append(b, block([]byte{cfaExpression, unwindRegX29}, at(f.record))...)
+func dwBreg(reg, off int) []byte {
+	return append([]byte{dwOpBreg0 + byte(reg)}, asmLEB(int64(off), true, 0)...)
+}
+
+func cfiDefCFA(reg, off int) []byte { return uleb(cfaDefCFA, int64(reg), int64(off)) }
+
+func cfiDefCFAExpr(expr []byte) []byte {
+	return append([]byte{cfaDefCFAExpression, byte(len(expr))}, expr...)
+}
+
+func cfiExpr(reg int, expr []byte) []byte {
+	b := uleb(cfaExpression, int64(reg))
+	return append(append(b, byte(len(expr))), expr...)
+}
+
+func cfiRestore(reg int) []byte {
+	if reg < 64 {
+		return []byte{0xc0 | byte(reg)}
 	}
-	b = append(b, uleb(cfaDefCFA, unwindRegX29, int64(f.callerSP))...)
-	b = append(b, cfiOffset(unwindRegX30, int64(f.record+8-f.callerSP))...)
-	return append(b, cfiOffset(unwindRegX29, int64(f.record-f.callerSP))...)
+	return uleb(cfaRestoreExt, int64(reg))
+}
+
+// instructions are the call frame instructions of the function, from the
+// places that the code generator recorded.
+func (f machoFrame) instructions() []byte {
+	var b []byte
+	var pc uint64
+	for _, op := range f.ops {
+		if op.at < pc {
+			continue
+		}
+		b = append(b, cfiAdvance(int64(op.at-pc))...)
+		b = append(b, op.code...)
+		pc = op.at
+	}
+	return b
 }
 
 // machoCIE is the entry of __eh_frame that the entries of the functions refer
@@ -138,17 +168,11 @@ func machoUnwind(fns []machoFramed, compact, eh *machoSection) *machoSym {
 	for _, f := range fns {
 		at := uint32(len(compact.data))
 		compact.relocs = append(compact.relocs, machoReloc{addr: at, to: f.sym.sect, at: f.sym.value, length: 3, typ: machoRelUnsigned})
-		encoding := uint32(unwindModeFrame)
-		if !f.compact() {
-			encoding = unwindModeDwarf
-		}
+		encoding := uint32(unwindModeDwarf)
 		compact.data = binary.LittleEndian.AppendUint64(compact.data, 0)
 		compact.data = binary.LittleEndian.AppendUint32(compact.data, uint32(f.length))
 		compact.data = binary.LittleEndian.AppendUint32(compact.data, encoding)
 		compact.data = append(compact.data, make([]byte, 16)...) // no routine and no table of handlers
-		if f.compact() {
-			continue
-		}
 		if start == nil {
 			eh.data = append(eh.data, make([]byte, alignUp(len(eh.data), 8)-len(eh.data))...)
 			start = &machoSym{name: machoPrivatePrefix + ".eh_frame", typ: machoNSect, sect: eh, value: uint64(len(eh.data)), used: true}
@@ -175,4 +199,234 @@ func machoUnwind(fns []machoFramed, compact, eh *machoSection) *machoSym {
 	}
 	compact.size, eh.size = uint64(len(compact.data)), uint64(len(eh.data))
 	return start
+}
+
+// machoSave is a register that an asm statement saved, and the slot it is in.
+// reg is gaston's number: 0–30 for X, asmVec0+n for Dn.
+type machoSave struct {
+	reg, off int
+}
+
+// dwarfReg is the DWARF number of a register of gaston's: SIMD&FP registers
+// are 64 and up.
+func dwarfReg(reg int) int {
+	if reg >= asmVec0 {
+		return 64 + reg - asmVec0
+	}
+	return reg
+}
+
+func (g *elfGen) unwindPC() uint64 {
+	return uint64(len(g.cb.instrs)-g.cb.labels[funcLabel(g.fn.Name)]) * 4
+}
+
+func (g *elfGen) unwindOp(code []byte) {
+	if g.frames == nil || len(code) == 0 {
+		return
+	}
+	g.framed.ops = append(g.framed.ops, machoCFI{at: g.unwindPC(), code: code})
+}
+
+// unwindSubSP subtracts imm from SP and, for a frame whose CFA is then SP
+// plus what was taken, says so after each instruction that moves SP.
+func (g *elfGen) unwindSubSP(imm int) {
+	if imm == 0 {
+		return
+	}
+	taken := 0
+	step := func() {
+		if !g.framed.inSlot {
+			g.unwindOp(cfiDefCFA(unwindRegSP, taken))
+		}
+	}
+	abs := imm
+	switch {
+	case abs < 1<<12:
+		g.cb.emit(encSUBimm(regSP, regSP, abs))
+		taken = abs
+		step()
+	case abs < 1<<24:
+		g.cb.emit(encSUBimmLSL12(regSP, regSP, abs>>12))
+		taken = abs &^ 0xFFF
+		step()
+		if abs&0xFFF != 0 {
+			g.cb.emit(encSUBimm(regSP, regSP, abs&0xFFF))
+			taken = abs
+			step()
+		}
+	default:
+		g.cb.emitMOVimm(regX17, int64(-imm))
+		g.cb.emit(encADDext(regSP, regSP, regX17))
+		taken = abs
+		step()
+	}
+}
+
+func (g *elfGen) unwindAddSP(imm int) {
+	if imm == 0 {
+		g.unwindAfterSPRestored()
+		return
+	}
+	left := imm
+	abs := imm
+	switch {
+	case abs < 1<<12:
+		g.cb.emit(encADDimm(regSP, regSP, abs))
+		left = 0
+	case abs < 1<<24:
+		g.cb.emit(encADDimmLSL12(regSP, regSP, abs>>12))
+		left = abs & 0xFFF
+		if left != 0 {
+			g.unwindOp(cfiDefCFA(unwindRegSP, left))
+			g.cb.emit(encADDimm(regSP, regSP, left))
+			left = 0
+		}
+	default:
+		g.cb.emitMOVimm(regX17, int64(imm))
+		g.cb.emit(encADDext(regSP, regSP, regX17))
+		left = 0
+	}
+	if left == 0 {
+		g.unwindAfterSPRestored()
+	}
+}
+
+func (g *elfGen) unwindAfterSTP() {
+	if g.framed.inSlot {
+		g.unwindOp(append(cfiExpr(unwindRegX29, dwBreg(unwindRegSP, 0)), cfiExpr(unwindRegX30, dwBreg(unwindRegSP, 8))...))
+		return
+	}
+	n := g.framed.callerSP
+	g.unwindOp(append(cfiOffset(unwindRegX29, int64(-n)), cfiOffset(unwindRegX30, int64(8-n))...))
+}
+
+func (g *elfGen) unwindAfterFP() {
+	if g.framed.inSlot {
+		g.unwindOp(append(cfiExpr(unwindRegX29, dwBreg(unwindRegX29, 0)), cfiExpr(unwindRegX30, dwBreg(unwindRegX29, 8))...))
+		return
+	}
+	g.unwindOp(cfiDefCFA(unwindRegX29, g.framed.callerSP))
+}
+
+func (g *elfGen) unwindEpilogueStart() {
+	g.unwindOp([]byte{cfaRemember})
+}
+
+func (g *elfGen) unwindAfterLDP() {
+	code := append(cfiRestore(unwindRegX29), cfiRestore(unwindRegX30)...)
+	if g.framed.inSlot {
+		g.unwindOp(append(code, cfiDefCFAExpr(append(dwBreg(unwindRegSP, g.framed.slot), dwOpDeref))...))
+		return
+	}
+	g.unwindOp(append(code, cfiDefCFA(unwindRegSP, g.framed.callerSP)...))
+}
+
+func (g *elfGen) unwindAfterSPRestored() {
+	g.unwindOp(cfiDefCFA(unwindRegSP, 0))
+}
+
+func (g *elfGen) unwindEpilogueEnd() {
+	g.unwindOp([]byte{cfaRestoreState})
+}
+
+func (g *elfGen) unwindBefore(q Quad) {
+	if g.frames == nil {
+		return
+	}
+	switch g.asmPhase {
+	case 1:
+		if !g.asmSavesReg(q) {
+			g.unwindAsmSaved()
+			g.asmPhase = 2
+		}
+	case 4:
+		// The statement is over: every restore sequence has run, and
+		// the registers are in the entry as restored. A save of the
+		// next statement starts a new description.
+		if q.Op != IRLabel && q.Op != IRJump {
+			g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
+		}
+	}
+}
+
+func (g *elfGen) unwindAfter(q Quad) {
+	if g.frames == nil {
+		return
+	}
+	if g.asmSavesReg(q) && (g.asmPhase == 0 || g.asmPhase == 1) {
+		g.asmSaves = append(g.asmSaves, machoSave{g.asmSaveReg(q), g.asmSaveOff(q)})
+		g.asmPhase = 1
+		return
+	}
+	if q.Op == IRAsm && g.asmPhase == 2 {
+		// An asm goto restores on the fall-through and again on each
+		// stub. The entry keeps saying the registers are saved until
+		// the last of those sequences: DWARF cannot split the paths.
+		g.asmPhase = 3
+		g.asmRestoreNeed = 1 + len(q.asmStubs())
+		return
+	}
+	if g.asmPhase == 3 && g.asmRestores(q) {
+		g.asmRestored++
+		if g.asmRestored >= len(g.asmSaves) {
+			g.asmRestoreNeed--
+			g.asmRestored = 0
+			if g.asmRestoreNeed <= 0 {
+				g.unwindOp([]byte{cfaRestoreState})
+				g.asmPhase, g.asmRestoreNeed = 4, 0
+			}
+		}
+	}
+}
+
+func (g *elfGen) unwindAsmSaved() {
+	code := []byte{cfaRemember}
+	for _, s := range g.asmSaves {
+		if g.framed.inSlot {
+			code = append(code, cfiExpr(dwarfReg(s.reg), dwBreg(unwindRegX29, s.off))...)
+			continue
+		}
+		code = append(code, cfiOffset(int64(dwarfReg(s.reg)), int64(s.off-g.framed.callerSP))...)
+	}
+	g.unwindOp(code)
+}
+
+func (g *elfGen) asmSaveReg(q Quad) int {
+	if q.Op == IRVecStore {
+		return asmVec0 + q.Src2.IVal
+	}
+	return q.Src2.IVal
+}
+
+func (g *elfGen) asmSavesReg(q Quad) bool {
+	return (q.Op == IRRegStore || q.Op == IRVecStore) && calleeSaved(g.asmSaveReg(q))
+}
+
+func (g *elfGen) asmRestores(q Quad) bool {
+	if q.Op != IRRegLoad && q.Op != IRVecLoad {
+		return false
+	}
+	reg := q.Src2.IVal
+	if q.Op == IRVecLoad {
+		reg += asmVec0
+	}
+	for _, s := range g.asmSaves {
+		if s.reg == reg {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *elfGen) asmSaveOff(q Quad) int {
+	if q.Op == IRRegStore {
+		return g.fr.offsets[q.Dst.Name]
+	}
+	name := q.Src1.Name
+	for _, p := range g.fn.Quads {
+		if p.Op == IRGetAddr && p.Dst.Name == name {
+			return g.fr.offsets[p.Src1.Name]
+		}
+	}
+	return g.fr.offsets[name]
 }
