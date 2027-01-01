@@ -47,5 +47,5 @@ int main(void)
         sum--;
     } while (sum > 13);
     i = find(&nodes[2], 1);
-    return sum == 13 ? i - 1 : 1;
+    return sum == 13 ? i - 1 + both(1, 2) : 1;
 }

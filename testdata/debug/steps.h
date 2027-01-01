@@ -13,3 +13,17 @@ inline int find(struct node *n, int v)
     }
     return 0;
 }
+
+static int both(int a, double d)
+{
+    if (a) {
+        if (d == 1)
+            return 1;
+    } else
+        a = half(a);
+    a--;
+    do {
+        d--;
+    } while (d);
+    return a;
+}

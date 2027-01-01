@@ -67,9 +67,10 @@ type funcDebug struct {
 	// lines are the changes of the source line, by the number of the first
 	// quad. What is before the first of them is of the line decl.
 	lines    []quadLine
-	pending  bool // a statement has begun, and no quad is of it yet
-	label    bool // a label has come since the last quad
-	returned bool // the last quad but for labels is a return
+	pending  bool    // a statement has begun, and no quad is of it yet
+	label    bool    // a label has come since the last quad
+	returned bool    // the last quad but for labels is a return
+	labelled linePos // of the statement that the last label is of
 }
 
 type quadLine struct {
@@ -95,6 +96,7 @@ func (d *funcDebug) finish(outer bool) {
 
 // note says that q, the next quad, with the number i, is of the line at pos.
 func (d *funcDebug) note(i int, q Quad, pos srcPos) {
+	at := lineOf(pos)
 	switch q.Op {
 	case IREnter:
 		return
@@ -102,20 +104,23 @@ func (d *funcDebug) note(i int, q Quad, pos srcPos) {
 		// What is behind it has an entry of its own in the table of lines
 		// even on the same line: a debugger that arrives there from another
 		// line stops only at the place of an entry.
-		d.label = true
+		d.label, d.labelled = true, at
 		return
 	case IRJump:
 		// A jump that is not what a statement begins with closes the one
 		// before it, as at the end of a loop's body or of the first branch
 		// of an if. On a line of its own it would take a debugger back to
 		// the head of the statement. But what is before it can be the end
-		// of the function, for a return on another way.
-		if !d.pending && !d.returned {
-			return
+		// of the function: behind "if (x) return;" it is of the line of
+		// that if, which is where a debugger comes from.
+		if !d.pending {
+			if !d.returned {
+				return
+			}
+			at = d.labelled
 		}
 	}
 	d.pending, d.returned = false, q.Op == IRReturn
-	at := lineOf(pos)
 	if at.line <= 0 {
 		return
 	}
@@ -193,6 +198,18 @@ func (g *elfGen) lineOfEnd() {
 	if at, last := len(g.cb.instrs), g.lines[len(g.lines)-1]; last.at != at && last.linePos != d.end {
 		g.lines = append(g.lines, codeLine{at: at, linePos: d.end})
 	}
+}
+
+// originalName is the file that the debug information is of: for the output of
+// a preprocessor, name.i, the one that its first line names.
+func originalName(name string, src []byte) string {
+	if strings.HasSuffix(name, ".i") {
+		first, _, _ := strings.Cut(string(src), "\n")
+		if at, ok := parseMarker(strings.TrimSuffix(first, "\r")); ok && at.file != "" {
+			return at.file
+		}
+	}
+	return name
 }
 
 // newUnitDebug is what the debug information of prog begins with, nil if none

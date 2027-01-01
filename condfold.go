@@ -1480,15 +1480,15 @@ func declaredObjects(decls []*Node) (defined, aliased map[string]bool) {
 // branch generates a jump to label that is taken if cond is true (IRJumpT) or
 // false (IRJumpF), and notes for warnReturns if gcc knows which.
 func (g *irGen) branch(op IROpCode, cond *Node, label string) {
-	v := g.foldTruth(cond)
-	val := g.genCond(cond)
-	g.decided(op, v)
-	// The jump is of the line of the condition, which is not where a do or a
+	// The code is of the line of the condition, which is not where a do or a
 	// for begins.
 	outer := g.pos
 	if cond.Pos.line > 0 {
 		g.pos = cond.Pos
 	}
+	v := g.foldTruth(cond)
+	val := g.genCond(cond)
+	g.decided(op, v)
 	g.emit(Quad{Op: op, Src1: val, Extra: label})
 	g.pos = outer
 }

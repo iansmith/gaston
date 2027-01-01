@@ -2478,6 +2478,7 @@ typedef unsigned int mode_t;
 // preprocessor is a C preprocessor. Tokens are read one by one through next:
 // from the macro expansions in progress first, then from the innermost file.
 type preprocessor struct {
+	inDirective  bool // the operand of a directive is being expanded
 	dollarSeen   bool // the file has had a "$" in a name, see identopts.go
 	defines      map[string]*macroDef
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
@@ -3008,8 +3009,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 			return ppTok{kind: ppString, text: `"` + escapeString(value(p)) + `"`}
 		}}
 	}
-	pp.defines["__FILE__"] = text(func(p *preprocessor) string { return remapPath(macroPrefixes, p.files[len(p.files)-1].name) })
-	pp.defines["__BASE_FILE__"] = text(func(p *preprocessor) string { return remapPath(macroPrefixes, p.baseName) })
+	pp.defines["__FILE__"] = text(func(p *preprocessor) string { return p.shownFile(p.files[len(p.files)-1].name) })
+	pp.defines["__BASE_FILE__"] = text(func(p *preprocessor) string { return p.shownFile(p.baseName) })
 	pp.defines["__DATE__"] = text(func(p *preprocessor) string { return p.started.Format("Jan _2 2006") })
 	pp.defines["__TIME__"] = text(func(p *preprocessor) string { return p.started.Format("15:04:05") })
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
@@ -3595,6 +3596,22 @@ func (p *preprocessor) pushTokens(toks []ppTok, macro *macroDef) {
 	p.contexts = append(p.contexts, ppContext{toks: toks, macro: macro})
 }
 
+// expandOperand is expandList for the operand of a directive.
+func (p *preprocessor) expandOperand(toks []ppTok) []ppTok {
+	p.inDirective = true
+	defer func() { p.inDirective = false }()
+	return p.expandList(toks)
+}
+
+// shownFile is what __FILE__ says for the file name. -fmacro-prefix-map does
+// not change it in a directive, where it is the name of a file to open.
+func (p *preprocessor) shownFile(name string) string {
+	if p.inDirective {
+		return name
+	}
+	return remapPath(macroPrefixes, name)
+}
+
 // expandList returns the complete macro expansion of a list of tokens on its own.
 func (p *preprocessor) expandList(toks []ppTok) []ppTok {
 	saved := p.emptyWS
@@ -3926,7 +3943,7 @@ func (p *preprocessor) directive(f *ppFile, toks []ppTok, line int) {
 		p.include(dir, rest, line)
 
 	case "line":
-		p.lineDirective(f, dir, p.expandList(rest), line)
+		p.lineDirective(f, dir, p.expandOperand(rest), line)
 
 	case "error":
 		p.errorAt(line, "#error %s", spell(rest))
@@ -4263,7 +4280,7 @@ func (p *preprocessor) include(dir string, toks []ppTok, line int) {
 	}
 	arg := spell(toks)
 	if len(toks) == 0 || toks[0].kind != ppHeader {
-		arg = spell(p.expandList(toks))
+		arg = spell(p.expandOperand(toks))
 	}
 	name, quoted, err := headerName(arg)
 	if err != nil {

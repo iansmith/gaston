@@ -280,6 +280,21 @@ func TestDebugPaths(t *testing.T) {
 			t.Errorf("%q: __FILE__ is not %s", tt.flags, tt.file)
 		}
 	}
+	// In a directive __FILE__ is a file to open. Preprocessed text is of the
+	// file that it was made from.
+	again := tree(t, map[string]string{
+		"self.c": "#ifndef ONCE\n#define ONCE\n#include __FILE__\n#else\nint main(void) { return 0; }\n#endif\n",
+		"made.i": "# 0 \"from.c\"\n# 1 \"b.h\" 1\nint x;\n# 2 \"from.c\" 2\nint main(void) { return x; }\n",
+	})
+	mustRun(t, again, gaston, "-ffile-prefix-map="+again+"=/src", "-c", again+"/self.c")
+	mustRun(t, again, gaston, "-g", "-c", "made.i", "-o", "made.o")
+	made, err := os.ReadFile(filepath.Join(again, "made.o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := said(made), []string{again, "from.c", again + "/from.c", again + "/from.c"}; !slices.Equal(got, want) {
+		t.Errorf("preprocessed text: the names are %q, want %q", got, want)
+	}
 	if r := runIn(t, dir, gaston, "-ffile-prefix-map=x", "-c", "src/a.c"); r.status == 0 || !strings.Contains(r.stderr, "invalid argument 'x' to '-ffile-prefix-map'") {
 		t.Errorf("a map without '=': status %d\n%s", r.status, r.stderr)
 	}
@@ -384,6 +399,10 @@ func TestDebugGDBSteps(t *testing.T) {
 	got = gdbSays(t, prog, "break find", "run", "next", "next", "next", "next", "next", "next", "backtrace 1", "info line steps.h:15")
 	if lines := stopLines(`(?m)^(\d+)\t`, got); !slices.Equal(lines, []int{9, 10, 12, 9, 10, 11, 15}) || !strings.Contains(got, "find (") {
 		t.Errorf("in find, gdb stops at %v:\n%s", lines, got)
+	}
+	got = gdbSays(t, prog, "break both", "run", "next", "next", "next", "next", "next", "next", "next", "next")
+	if lines := stopLines(`(?m)^(\d+)\t`, got); !slices.Equal(lines, []int{19, 20, 24, 26, 27, 26, 27, 28, 29}) {
+		t.Errorf("in both, gdb stops at %v:\n%s", lines, got)
 	}
 }
 

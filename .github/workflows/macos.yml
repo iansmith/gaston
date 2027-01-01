@@ -100,7 +100,8 @@ jobs:
         env:
           GASTON_REQUIRE_MAC: 1
           GASTON_APPLE_INPUTS: ${{ runner.temp }}/apple-inputs
-        run: go test -count=1 -run '^TestMacOS' -v .
+        shell: bash # a pipe fails if the tests do
+        run: go test -count=1 -run '^TestMacOS' -v . | tee "$RUNNER_TEMP/tests.log"
       # What ar, libtool and ld of this Mac made for the linker to read:
       # testdata/mac/ld/apple comes from here (testdata/mac/README.md).
       - uses: actions/upload-artifact@v7
@@ -108,6 +109,15 @@ jobs:
         with:
           name: apple-inputs
           path: ${{ runner.temp }}/apple-inputs
+      # The log of all tests is long, and readers of it show its end.
+      - name: What the failed tests said
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/tests.log" ] || exit 0
+          awk 'NR == FNR { if ($1 " " $2 == "--- FAIL:") failed[$3] = 1; next }
+               /^=== RUN/ { show = $3 in failed }
+               /^ *--- / { show = / FAIL: / }
+               show' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/tests.log" | head -400
           if-no-files-found: warn
 
   # A group of packages to a job, for the time: the Macs have three
