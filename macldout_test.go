@@ -691,6 +691,12 @@ func checkMacReferences(t *testing.T, im *macImage, p *macProgram) {
 					tlv := s.kind() == machoSecTLVVariables && r.sym != nil && r.sym.kind == macDefined &&
 						(r.sym.sect.kind() == machoSecTLVRegular || r.sym.sect.kind() == machoSecTLVZerofill)
 					switch {
+					case s.debug():
+						// The address as it is linked, or 0 for what a
+						// library has: dyld sets nothing.
+						if set || value != to {
+							fail("the value is %#x, want %#x (set by dyld: %v)", value, to, set)
+						}
 					case r.minus != nil:
 						m, err := im.target(r.minus)
 						if err != nil {

@@ -59,6 +59,7 @@ type options struct {
 	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
 	relocatable   bool     // -r: the output is an object (relink.go)
 	strip         bool     // -s
+	stripDebug    bool     // -Wl,-S: no sections for a debugger
 	discardAll    bool     // -Wl,-x: no symbols that are local to a file
 	mapFile       string   // -Wl,-Map
 	linkStack     string   // -z execstack or noexecstack (nestedlink.go)
@@ -354,6 +355,8 @@ func (o *options) relocatableLink() error {
 	switch {
 	case o.strip:
 		return errors.New("-r with -s: not supported: the object would lose the symbols that the next link needs")
+	case o.stripDebug:
+		return errors.New("-r with -S: not supported: the object keeps every section")
 	case o.mapFile != "":
 		return errors.New("-r with -Map: not supported: the map is of a program")
 	case o.arMode || o.asmMode || o.preprocFile:

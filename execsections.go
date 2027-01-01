@@ -84,10 +84,10 @@ func (l execLayout) sections() []execSection {
 }
 
 // sectionTable returns what follows the last loaded byte of the file, at the
-// offset at: the symbol table, if syms is not nil (execsymtab.go), the names of
-// the sections and their headers. shoff, shnum and shstrndx are for the ELF
-// header.
-func sectionTable(secs []execSection, syms *outSymtab, at uint64) (table []byte, shoff uint64, shnum, shstrndx uint16) {
+// offset at: the debug sections, the symbol table, if syms is not nil
+// (execsymtab.go), the names of the sections and their headers. shoff, shnum
+// and shstrndx are for the ELF header.
+func sectionTable(secs []execSection, debug []*outDebug, syms *outSymtab, at uint64) (table []byte, shoff uint64, shnum, shstrndx uint16) {
 	names := []byte{0}
 	headers := []elf.Section64{{}} // the null section
 	for _, s := range secs {
@@ -97,5 +97,5 @@ func sectionTable(secs []execSection, syms *outSymtab, at uint64) (table []byte,
 		})
 		names = append(append(names, s.name...), 0)
 	}
-	return fileTail(headers, names, syms, at)
+	return fileTail(headers, names, debug, syms, at)
 }

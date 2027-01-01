@@ -56,6 +56,7 @@ type objFile struct {
 	rodataRelas []lnkRela // .rela.rodata entries
 	dataRelas   []lnkRela // .rela.data entries
 	chunks      []*dataChunk
+	debug       []*debugSection // for a debugger (debugsections.go)
 
 	// Alignments the sections ask for (sh_addralign), 0 if there is no section.
 	textAlign, rodataAlign, dataAlign, bssAlign uint64
@@ -84,9 +85,10 @@ type lnkSym struct {
 	name    string
 	value   uint64 // byte offset within section (or 0 for SHN_UNDEF)
 	size    uint64
-	secName string     // ".text", ".rodata", ".data", ".bss", "COMMON", absSection, or "" for undef
-	dropped string     // set for a symbol of a section that is not linked (secName is ""): the section
-	chunk   *dataChunk // set for a symbol of a custom data section; secName is ".data"
+	secName string        // ".text", ".rodata", ".data", ".bss", "COMMON", absSection, or "" for undef
+	dropped string        // set for a symbol of a section that is not linked (secName is ""): the section
+	debug   *debugSection // set for a symbol of a debug section, which is dropped as far as the program goes
+	chunk   *dataChunk    // set for a symbol of a custom data section; secName is ".data"
 	binding elf.SymBind
 	typ     elf.SymType
 	vis     elf.SymVis
@@ -184,11 +186,14 @@ func weakInterposedVA(obj *objFile, sym lnkSym, weakDef map[string]*objFile, sym
 
 // loadObjFile reads and parses an ET_REL file from disk.
 func loadObjFile(path string) (*objFile, error) {
-	f, err := elf.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("linker: open %s: %w", path, err)
 	}
-	defer f.Close()
+	f, err := elf.NewFile(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("linker: open %s: %w", path, err)
+	}
 	return parseObjELF(path, f)
 }
 
@@ -199,11 +204,11 @@ func loadObjFromBytes(name string, data []byte) (*objFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("linker: parse %s: %w", name, err)
 	}
-	defer f.Close()
 	return parseObjELF(name, f)
 }
 
-// parseObjELF extracts sections, symbols, and relocations from an open ELF file.
+// parseObjELF extracts sections, symbols, and relocations from an ELF file,
+// which the object keeps: debug sections are read when they are joined.
 func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	if f.Type != elf.ET_REL {
 		return nil, fmt.Errorf("linker: %s is not an ET_REL object file", path)
@@ -270,6 +275,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		chunk  *dataChunk
 	}
 	folds := make(map[uint16]foldInfo)
+	debug := make(map[int]*debugSection) // by section index
 	for i, sec := range f.Sections {
 		switch sec.Type {
 		case shtRelr, shtCrel, elf.SHT_SYMTAB_SHNDX:
@@ -278,6 +284,11 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 		}
 		if sec.Name == ".note.GNU-stack" && sec.Flags&elf.SHF_EXECINSTR != 0 {
 			obj.execStack = true
+		}
+		if isDebugSection(sec) {
+			debug[i] = &debugSection{sec: sec}
+			obj.debug = append(obj.debug, debug[i])
+			continue
 		}
 		// Notes describe the object to tools. The one that gcc marks as part of
 		// the program, .note.gnu.property, only enables optional checks.
@@ -431,6 +442,7 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 				size:    size,
 				secName: secName,
 				dropped: dropped,
+				debug:   debug[int(shndx)],
 				chunk:   chunk,
 				binding: binding,
 				typ:     typ,
@@ -448,8 +460,12 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			unsupported("relocation section %s for section %d", sec.Name, sec.Info)
 			continue
 		}
+		if d := debug[int(sec.Info)]; d != nil {
+			d.relaSecs = append(d.relaSecs, sec)
+			continue
+		}
 		if f.Sections[sec.Info].Flags&elf.SHF_ALLOC == 0 {
-			continue // debug information and the like
+			continue // a comment and the like
 		}
 		target := standard[int(sec.Info)]
 		fi, folded := folds[uint16(sec.Info)]
@@ -459,22 +475,12 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 			}
 			continue
 		}
-		relaData, err2 := sec.Data()
-		if err2 != nil {
-			return nil, fmt.Errorf("linker: %s %s: %w", path, sec.Name, err2)
+		relas, err := readRelas(sec)
+		if err != nil {
+			return nil, fmt.Errorf("linker: %s: %w", path, err)
 		}
-		if len(relaData)%24 != 0 {
-			return nil, fmt.Errorf("linker: %s: %s has %d bytes, not a multiple of 24", path, sec.Name, len(relaData))
-		}
-		relas := make([]lnkRela, 0, len(relaData)/24)
-		for ; len(relaData) >= 24; relaData = relaData[24:] {
-			info := binary.LittleEndian.Uint64(relaData[8:])
-			relas = append(relas, lnkRela{
-				offset: fi.off + binary.LittleEndian.Uint64(relaData),
-				symIdx: uint32(info >> 32),
-				rtype:  uint32(info),
-				addend: int64(binary.LittleEndian.Uint64(relaData[16:])),
-			})
+		for i := range relas {
+			relas[i].offset += fi.off
 		}
 		switch {
 		case fi.chunk != nil:
@@ -491,6 +497,28 @@ func parseObjELF(path string, f *elf.File) (*objFile, error) {
 	}
 
 	return obj, nil
+}
+
+// readRelas reads a section of relocations with addends.
+func readRelas(sec *elf.Section) ([]lnkRela, error) {
+	data, err := sec.Data()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", sec.Name, err)
+	}
+	if len(data)%24 != 0 {
+		return nil, fmt.Errorf("%s has %d bytes, not a multiple of 24", sec.Name, len(data))
+	}
+	relas := make([]lnkRela, 0, len(data)/24)
+	for ; len(data) >= 24; data = data[24:] {
+		info := binary.LittleEndian.Uint64(data[8:])
+		relas = append(relas, lnkRela{
+			offset: binary.LittleEndian.Uint64(data),
+			symIdx: uint32(info >> 32),
+			rtype:  uint32(info),
+			addend: int64(binary.LittleEndian.Uint64(data[16:])),
+		})
+	}
+	return relas, nil
 }
 
 const noStdioInit = "__no_stdio_init"
@@ -586,6 +614,8 @@ type linkOptions struct {
 	dyn *dynOptions
 	// keepSyms says which symbols the output names (execsymtab.go).
 	keepSyms symKeep
+	// noDebug leaves out the sections for a debugger (debugsections.go).
+	noDebug bool
 }
 
 // linkWithObjs links pre-loaded objects (preObjs) together with objects/archives
@@ -1110,20 +1140,24 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 
 	// ── apply relocations ─────────────────────────────────────────────────
+	// symAddr is the address of symbol i of obj, and false if it has none.
+	symAddr := func(obj *objFile, i int) (uint64, bool) {
+		sym := obj.syms[i]
+		va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase)
+		if !ok && sym.binding != elf.STB_LOCAL && sym.name != "" {
+			// Undefined, or a tentative definition, which resolves to the
+			// merged BSS slot or a real definition elsewhere. A local symbol
+			// must not alias a global.
+			va, ok = symVA[sym.name]
+		}
+		return weakInterposedVA(obj, sym, weakDef, symVA, va), ok
+	}
 	for _, obj := range objs {
 		// Per-file symbol addresses (includes locals for ABS64 of str lits).
 		fileSymVA := make([]uint64, len(obj.syms))
 		fileSymOK := make([]bool, len(obj.syms))
-		for i, sym := range obj.syms {
-			va, ok := sectionVA(obj, sym, lnkCodeBase, rodataBase, dataBase, bssBase)
-			if !ok && sym.binding != elf.STB_LOCAL && sym.name != "" {
-				// Undefined, or a tentative definition, which resolves to the
-				// merged BSS slot or a real definition elsewhere. A local symbol
-				// must not alias a global.
-				va, ok = symVA[sym.name]
-			}
-			fileSymVA[i] = weakInterposedVA(obj, sym, weakDef, symVA, va)
-			fileSymOK[i] = ok
+		for i := range obj.syms {
+			fileSymVA[i], fileSymOK[i] = symAddr(obj, i)
 		}
 		// resolve returns the address of the symbol a relocation refers to, and
 		// false if it has none, which it records for a strong reference.
@@ -1299,7 +1333,11 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			tlsStart: dataBase + tls.start,
 		}
 	}
-	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), symbols, dataFileOff+totalData)
+	var debug []*outDebug
+	if !opts.noDebug {
+		debug = joinDebug(objs, symAddr, dataBase+tls.start)
+	}
+	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), debug, symbols, dataFileOff+totalData)
 
 	entryVA := uint64(0)
 	if idx, ok := cb.labels["_start"]; ok && !(opts.noStartFiles && runtime) {

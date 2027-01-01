@@ -67,6 +67,7 @@ type macLinkOptions struct {
 	entry       string    // the symbol where the program starts, "_main" if ""
 	minOS, sdk  osVersion // of LC_BUILD_VERSION; sdk is minOS where none is known
 	strip       bool      // -s: no symbols but those that the program finds in libraries
+	stripDebug  bool      // -S: nothing for a debugger (macldwarf.go)
 	discardAll  bool      // -x: no symbols that one file has for itself
 	noSignature bool      // -no_adhoc_codesign
 	noUnwind    bool      // -no_compact_unwind: no table for the unwinder

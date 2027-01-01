@@ -112,7 +112,7 @@ func (im *macImage) symbols() (*macSymtab, error) {
 				}
 			}
 			if s.kind == macDefined {
-				if s.sect.out == nil {
+				if s.sect.out == nil || s.sect.debug() {
 					continue
 				}
 				// A function, for the list of where they start.

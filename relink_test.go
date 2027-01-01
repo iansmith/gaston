@@ -286,6 +286,7 @@ func TestRelocatableCommand(t *testing.T) {
 		// does with an archive, so it is not taken as if it were.
 		{[]string{"-r", "-o", "bad.o", "part1.o", "-Wl,--whole-archive", "lib.a", "-Wl,--no-whole-archive"}, "the linker does not implement '--whole-archive'"},
 		{[]string{"-r", "-Wl,--strip-all", "-o", "bad.o", "part1.o"}, "-r with '--strip-all': not supported"},
+		{[]string{"-Wl,-S", "-Wl,-r", "-o", "bad.o", "part1.o"}, "-r with -S: not supported"},
 		{[]string{"-r", "-Wl,-Map,bad.map", "-o", "bad.o", "part1.o"}, "-r with -Map: not supported"},
 		{[]string{"-r", "-Wl,-m,elf_x86_64", "-o", "bad.o", "part1.o"}, "the linker is for aarch64linux"},
 		{[]string{"-r", "-o", "bad.o", "part1.o", "missing.o"}, "missing.o"},

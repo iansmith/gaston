@@ -488,6 +488,21 @@ On a Mac the programs run.
   `TestMacOSLinkRunsTypes`: the tests named `TestMacOSRun...` again, with
   gaston's linker where those have `cc`.
 
+### What a debugger reads
+
+The linker joins the debug sections of the object files in the segment
+`__DWARF` of the program (`macldwarf.go`), which Apple's linker does not do:
+there they stay in the object files.
+
+- `TestMacOSDebugSections` links the two files of `testdata/debug`, compiled by
+  clang with DWARF 3, 4 and 5, and reads the program with Go's `debug/dwarf`:
+  every unit, function, structure and line must be where the object file alone
+  has it. `llvm-dwarfdump --verify` must find nothing wrong, and `-s` and
+  `-Wl,-S` must leave the segment out.
+- `TestMacOSDebugDamaged` cuts and changes each debug section at every byte.
+- On a Mac, `TestMacOSRunDebugClang` links clang's objects, deletes them, and
+  has lldb stop at a line and print variables of two functions.
+
 ## Libraries and plug-ins
 
 The linker makes two more kinds of file (#156; `macldout.go`,
@@ -692,7 +707,8 @@ is libtool, autoconf, CMake or Meson, each with rules for "darwin" (#157;
 
 | What a build passes or asks | What gaston does |
 |---|---|
-| `-arch arm64`, `-mmacosx-version-min=`, `-isysroot`, `-iframework`, `-F`, `-framework`, `-dead_strip`, `-Wl,-dead_strip_dylibs`, `-Wl,-search_paths_first`, `-Wl,-rpath,`, `-Wl,-x`, `-Wl,-S`, `-fno-common`, `-pthread`, `-Qunused-arguments` | Taken, as before or with nothing to do |
+| `-arch arm64`, `-mmacosx-version-min=`, `-isysroot`, `-iframework`, `-F`, `-framework`, `-dead_strip`, `-Wl,-dead_strip_dylibs`, `-Wl,-search_paths_first`, `-Wl,-rpath,`, `-Wl,-x`, `-fno-common`, `-pthread`, `-Qunused-arguments` | Taken, as before or with nothing to do |
+| `-Wl,-S` | The program goes without the debug information of its objects |
 | `-Wl,-force_load,ARCHIVE`, `-all_load` | Every member of the archive, or of every archive, is taken: how libtool puts one library into another. Such a link may have no other file |
 | `-flat_namespace`, and with it `-undefined suppress` | A warning, and `-undefined dynamic_lookup`: a libtool from before macOS 11 passes the pair for every library. A symbol stays bound to the library that the linker found it in |
 | `-ObjC`, `-fobjc-*` | Refused by name: there is no Objective-C |

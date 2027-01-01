@@ -71,6 +71,10 @@ compiler asks there and does not know the systems itself.
   Mach-O objects, archives, `.tbd` files and libraries, writes programs,
   libraries and plug-ins, and signs them ad hoc: the system kills an unsigned
   program. No developer identity, no notarization.
+- **Debug information goes into the program.** Apple's linker leaves it in the
+  object files, where lldb or `dsymutil` finds it. gaston links from objects
+  that are never files, so its linker joins what they have in the segment
+  `__DWARF` of the program (`macldwarf.go`).
 - **The assembler takes Apple's dialect** for this target and writes the
   object files that clang's assembler writes, byte for byte, with clang 18 as
   the one compared with on Linux. Where two versions of clang differ, the
@@ -170,7 +174,7 @@ compiler asks there and does not know the systems itself.
 
 Objective-C, C++, Swift and blocks; Intel Macs, since there is no x86 code
 generator; arm64e and pointer authentication; iOS and the other systems;
-universal binaries; debug information and `.dSYM`; signing with an identity;
+universal binaries; debug information of gaston's own code, and `.dSYM`; signing with an identity;
 `-r`; the default runtime made of picolibc, which is for Linux; and
 cross-compiling Mac programs on Linux as something that is tested: it works
 for whoever has an SDK there, and the tests have only the hand-written ones.
