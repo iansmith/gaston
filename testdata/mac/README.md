@@ -162,7 +162,7 @@ only assembly asks for.
     gaston writes the signed form of the instruction, as it does for ELF.
   - `.cfi_val_offset`, which clang 18 does not know, is taken.
   - `.cfi_sections .debug_frame` writes nothing, where clang writes
-    `__DWARF,__debug_frame`: gaston writes no debug information for macOS.
+    `__DWARF,__debug_frame`: gaston writes no debug information for assembly.
   - `.cfi_lsda` with an encoding that is not of 8 bytes (0x1b, 0x9b) is
     refused. clang writes the address of the table into the function's
     entry of `__compact_unwind` in as many bytes as the encoding has, so
@@ -503,6 +503,17 @@ there they stay in the object files.
 - On a Mac, `TestMacOSRunDebugClang` links clang's objects, deletes them, and
   has lldb stop at a line and print variables of two functions.
 
+With `-g` gaston writes lines and functions for its own code, the same for
+both systems (`debugline.go`, `dwarf5.go`, `dwarf5_test.go`):
+
+- `TestDebugSameCode` compiles files of the corpus with `-g` and without, and
+  compares the sections, symbols and relocations of the code.
+- `TestDebugVerify`, `TestDebugPaths` and `TestDebugLevels` read objects for
+  both systems with Go's `debug/dwarf` and with `llvm-dwarfdump --verify`.
+- `TestDebugGDBSteps` goes through `testdata/debug/steps.c` with gdb on Linux.
+  On a Mac, `TestMacOSRunDebugSteps` does it with lldb, in a program that
+  gaston linked and in one that Apple's linker did, and expects the same lines.
+
 ## Libraries and plug-ins
 
 The linker makes two more kinds of file (#156; `macldout.go`,
@@ -619,7 +630,7 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   the encoding cannot say the frame. `.cfi_sections .debug_frame` writes
   nothing for macOS, where clang writes `__DWARF,__debug_frame`, and `.loc`,
   `.file` and `.line` are read and dropped: gaston writes no debug
-  information.
+  information for assembly.
 - The linker makes `__TEXT,__unwind_info`: every function in the order of
   the addresses, with its encoding, the routines that read tables of
   handlers (through the table of addresses, at most three), and where the

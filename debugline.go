@@ -1,0 +1,202 @@
+package main
+
+import (
+	"os"
+	"strings"
+)
+
+// debugline.go: which source line the code is of, for -g.
+//
+// The generator of IR knows the position of every statement and expression
+// (irGen.pos). With -g it notes beside the quads, in IRFunc.Debug, where the
+// line changes; the quads are the same with and without, and so is the code.
+// The code generator turns the numbers of quads into places in the code
+// (codeFunc), and dwarf5.go writes them.
+//
+// A use of a macro is on the line that the program has it on, not on that of
+// its definition, as with gcc and clang.
+
+// debugInfo (-g) asks for debug information in object files of C code.
+var debugInfo bool
+
+// prefixMap is OLD=NEW of -fdebug-prefix-map and -ffile-prefix-map.
+type prefixMap struct{ from, to string }
+
+// debugPrefixes change the names of files and directories in the debug
+// information, macroPrefixes those in __FILE__.
+var debugPrefixes, macroPrefixes []prefixMap
+
+// remapPath applies the last of maps whose old name path begins with, as gcc
+// does.
+func remapPath(maps []prefixMap, path string) string {
+	for i := len(maps) - 1; i >= 0; i-- {
+		if rest, ok := strings.CutPrefix(path, maps[i].from); ok {
+			return maps[i].to + rest
+		}
+	}
+	return path
+}
+
+// unitDebug is what the debug information says of the whole file.
+type unitDebug struct {
+	name string // as the command has it
+	dir  string // the working directory
+}
+
+// linePos is a source line.
+type linePos struct {
+	file string
+	line int
+}
+
+// lineOf is the line that a debugger shows for pos.
+func lineOf(pos srcPos) linePos {
+	if pos.call != nil {
+		pos = pos.call.pos
+	}
+	return linePos{pos.file, pos.line}
+}
+
+// funcDebug is what the debug information says of a function.
+type funcDebug struct {
+	name string  // in the source: an asm label or a nested function's scope changes the symbol
+	decl linePos // of its definition
+	end  linePos // of the brace that closes it; line 0 if that is not known
+	// lines are the changes of the source line, by the number of the first
+	// quad. What is before the first of them is of the line decl.
+	lines   []quadLine
+	pending bool // a statement has begun, and no quad is of it yet
+	label   bool // a label has come since the last quad
+}
+
+type quadLine struct {
+	quad int
+	linePos
+}
+
+// begin notes that a statement begins.
+func (d *funcDebug) begin() {
+	if d != nil {
+		d.pending = true
+	}
+}
+
+// note says that q, the next quad, with the number i, is of the line at pos.
+func (d *funcDebug) note(i int, q Quad, pos srcPos) {
+	switch q.Op {
+	case IREnter:
+		return
+	case IRLabel:
+		// What is behind it has an entry of its own in the table of lines
+		// even on the same line: a debugger that arrives there from another
+		// line stops only at the place of an entry.
+		d.label = true
+		return
+	case IRJump:
+		// A jump that is not what a statement begins with closes the one
+		// before it, as at the end of a loop's body or of the first branch
+		// of an if. On a line of its own it would take a debugger back to
+		// the head of the statement.
+		if !d.pending {
+			return
+		}
+	}
+	d.pending = false
+	at := lineOf(pos)
+	if at.line <= 0 {
+		return
+	}
+	if n := len(d.lines); n == 0 || d.lines[n-1].linePos != at || d.label {
+		d.lines = append(d.lines, quadLine{i, at})
+	}
+	d.label = false
+}
+
+// inserted says that n quads were put in front of the one with the number i.
+func (d *funcDebug) inserted(i, n int) {
+	if d == nil {
+		return
+	}
+	for j := range d.lines {
+		if d.lines[j].quad >= i {
+			d.lines[j].quad += n
+		}
+	}
+}
+
+// codeFunc is a function in the code of a codeBuilder; places are numbers of
+// instructions.
+type codeFunc struct {
+	*funcDebug
+	fn         *IRFunc
+	start, end int
+	lines      []codeLine
+}
+
+type codeLine struct {
+	at int
+	linePos
+	body bool // where a debugger stops for the function: the prologue has ended
+}
+
+// startLines begins the lines of fn, whose prologue has just been generated.
+func (g *elfGen) startLines(fn *IRFunc) {
+	g.lines, g.nextLine = g.lines[:0], 0
+	if fn.Debug == nil {
+		return
+	}
+	g.lines = append(g.lines,
+		codeLine{at: g.cb.labels[funcLabel(fn.Name)], linePos: fn.Debug.decl},
+		codeLine{at: len(g.cb.instrs), linePos: fn.Debug.decl, body: true})
+}
+
+// lineBefore notes the source line of the quad i, whose code comes next. Of
+// two lines at one place the second stands: no code is of the first.
+func (g *elfGen) lineBefore(i int) {
+	lines := g.fn.Debug.lines
+	for ; g.nextLine < len(lines) && lines[g.nextLine].quad <= i; g.nextLine++ {
+		at := codeLine{at: len(g.cb.instrs), linePos: lines[g.nextLine].linePos}
+		if last := &g.lines[len(g.lines)-1]; last.at == at.at && len(g.lines) > 1 {
+			at.body = last.body
+			*last = at
+			continue
+		}
+		g.lines = append(g.lines, at)
+	}
+}
+
+// lineOfEnd puts the epilogue that comes next on the line of the closing brace,
+// as gcc does: a debugger that stops there shows the variables at the end of
+// the function. What the line of a return has no code for keeps its place.
+func (g *elfGen) lineOfEnd() {
+	d := g.fn.Debug
+	if d == nil || d.end.line == 0 {
+		return
+	}
+	if at, last := len(g.cb.instrs), g.lines[len(g.lines)-1]; last.at != at && last.linePos != d.end {
+		g.lines = append(g.lines, codeLine{at: at, linePos: d.end})
+	}
+}
+
+// newUnitDebug is what the debug information of prog begins with, nil if none
+// is asked for.
+func newUnitDebug(prog *Node) *unitDebug {
+	if !debugInfo {
+		return nil
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		dir = "."
+	}
+	return &unitDebug{name: prog.Pos.file, dir: dir}
+}
+
+// newFuncDebug is that of the definition n. A routine that gaston adds to the
+// program (complexrt.go) has none: a debugger steps over it.
+func (g *irGen) newFuncDebug(n *Node) *funcDebug {
+	if g.prog.Debug == nil || g.complexHelpers[n.Name] {
+		return nil
+	}
+	name, _, _ := strings.Cut(n.Name, ".") // a nested function has a number too
+	return &funcDebug{name: name, decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace)}
+}

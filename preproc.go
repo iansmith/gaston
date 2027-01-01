@@ -3008,8 +3008,8 @@ func newPreprocessorStdInc(includePaths []string, extraDefines []string, noStdIn
 			return ppTok{kind: ppString, text: `"` + escapeString(value(p)) + `"`}
 		}}
 	}
-	pp.defines["__FILE__"] = text(func(p *preprocessor) string { return p.files[len(p.files)-1].name })
-	pp.defines["__BASE_FILE__"] = text(func(p *preprocessor) string { return p.baseName })
+	pp.defines["__FILE__"] = text(func(p *preprocessor) string { return remapPath(macroPrefixes, p.files[len(p.files)-1].name) })
+	pp.defines["__BASE_FILE__"] = text(func(p *preprocessor) string { return remapPath(macroPrefixes, p.baseName) })
 	pp.defines["__DATE__"] = text(func(p *preprocessor) string { return p.started.Format("Jan _2 2006") })
 	pp.defines["__TIME__"] = text(func(p *preprocessor) string { return p.started.Format("15:04:05") })
 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })

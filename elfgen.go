@@ -16,6 +16,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 )
 
 // ── ELF layout constants ───────────────────────────────────────────────────────
@@ -88,6 +89,7 @@ type codeBuilder struct {
 	labels          map[string]int // label name → instruction index
 	labelLog        []string       // labels in the order they were defined
 	funcEnds        map[string]int // function label → index past its last instruction
+	funcs           []codeFunc     // with -g: debugline.go
 	fixups          []branchFixup
 	addrRefs        []addrRef
 	addrUsed        map[string]bool  // variables whose address the code takes
@@ -413,6 +415,8 @@ type elfGen struct {
 	// framed is the frame of the one being made, which emitPrologue says.
 	frames map[string]machoFrame
 	framed machoFrame
+	lines  []codeLine // of the function being generated, with -g (debugline.go)
+	nextLine int // the first of its funcDebug.lines that has no place yet
 	// Where an asm statement of the function being made saved registers
 	// that it names, for the entry of the unwinder (#182).
 	asmSaves       []machoSave
@@ -801,6 +805,7 @@ func (g *elfGen) emitAddSP(imm int) {
 }
 
 func (g *elfGen) emitEpilogue() {
+	g.lineOfEnd()
 	g.unwindEpilogueStart()
 	if g.fr.hasVLA {
 		// SP may have moved below FP due to VLA allocation.
@@ -855,6 +860,9 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 	if g.frames != nil {
 		g.frames[label] = g.framed
 	}
+	if fn.Debug != nil {
+		g.cb.funcs = append(g.cb.funcs, codeFunc{fn.Debug, fn, g.cb.labels[label], len(g.cb.instrs), slices.Clone(g.lines)})
+	}
 	return nil
 }
 
@@ -868,8 +876,12 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.framed = machoFrame{}
 	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
+	g.startLines(fn)
 
 	for i, q := range fn.Quads {
+		if fn.Debug != nil {
+			g.lineBefore(i)
+		}
 		g.unwindBefore(q)
 		switch q.Op {
 		case IREnter:

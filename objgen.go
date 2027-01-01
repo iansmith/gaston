@@ -21,7 +21,8 @@
 //	then its .rela.<name> companion.
 //	Each unique custom data/rodata section gets one index, and a second one
 //	for its .rela.<name> companion if its data holds addresses. After them
-//	comes .rela.rodata, if a const object holds an address.
+//	comes .rela.rodata, if a const object holds an address. With -g the
+//	debug sections are the last ones.
 //
 // Symbol naming:
 //
@@ -526,6 +527,25 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 		}
 		ces.textBytes = bs
 	}
+	// What a debugger reads (dwarf5.go), of the code in the sections codes.
+	type debugSec struct {
+		*debugOut
+		name, relaName  uint32
+		idx, sym        int
+		dataOff, relaOff uint64
+		rela            []byte
+	}
+	var debugList []*debugSec
+	if irp.Debug != nil {
+		codes := []*codeBuilder{cb}
+		for _, ces := range customExecList {
+			codes = append(codes, ces.cb)
+		}
+		for _, out := range debugSections(irp.Debug, codes) {
+			debugList = append(debugList, &debugSec{debugOut: out})
+		}
+	}
+
 	// Restore gen.cb and localFuncs to main defaults (for any future use).
 	gen.cb = cb
 	gen.localFuncs = localFuncsBySection[""]
@@ -572,14 +592,25 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 		nextSecIdx++
 	}
 
-	// The last section is .note.GNU-stack: without it GNU ld may give a
-	// program that has this object a stack it can execute.
-	totalSections := int(nextSecIdx) + 1
-
 	// ── build dynamic shstrtab ─────────────────────────────────────────────
 	// Start with the fixed bytes, then append custom section names.
 	dynShstrtab := make([]byte, len(objShstrtab))
 	copy(dynShstrtab, objShstrtab)
+
+	// The last section is .note.GNU-stack: without it GNU ld may give a
+	// program that has this object a stack it can execute.
+	totalSections := int(nextSecIdx) + 1
+	// But for the debug sections, each with its relocations.
+	for _, d := range debugList {
+		d.idx = totalSections
+		d.name = uint32(len(dynShstrtab))
+		dynShstrtab = append(append(dynShstrtab, d.sec.elfName()...), 0)
+		if totalSections++; len(d.relas) > 0 {
+			d.relaName = uint32(len(dynShstrtab))
+			dynShstrtab = append(append(dynShstrtab, ".rela"+d.sec.elfName()...), 0)
+			totalSections++
+		}
+	}
 
 	// customShstrOff[name] = offset of the section name in dynShstrtab.
 	customShstrOff := make(map[string]uint32)
@@ -645,6 +676,12 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 	}
 	for _, cds := range customDataList {
 		syms = append(syms, sectionSym(cds.secIdx))
+	}
+
+	debugSyms := map[dwarfSec]int{}
+	for _, d := range debugList {
+		debugSyms[d.sec] = len(syms)
+		syms = append(syms, sectionSym(uint16(d.idx)))
 	}
 
 	// String literal local symbols (STB_LOCAL, STT_OBJECT, in .rodata).
@@ -1244,6 +1281,21 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 		customRelaList = append(customRelaList, customRelaBytes{ces, bs})
 	}
 
+	for _, d := range debugList {
+		var recs []relaRec
+		for _, r := range d.relas {
+			switch {
+			case r.to.sec != dwarfNone:
+				recs = append(recs, mkRela(r.off, debugSyms[r.to.sec], uint32(elf.R_AARCH64_ABS32), int64(r.to.off)))
+			case r.to.code == 0:
+				recs = append(recs, mkRela(r.off, objSecText, rAArch64Abs64, int64(r.to.off)))
+			default:
+				recs = append(recs, mkRela(r.off, firstExecSym+r.to.code-1, rAArch64Abs64, int64(r.to.off)))
+			}
+		}
+		d.rela = serialiseRelas(recs)
+	}
+
 	// weak and visibility belong to the symbol, however it came into the table:
 	// defined, common, alias or undefined.
 	for i := range syms {
@@ -1345,6 +1397,12 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 	shstrtabOff := off
 	off += uint64(len(dynShstrtab))
 
+	for _, d := range debugList {
+		d.dataOff = off
+		d.relaOff = alignUp64(off+uint64(len(d.data)), 8)
+		off = d.relaOff + uint64(len(d.rela))
+	}
+
 	// Align section header table to 8 bytes.
 	for off%8 != 0 {
 		off++
@@ -1421,8 +1479,15 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 	// shstrtab.
 	writeBytes(dynShstrtab)
 
-	// Padding before section header table.
 	curOff := shstrtabOff + uint64(len(dynShstrtab))
+	for _, d := range debugList {
+		writeBytes(d.data)
+		writeBytes(make([]byte, d.relaOff-d.dataOff-uint64(len(d.data))))
+		writeBytes(d.rela)
+		curOff = d.relaOff + uint64(len(d.rela))
+	}
+
+	// Padding before section header table.
 	for curOff < shdrOff {
 		writeBytes([]byte{0})
 		curOff++
@@ -1506,6 +1571,18 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 	}
 
 	write(mkShdr(noteName, uint32(elf.SHT_PROGBITS), noteStackFlags(irp), 0, shstrtabOff, 0, 0, 0, 1, 0))
+
+	for _, d := range debugList {
+		flags, entsize := uint64(0), uint64(0)
+		if d.sec == dwarfStr || d.sec == dwarfLineStr {
+			flags, entsize = uint64(elf.SHF_MERGE|elf.SHF_STRINGS), 1
+		}
+		write(mkShdr(d.name, uint32(elf.SHT_PROGBITS), flags, 0, d.dataOff, uint64(len(d.data)), 0, 0, 1, entsize))
+		if len(d.rela) > 0 {
+			write(mkShdr(d.relaName, uint32(elf.SHT_RELA), uint64(elf.SHF_INFO_LINK), 0, d.relaOff, uint64(len(d.rela)),
+				uint32(objSecSymtab), uint32(d.idx), 8, 24))
+		}
+	}
 
 	if werr != nil {
 		return fmt.Errorf("genObjectTo: write: %w", werr)

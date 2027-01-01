@@ -35,45 +35,12 @@ import (
 // and in the program.
 const machoDwarfSegment = "__DWARF"
 
-// dwarfSec is a debug section that the linker joins, in the order in which it
-// writes them.
-type dwarfSec uint8
-
-const (
-	dwarfNone dwarfSec = iota
-	dwarfAbbrev
-	dwarfInfo
-	dwarfLine
-	dwarfLineStr
-	dwarfStr
-	dwarfStrOffs
-	dwarfAddr
-	dwarfAranges
-	dwarfRnglists
-	dwarfRanges
-	dwarfLoclists
-	dwarfLoc
-	dwarfMacinfo
-	dwarfFrame
-	dwarfSecs // how many
-)
-
-// The names of an object file of macOS, which are cut at 16 bytes.
-var dwarfSecNames = [dwarfSecs]string{
-	dwarfAbbrev: "__debug_abbrev", dwarfInfo: "__debug_info", dwarfLine: "__debug_line", dwarfLineStr: "__debug_line_str",
-	dwarfStr: "__debug_str", dwarfStrOffs: "__debug_str_offs", dwarfAddr: "__debug_addr", dwarfAranges: "__debug_aranges",
-	dwarfRnglists: "__debug_rnglists", dwarfRanges: "__debug_ranges", dwarfLoclists: "__debug_loclists", dwarfLoc: "__debug_loc",
-	dwarfMacinfo: "__debug_macinfo", dwarfFrame: "__debug_frame",
-}
-
 // What is left for the program's own in a file with debug information: room
 // for the tables that the linker makes, which are not there yet.
 const (
 	macMostSections = 255 - 15
 	macMostBytes    = math.MaxUint32 - 1<<28
 )
-
-func (s dwarfSec) String() string { return dwarfSecNames[s] }
 
 // macDebugPart is the debug information of one object.
 type macDebugPart struct {
@@ -337,55 +304,6 @@ func (r *dwarfReader) unit() *dwarfReader {
 	}
 	return &dwarfReader{data: r.data[:r.at], at: start, sec: r.sec, wide: wide}
 }
-
-// Forms and attributes of DWARF, by their names without DW_FORM_ and DW_AT_.
-const (
-	dwFormAddr          = 0x01
-	dwFormBlock2        = 0x03
-	dwFormBlock4        = 0x04
-	dwFormData2         = 0x05
-	dwFormData4         = 0x06
-	dwFormData8         = 0x07
-	dwFormString        = 0x08
-	dwFormBlock         = 0x09
-	dwFormBlock1        = 0x0a
-	dwFormData1         = 0x0b
-	dwFormFlag          = 0x0c
-	dwFormSdata         = 0x0d
-	dwFormStrp          = 0x0e
-	dwFormUdata         = 0x0f
-	dwFormRefAddr       = 0x10
-	dwFormRef1          = 0x11
-	dwFormRef2          = 0x12
-	dwFormRef4          = 0x13
-	dwFormRef8          = 0x14
-	dwFormRefUdata      = 0x15
-	dwFormIndirect      = 0x16
-	dwFormSecOffset     = 0x17
-	dwFormExprloc       = 0x18
-	dwFormFlagPresent   = 0x19
-	dwFormStrx          = 0x1a
-	dwFormAddrx         = 0x1b
-	dwFormData16        = 0x1e
-	dwFormLineStrp      = 0x1f
-	dwFormRefSig8       = 0x20
-	dwFormImplicitConst = 0x21
-	dwFormLoclistx      = 0x22
-	dwFormRnglistx      = 0x23
-	dwFormStrx1         = 0x25
-	dwFormStrx2         = 0x26
-	dwFormStrx3         = 0x27
-	dwFormStrx4         = 0x28
-	dwFormAddrx1        = 0x29
-	dwFormAddrx2        = 0x2a
-	dwFormAddrx3        = 0x2b
-	dwFormAddrx4        = 0x2c
-
-	dwUnitType         = 0x02 // DW_UT_type
-	dwUnitSkeleton     = 0x04
-	dwUnitSplitCompile = 0x05
-	dwUnitSplitType    = 0x06
-)
 
 // dwarfSectionOfAttr is the section that an attribute is a distance in, by the
 // number of the attribute: in version 5, and before it where that is another.

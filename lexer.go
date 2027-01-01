@@ -55,6 +55,7 @@ type lexer struct {
 	tagTransparent    map[string]bool   // see stdTagOnly
 	nodiscard         map[string]*nodiscardType // see unusedresult.go
 	funcEnds          map[*Node]funcEnd         // see noreturnwarn.go
+	mainFile          string                    // the source, as the command names it
 	closed            srcPos                    // the last closing brace of a block
 	attrEnd           int               // where the last __attribute__((...)) ends in src
 	closedStruct      bool              // the last '}' closed a struct or union body
@@ -118,6 +119,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 		src:      src,
 		pos:      0,
 		srcPos:   srcPos{file: file, line: 1},
+		mainFile: file,
 		typedefs: make(map[string]*CType),
 		scope:    newScopeTracker(),
 		sym:      sym,
