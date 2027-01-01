@@ -60,14 +60,16 @@ func lineOf(pos srcPos) linePos {
 
 // funcDebug is what the debug information says of a function.
 type funcDebug struct {
-	name string  // in the source: an asm label or a nested function's scope changes the symbol
+	name string  // in the source
+	made string  // the compiler's name for it; if the symbol has another, an asm label gave it
 	decl linePos // of its definition
 	end  linePos // of the brace that closes it; line 0 if that is not known
 	// lines are the changes of the source line, by the number of the first
 	// quad. What is before the first of them is of the line decl.
-	lines   []quadLine
-	pending bool // a statement has begun, and no quad is of it yet
-	label   bool // a label has come since the last quad
+	lines    []quadLine
+	pending  bool // a statement has begun, and no quad is of it yet
+	label    bool // a label has come since the last quad
+	returned bool // the last quad but for labels is a return
 }
 
 type quadLine struct {
@@ -106,12 +108,13 @@ func (d *funcDebug) note(i int, q Quad, pos srcPos) {
 		// A jump that is not what a statement begins with closes the one
 		// before it, as at the end of a loop's body or of the first branch
 		// of an if. On a line of its own it would take a debugger back to
-		// the head of the statement.
-		if !d.pending {
+		// the head of the statement. But what is before it can be the end
+		// of the function, for a return on another way.
+		if !d.pending && !d.returned {
 			return
 		}
 	}
-	d.pending = false
+	d.pending, d.returned = false, q.Op == IRReturn
 	at := lineOf(pos)
 	if at.line <= 0 {
 		return
@@ -205,11 +208,14 @@ func newUnitDebug(prog *Node) *unitDebug {
 	return &unitDebug{name: prog.Pos.file, dir: dir}
 }
 
-// newFuncDebug is that of the definition n. A routine that gaston adds to the
-// program (complexrt.go) has none: a debugger steps over it.
+// newFuncDebug is that of the definition n, nil for a function of gaston's own.
 func (g *irGen) newFuncDebug(n *Node) *funcDebug {
-	if g.prog.Debug == nil || g.complexHelpers[n.Name] {
+	if g.prog.Debug == nil || g.ownSource {
 		return nil
 	}
-	return &funcDebug{name: writtenName(n.Name), decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace)}
+	made := n.Name
+	if name, ok := strings.CutSuffix(n.Name, inlineSuffix); ok && g.inlineOnly[name] != nil {
+		n = g.inlineOnly[name] // what the local copy is of
+	}
+	return &funcDebug{name: writtenName(n.Name), made: made, decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace)}
 }

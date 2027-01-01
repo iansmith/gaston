@@ -57,6 +57,7 @@ type irGen struct {
 	cleanup         cleanupState // cleanup.go
 	staticLits      map[*Node]string  // compound literals with static storage → global name
 	staticStrs      map[IRStrLit]string // string literals in static initializers, without Label → label
+	ownSource       bool              // the function is one that gaston wrote (genOwnFunc)
 	complexHelpers  map[string]bool   // routines of complexrt.go that the program calls
 	lattices        partLattices      // of the current function: see localLattices
 	lives           slotLives         // of the temporaries in the frame (frameshare.go)
@@ -382,8 +383,8 @@ func (g *irGen) genFunc(n *Node) {
 	// Implicit void return at end of function, if something reaches it.
 	if g.ends(body, true) {
 		g.flow.end = true
-		if end, ok := g.funcEnds[n]; ok {
-			g.pos = end.brace
+		if d := g.fn.Debug; d != nil && d.end.line > 0 {
+			g.pos = srcPos{file: d.end.file, line: d.end.line}
 		}
 		g.emitReturn(Quad{Op: IRReturn})
 	}

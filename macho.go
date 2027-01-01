@@ -214,6 +214,15 @@ func machoName(name string) string {
 	return targetSystem.symbolPrefix + name
 }
 
+// symbolName is the name that the symbol of a function or an object has in the
+// object file.
+func symbolName(name string) string {
+	if targetSystem.format == formatMachO {
+		return machoName(name)
+	}
+	return name
+}
+
 // machoSectionOf says which section of Mach-O the ELF section s is. ok is
 // false for a section that says something to a linker of ELF only.
 func machoSectionOf(s *elf.Section) (sec *machoSection, ok bool, err error) {

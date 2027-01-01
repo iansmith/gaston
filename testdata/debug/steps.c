@@ -1,10 +1,10 @@
 /* A debugger steps through this file (dwarf5_test.go has the lines that it
    stops at). Nothing of a C library is used. */
-#include "steps.h"
+struct node { int v; struct node *next; };
 #define TWICE(x) ((x) \
     + (x))
 
-struct node { int v; struct node *next; };
+#include "steps.h"
 static struct node nodes[3];
 int sum;
 
@@ -43,5 +43,9 @@ int main(void)
     default:
         sum = half(sum);
     }
-    return sum == 15 ? 0 : 1;
+    do {
+        sum--;
+    } while (sum > 13);
+    i = find(&nodes[2], 1);
+    return sum == 13 ? i - 1 : 1;
 }

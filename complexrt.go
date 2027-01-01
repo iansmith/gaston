@@ -289,6 +289,15 @@ func parseOwnSource(src, file, what string) *Node {
 	return lex.result
 }
 
+// genOwnFunc generates a function of such source. It has no debug information:
+// there is no file to show, and a debugger steps over it.
+func (g *irGen) genOwnFunc(n *Node) {
+	g.funcNames[n.Name] = true
+	g.ownSource = true
+	g.genFunc(n)
+	g.ownSource = false
+}
+
 // genComplexHelpers compiles the routines that the program calls, those of
 // roundbuiltin.go too.
 func (g *irGen) genComplexHelpers() {
@@ -298,8 +307,7 @@ func (g *irGen) genComplexHelpers() {
 	src := complexHelperSource + roundHelperSource + complexIntDivSource(g.complexHelpers)
 	for _, decl := range parseOwnSource(src, "<complex arithmetic>", "the complex arithmetic routines").Children {
 		if decl.Kind == KindFunDecl && g.complexHelpers[decl.Name] {
-			g.funcNames[decl.Name] = true
-			g.genFunc(decl)
+			g.genOwnFunc(decl)
 		}
 	}
 }

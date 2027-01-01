@@ -352,8 +352,9 @@ func (w *debugWriter) ranges(cu *die, codes []*codeBuilder) {
 func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
 	d, said := cu.child(dwTagSubprogram), fn.fn.Debug
 	d.string(dwAtName, said.name)
-	if fn.fn.Name != said.name {
-		d.string(dwAtLinkageName, fn.fn.Name)
+	if fn.fn.Name != said.made {
+		// Only then, as with gcc: gdb knows the function by this name alone.
+		d.string(dwAtLinkageName, symbolName(fn.fn.Name))
 	}
 	d.num(dwAtDeclFile, dwFormUdata, w.file(said.decl.file))
 	d.num(dwAtDeclLine, dwFormUdata, uint64(max(said.decl.line, 0)))

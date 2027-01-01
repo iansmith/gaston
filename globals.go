@@ -113,6 +113,9 @@ func (l *lexer) funcLinkage(decls []*Node) {
 	}
 }
 
+// inlineSuffix ends the name of a local copy.
+const inlineSuffix = ".inline"
+
 // inlineCopy returns the name to call the function name by. If this file has
 // only an inline definition of it, that is a local copy, which is generated when
 // the first call needs it.
@@ -121,7 +124,7 @@ func (g *irGen) inlineCopy(name string) string {
 	if def == nil {
 		return name
 	}
-	copied := name + ".inline"
+	copied := name + inlineSuffix
 	if !g.funcNames[copied] {
 		g.funcNames[copied] = true
 		n := *def

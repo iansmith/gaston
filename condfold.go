@@ -1483,7 +1483,14 @@ func (g *irGen) branch(op IROpCode, cond *Node, label string) {
 	v := g.foldTruth(cond)
 	val := g.genCond(cond)
 	g.decided(op, v)
+	// The jump is of the line of the condition, which is not where a do or a
+	// for begins.
+	outer := g.pos
+	if cond.Pos.line > 0 {
+		g.pos = cond.Pos
+	}
 	g.emit(Quad{Op: op, Src1: val, Extra: label})
+	g.pos = outer
 }
 
 // foldTruth returns what gcc knows of cond in a function that is declared

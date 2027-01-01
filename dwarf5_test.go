@@ -285,6 +285,46 @@ func TestDebugPaths(t *testing.T) {
 	}
 }
 
+// TestDebugNames: a function has the name that the program gives it, and the
+// name of its symbol if an asm label gives that. What gaston adds has no entry.
+func TestDebugNames(t *testing.T) {
+	dir := tree(t, map[string]string{"a.c": `inline int copied(int x) { return x; }
+int plain(void) { return copied(1); }
+int labelled(void) __asm__("other");
+int labelled(void) { return 0; }
+__attribute__((destructor)) static void last(void) {}
+_Complex double product(_Complex double a, _Complex double b) { return a / b; }
+`})
+	for target, want := range map[string][]string{
+		"--target=aarch64-linux": {"copied", "labelled other", "last", "plain", "product"},
+		macTarget:                {"copied", "labelled other", "last", "plain", "product"},
+	} {
+		mustRun(t, dir, driverBin(t), target, "-nostdinc", "-g", "-c", "a.c")
+		data, err := os.ReadFile(filepath.Join(dir, "a.o"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for r := objectDWARF(t, data).Reader(); ; {
+			e, err := r.Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e == nil {
+				break
+			}
+			if e.Tag == dwarf.TagSubprogram {
+				symbol, _ := e.Val(dwarf.AttrLinkageName).(string)
+				got = append(got, strings.TrimSpace(e.Val(dwarf.AttrName).(string)+" "+symbol))
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the functions are %q, want %q", target, got, want)
+		}
+	}
+}
+
 // TestDebugLevels: the last -g option counts.
 func TestDebugLevels(t *testing.T) {
 	dir := t.TempDir()
@@ -305,7 +345,7 @@ func TestDebugLevels(t *testing.T) {
 
 // stepsWanted are the lines that a debugger stops at, from a breakpoint on main
 // of testdata/debug/steps.c with "next" up to the end of main.
-var stepsWanted = []int{25, 27, 28, 29, 27, 28, 29, 27, 28, 29, 27, 31, 32, 35, 36, 31, 32, 33, 36, 31, 32, 35, 36, 31, 38, 39, 41, 42, 46, 47}
+var stepsWanted = []int{25, 27, 28, 29, 27, 28, 29, 27, 28, 29, 27, 31, 32, 35, 36, 31, 32, 33, 36, 31, 32, 35, 36, 31, 38, 39, 41, 42, 47, 48, 47, 48, 49, 50, 51}
 
 // stopLines are the numbers that pattern finds in what a debugger says.
 func stopLines(pattern, said string) (lines []int) {
@@ -338,6 +378,13 @@ func TestDebugGDBSteps(t *testing.T) {
 	got = gdbSays(t, prog, "break steps.c:21", "break steps.h:3", "break push", "run", "backtrace", "delete 3", "continue", "info line steps.c:34")
 	wantSaid(t, got, "steps.c, line 21.", "steps.h, line 3.", "steps.c, line 13.", "push () at ", "#1 ", "in main () at ", "steps.c:28",
 		"nothing () at ", "but contains no code")
+	// The local copy of an inline function has the name of the function, and a
+	// line of its own for the brace; a return in a loop takes the rest of the
+	// loop nowhere else.
+	got = gdbSays(t, prog, "break find", "run", "next", "next", "next", "next", "next", "next", "backtrace 1", "info line steps.h:15")
+	if lines := stopLines(`(?m)^(\d+)\t`, got); !slices.Equal(lines, []int{9, 10, 12, 9, 10, 11, 15}) || !strings.Contains(got, "find (") {
+		t.Errorf("in find, gdb stops at %v:\n%s", lines, got)
+	}
 }
 
 // TestMacOSRunDebugSteps: lldb does the same on a Mac, with a program linked by
