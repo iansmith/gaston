@@ -1679,14 +1679,16 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 				}
 				var names []string
 				for _, line := range strings.Split(r.stdout, "\n") {
-					f := strings.Fields(line)
-					for _, n := range callers {
-						if slices.Contains(f, n) || slices.ContainsFunc(f, func(w string) bool {
-							return strings.HasPrefix(w, n+"+") || w == "`"+n
-						}) {
-							names = append(names, n)
-						}
+					n := lldbFrameFunc(line)
+					if n != "" && slices.Contains(callers, n) {
+						names = append(names, n)
 					}
+				}
+				if strings.Contains(r.stdout, "Traceback") || strings.Contains(r.stdout, "no ret in the function") {
+					t.Errorf("lldb %s did not stop at the ret:\n%s", when, r.stdout)
+				}
+				if when == "at the ret" && !lldbStoppedAtRet(r.stdout) {
+					t.Errorf("lldb %s stopped somewhere other than ret:\n%s", when, r.stdout)
 				}
 				if !slices.Equal(names, callers) {
 					t.Errorf("lldb %s named %q, want third, second, first and main in that order:\n%s", when, names, r.stdout)
@@ -1705,28 +1707,96 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 	}
 }
 
+// lldbFrameFunc is the function named on a line of lldb's backtrace, as
+// "lldb-0`third + 44" or "lldb-0`fourth". Empty if the line is not a frame.
+func lldbFrameFunc(line string) string {
+	if !strings.Contains(line, "frame #") {
+		return ""
+	}
+	for _, w := range strings.Fields(line) {
+		i := strings.LastIndex(w, "`")
+		if i < 0 || i+1 == len(w) {
+			continue
+		}
+		return w[i+1:]
+	}
+	return ""
+}
+
+// lldbStoppedAtRet reports whether the last stop in lldb's output is at ret.
+func lldbStoppedAtRet(out string) bool {
+	stopped := false
+	for _, line := range strings.Split(out, "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.Contains(trim, "stop reason") {
+			stopped = false
+		}
+		if strings.HasPrefix(trim, "->") && strings.Contains(trim, " ret") {
+			stopped = true
+		}
+	}
+	return stopped
+}
+
 // lldbStopAtRet finds the last ret of the function that is stopped and
-// continues to it. It is read by lldb's Python.
-const lldbStopAtRet = `import lldb, struct
+// continues to it. It is read by lldb's Python. The instructions of the
+// function are asked of lldb, so that the address is the one of the
+// running program.
+const lldbStopAtRet = `import lldb
 target = lldb.debugger.GetSelectedTarget()
 process = target.GetProcess()
 frame = process.GetSelectedThread().GetSelectedFrame()
 fn = frame.GetFunction()
-start = fn.GetStartAddress().GetLoadAddress(target)
-end = fn.GetEndAddress().GetLoadAddress(target)
-err = lldb.SBError()
+if not fn.IsValid():
+    raise RuntimeError("no function")
+insts = fn.GetInstructions(target)
 last = None
-addr = start
-while addr + 4 <= end:
-    data = process.ReadMemory(addr, 4, err)
-    if err.Success() and data is not None and struct.unpack("<I", data)[0] == 0xd65f03c0:
-        last = addr
-    addr += 4
-if last is None:
+for i in range(insts.GetSize()):
+    ins = insts.GetInstructionAtIndex(i)
+    if ins.GetMnemonic(target) == "ret":
+        last = ins.GetAddress().GetLoadAddress(target)
+if last is None or last == lldb.LLDB_INVALID_ADDRESS:
     raise RuntimeError("no ret in the function")
-target.BreakpointCreateByAddress(last)
+bp = target.BreakpointCreateByAddress(last)
+if not bp.IsValid() or bp.GetNumLocations() == 0:
+    raise RuntimeError("no breakpoint at the ret")
 process.Continue()
 `
+
+func TestLLDBBacktraceNames(t *testing.T) {
+	out := `* thread #1, queue = 'com.apple.main-thread', stop reason = breakpoint 1.1
+    frame #0: 0x000000010000090c lldb-0` + "`fourth" + `
+lldb-0` + "`fourth" + `:
+->  0x10000090c <+0>:  sub    sp, sp, #0x140
+    0x100000910 <+4>:  stp    x29, x30, [sp]
+(lldb) thread backtrace
+  * frame #0: 0x000000010000090c lldb-0` + "`fourth" + `
+    frame #1: 0x0000000100000af8 lldb-0` + "`third + 44" + `
+    frame #2: 0x0000000100000b48 lldb-0` + "`second + 44" + `
+    frame #3: 0x0000000100000b98 lldb-0` + "`first + 44" + `
+    frame #4: 0x0000000100000ce4 lldb-0` + "`main + 296" + `
+    frame #5: 0x000000018a222b98 dyld` + "`start + 6076" + `
+`
+	callers := []string{"third", "second", "first", "main"}
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		n := lldbFrameFunc(line)
+		if n != "" && slices.Contains(callers, n) {
+			names = append(names, n)
+		}
+	}
+	if !slices.Equal(names, callers) {
+		t.Fatalf("named %q, want third, second, first and main in that order", names)
+	}
+	if lldbStoppedAtRet(out) {
+		t.Fatal("the first instruction was taken for ret")
+	}
+	ret := strings.Replace(out, "->  0x10000090c <+0>:  sub    sp, sp, #0x140",
+		"->  0x100000930 <+36>: ret", 1)
+	if !lldbStoppedAtRet(ret) {
+		t.Fatal("ret was not seen")
+	}
+}
 
 // TestMacOSUnwindAsmException: C++ keeps values in callee-saved registers
 // and calls C of gaston whose asm changes X19 to X28 and then calls C++
