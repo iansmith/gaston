@@ -1684,7 +1684,8 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 						names = append(names, n)
 					}
 				}
-				if strings.Contains(r.stdout, "Traceback") || strings.Contains(r.stdout, "no ret in the function") {
+				if strings.Contains(r.stdout, "Traceback") || strings.Contains(r.stdout, "RuntimeError") ||
+					strings.Contains(r.stdout, "no ret in the function") {
 					t.Errorf("lldb %s did not stop at the ret:\n%s", when, r.stdout)
 				}
 				if when == "at the ret" && !lldbStoppedAtRet(r.stdout) {
@@ -1702,7 +1703,7 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 				t.Fatal(err)
 			}
 			check("at the ret", "breakpoint set -n fourth", "run",
-				fmt.Sprintf("script exec(open(%q).read())", py))
+				fmt.Sprintf("script exec(open(%q).read())", py), "disassemble -p")
 		})
 	}
 }
@@ -1739,17 +1740,24 @@ func lldbStoppedAtRet(out string) bool {
 }
 
 // lldbStopAtRet finds the last ret of the function that is stopped and
-// continues to it. It is read by lldb's Python. The instructions of the
-// function are asked of lldb, so that the address is the one of the
-// running program.
+// continues to it. It is read by lldb's Python. gaston writes no DWARF, so
+// the function object is missing; the symbol of the frame still names the
+// range, and the address is the one of the running program.
 const lldbStopAtRet = `import lldb
 target = lldb.debugger.GetSelectedTarget()
 process = target.GetProcess()
 frame = process.GetSelectedThread().GetSelectedFrame()
-fn = frame.GetFunction()
-if not fn.IsValid():
-    raise RuntimeError("no function")
-insts = fn.GetInstructions(target)
+sym = frame.GetSymbol()
+if not sym.IsValid():
+    raise RuntimeError("no symbol")
+start = sym.GetStartAddress()
+end = sym.GetEndAddress()
+start_load = start.GetLoadAddress(target)
+end_load = end.GetLoadAddress(target)
+if (start_load == lldb.LLDB_INVALID_ADDRESS or end_load == lldb.LLDB_INVALID_ADDRESS
+        or end_load <= start_load or (end_load - start_load) % 4 != 0):
+    raise RuntimeError("no range")
+insts = target.ReadInstructions(start, (end_load - start_load) // 4)
 last = None
 for i in range(insts.GetSize()):
     ins = insts.GetInstructionAtIndex(i)
