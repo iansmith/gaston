@@ -162,7 +162,7 @@ only assembly asks for.
     gaston writes the signed form of the instruction, as it does for ELF.
   - `.cfi_val_offset`, which clang 18 does not know, is taken.
   - `.cfi_sections .debug_frame` writes nothing, where clang writes
-    `__DWARF,__debug_frame`: gaston writes no debug information for assembly.
+    `__DWARF,__debug_frame`: `__eh_frame` says the same.
   - `.cfi_lsda` with an encoding that is not of 8 bytes (0x1b, 0x9b) is
     refused. clang writes the address of the table into the function's
     entry of `__compact_unwind` in as many bytes as the encoding has, so
@@ -519,6 +519,9 @@ both systems (`debugline.go`, `debugtypes.go`, `dwarf5.go`, `dwarf5_test.go`):
   `testdata/debug/steps.c` with gdb and lldb on Linux.
   On a Mac, `TestMacOSRunDebugSteps` does it with lldb, in a program that
   gaston linked and in one that Apple's linker did, and expects the same lines.
+- `TestDebugAssembly` and its like (`asmdebug_test.go`) do the same for a file
+  of assembly (`asmdebug.go`), and `TestMacOSRunDebugAssembly` goes through
+  `testdata/debug/asm.S` with lldb on a Mac.
 
 ## Libraries and plug-ins
 
@@ -634,9 +637,8 @@ of clang's alone that gaston's linker had linked. The tables are for that.
   LLVM computes from the directives, the routine and the table of handlers
   (`.cfi_personality`, `.cfi_lsda`), and an entry of `__eh_frame` only where
   the encoding cannot say the frame. `.cfi_sections .debug_frame` writes
-  nothing for macOS, where clang writes `__DWARF,__debug_frame`, and `.loc`,
-  `.file` and `.line` are read and dropped: gaston writes no debug
-  information for assembly.
+  nothing for macOS, where clang writes `__DWARF,__debug_frame`. `.loc` and
+  `.file` are read and dropped unless `-g` asks for debug information.
 - The linker makes `__TEXT,__unwind_info`: every function in the order of
   the addresses, with its encoding, the routines that read tables of
   handlers (through the table of addresses, at most three), and where the

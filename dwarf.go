@@ -90,6 +90,7 @@ const (
 	dwTagArrayType             = 0x01
 	dwTagEnumerationType       = 0x04
 	dwTagFormalParameter       = 0x05
+	dwTagLabel                 = 0x0a
 	dwTagLexicalBlock          = 0x0b
 	dwTagMember                = 0x0d
 	dwTagPointerType           = 0x0f
@@ -139,6 +140,11 @@ const (
 	dwAtLinkageName        = 0x6e
 	dwAtGNUVector          = 0x2107
 
+	dwLangC89       = 0x01
+	dwLangC99       = 0x0c
+	dwLangC11       = 0x1d
+	dwLangAssembler = 0x8001 // DW_LANG_Mips_Assembler, which all assemblers use
+
 	dwATEBoolean      = 0x02
 	dwATEComplexFloat = 0x03
 	dwATEFloat        = 0x04
@@ -163,10 +169,13 @@ const (
 	dwLNCTPath           = 0x01
 	dwLNCTDirectoryIndex = 0x02
 
-	dwLNSAdvancePC      = 0x02
-	dwLNSAdvanceLine    = 0x03
-	dwLNSSetFile        = 0x04
-	dwLNSSetPrologueEnd = 0x0a
+	dwLNSAdvancePC        = 0x02
+	dwLNSAdvanceLine      = 0x03
+	dwLNSSetFile          = 0x04
+	dwLNSSetColumn        = 0x05
+	dwLNSNegateStatement  = 0x06
+	dwLNSSetPrologueEnd   = 0x0a
+	dwLNSSetEpilogueBegin = 0x0b
 
 	dwLNEEndSequence = 0x01
 	dwLNESetAddress  = 0x02

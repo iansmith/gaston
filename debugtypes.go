@@ -410,13 +410,13 @@ func (t *debugTypes) ref(d *die, ct *CType) { d.typ(t.of(ct)) }
 
 func (d *die) typ(to *debugType) {
 	if to != nil {
-		d.attrs = append(d.attrs, dieAttr{attr: dwAtType, form: dwFormRef4, die: to.die})
+		d.entry(dwAtType, to.die)
 	}
 }
 
 // of returns the entry for ct.
 func (t *debugTypes) of(ct *CType) *debugType {
-	if ct == nil {
+	if ct == nil || debugBrief {
 		return nil
 	}
 	for i := range t.scopes {
@@ -632,7 +632,7 @@ func (t *debugTypes) subrange(array *die, n int, count *die) {
 	if n >= 0 {
 		r.num(dwAtCount, dwFormUdata, uint64(n))
 	} else if count != nil {
-		r.attrs = append(r.attrs, dieAttr{attr: dwAtCount, form: dwFormRef4, die: count})
+		r.entry(dwAtCount, count)
 	}
 }
 
@@ -846,6 +846,9 @@ func (w *debugWriter) fileVars(cu *die, globals []IRGlobal, used map[string]bool
 			continue
 		}
 		w.globals[v.made] = g
+		if debugBrief && g.IsStatic {
+			continue // gdb takes one without a type for an int
+		}
 		if g.IsExtern && !v.alias && !used[g.Name] {
 			continue
 		}
@@ -875,8 +878,7 @@ func (w *debugWriter) block(d *die, sec int, b *debugBlock) {
 			continue // without code: a debugger never stops there
 		}
 		c := d.child(dwTagLexicalBlock)
-		c.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(in.start) * 4})
-		c.num(dwAtHighPC, dwFormData4, uint64(in.end-in.start)*4)
+		c.span(codeSpan(sec, in.start, in.end))
 		w.types.open(c, in, nil)
 		w.block(c, sec, in)
 		w.types.close()
