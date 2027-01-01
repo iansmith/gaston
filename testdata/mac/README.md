@@ -510,7 +510,8 @@ both systems (`debugline.go`, `dwarf5.go`, `dwarf5_test.go`):
   compares the sections, symbols and relocations of the code.
 - `TestDebugVerify`, `TestDebugPaths` and `TestDebugLevels` read objects for
   both systems with Go's `debug/dwarf` and with `llvm-dwarfdump --verify`.
-- `TestDebugGDBSteps` goes through `testdata/debug/steps.c` with gdb on Linux.
+- `TestDebugGDBSteps` and `TestDebugLLDBSteps` go through
+  `testdata/debug/steps.c` with gdb and lldb on Linux.
   On a Mac, `TestMacOSRunDebugSteps` does it with lldb, in a program that
   gaston linked and in one that Apple's linker did, and expects the same lines.
 

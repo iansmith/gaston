@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -406,6 +407,33 @@ func TestDebugGDBSteps(t *testing.T) {
 	}
 }
 
+// lldbSteps goes through a program made of testdata/debug/steps.c with lldb.
+func lldbSteps(t *testing.T, prog string) {
+	t.Helper()
+	commands := []string{"breakpoint set --name main", "run"}
+	for range stepsWanted[1:] {
+		commands = append(commands, "next")
+	}
+	// The answer to "breakpoint set" has a line too, and is no stop.
+	r := lldbSays(t, prog, commands...)
+	if lines := stopLines(`(?m)^ *frame #0: .* at steps\.c:(\d+)`, r.stdout); !slices.Equal(lines, stepsWanted) {
+		t.Errorf("lldb stops at\n%v, want\n%v:\n%s", lines, stepsWanted, r.stdout)
+	}
+	r = lldbSays(t, prog, "breakpoint set --file steps.c --line 21", "breakpoint set --file steps.h --line 3", "breakpoint set --name push", "run", "thread backtrace")
+	wantSaid(t, r.stdout+r.stderr, "nothing + ", "at steps.c:21", "half + ", "steps.h:3", "push at steps.c:13", "main at steps.c:28")
+}
+
+// TestDebugLLDBSteps: lldb on Linux stops at the same lines as gdb.
+func TestDebugLLDBSteps(t *testing.T) {
+	requireProgRunner(t)
+	if _, err := exec.LookPath("lldb"); err != nil {
+		t.Skip("needs lldb")
+	}
+	prog := filepath.Join(t.TempDir(), "prog")
+	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/steps.c")
+	lldbSteps(t, prog)
+}
+
 // TestMacOSRunDebugSteps: lldb does the same on a Mac, with a program linked by
 // gaston and by Apple's linker.
 func TestMacOSRunDebugSteps(t *testing.T) {
@@ -415,17 +443,6 @@ func TestMacOSRunDebugSteps(t *testing.T) {
 	gastonLinks(t, filepath.Join(dir, "steps.o"), "-g", "-c", "testdata/debug/steps.c")
 	mustRun(t, dir, "cc", "-o", "apple", "steps.o")
 	for _, name := range []string{"gaston", "apple"} {
-		t.Run(name, func(t *testing.T) {
-			commands := []string{"breakpoint set --name main", "run"}
-			for range stepsWanted[1:] {
-				commands = append(commands, "next")
-			}
-			r := lldbSays(t, filepath.Join(dir, name), commands...)
-			if lines := stopLines(`(?m) at steps\.c:(\d+)`, r.stdout); !slices.Equal(lines, stepsWanted) {
-				t.Errorf("lldb stops at\n%v, want\n%v:\n%s", lines, stepsWanted, r.stdout)
-			}
-			r = lldbSays(t, filepath.Join(dir, name), "breakpoint set --file steps.c --line 21", "breakpoint set --file steps.h --line 3", "breakpoint set --name push", "run", "thread backtrace")
-			wantSaid(t, r.stdout+r.stderr, "nothing at steps.c:21", "half", "steps.h:3", "push at steps.c:13", "main at steps.c:28")
-		})
+		t.Run(name, func(t *testing.T) { lldbSteps(t, filepath.Join(dir, name)) })
 	}
 }

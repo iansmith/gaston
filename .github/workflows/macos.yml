@@ -110,15 +110,16 @@ jobs:
           name: apple-inputs
           path: ${{ runner.temp }}/apple-inputs
           if-no-files-found: warn
-      # The log of all tests is long, and readers of it show its end.
+      # The log of all tests is long, and readers of it show its end: the
+      # first 60 lines of each.
       - name: What the failed tests said
         if: failure()
         run: |
           [ -f "$RUNNER_TEMP/tests.log" ] || exit 0
           awk 'NR == FNR { if ($1 " " $2 == "--- FAIL:") failed[$3] = 1; next }
-               /^=== RUN/ { show = $3 in failed }
+               /^=== RUN/ { show = $3 in failed ? 60 : 0 }
                /^ *--- / { show = / FAIL: / }
-               show' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/tests.log" | head -400
+               show > 0 { print; show-- }' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/tests.log"
 
   # A group of packages to a job, for the time: the Macs have three
   # processors. What the reference built is kept from one run to the next,
