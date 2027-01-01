@@ -385,6 +385,7 @@ func (a *assembler) directiveRept(s *asmScanner) *asmError {
 	if err := s.end(); err != nil {
 		return err
 	}
+	at := a.at.src.pos
 	body, err := a.body(asmRepeats, ".endr")
 	if err != nil {
 		return err
@@ -395,7 +396,18 @@ func (a *assembler) directiveRept(s *asmScanner) *asmError {
 	case n*int64(len(body)) > maxObjectSize:
 		return asmErrorf(0, "%d repetitions are too many", n)
 	}
-	return a.expand("", strings.Repeat(body+"\n", int(n)), false)
+	return a.repeat(at, body, strings.Repeat(body+"\n", int(n)))
+}
+
+// repeat reads text next, which is the body at the place at of the source over
+// and over.
+func (a *assembler) repeat(at int, body, text string) *asmError {
+	if err := a.expand("", text, false); err != nil {
+		return err
+	}
+	src := a.sources[len(a.sources)-1]
+	src.body, src.lines = at, strings.Count(body, "\n")+1
+	return nil
 }
 
 // repeater is .irp, once for each argument, and .irpc, once for each character.
@@ -429,6 +441,7 @@ func repeater(chars bool) asmDirective {
 				s.accept(',')
 			}
 		}
+		start := a.at.src.pos
 		body, err := a.body(asmRepeats, ".endr")
 		if err != nil {
 			return err
@@ -441,7 +454,7 @@ func repeater(chars bool) asmDirective {
 			text.WriteString(a.substitute(body, map[string]string{name: v}))
 			text.WriteByte('\n')
 		}
-		return a.expand("", text.String(), false)
+		return a.repeat(start, body, text.String())
 	}
 }
 

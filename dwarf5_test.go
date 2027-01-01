@@ -362,6 +362,31 @@ func TestDebugLevels(t *testing.T) {
 	}
 }
 
+// TestDebugBrief: with -g1 there are the lines, every function and the names of
+// the variables of the file, and the lines are those of -g.
+func TestDebugBrief(t *testing.T) {
+	dir := tree(t, map[string]string{"a.c": `int g = 4; extern int ex; enum e { A, B } ev = B; struct s { int a; } sv;
+static int f(int a) { int b = a + g; int in(int c) { static int kept; return c + b + kept++; } return in(b); }
+int main(void) { extern int ex; return f(g) + ex + sv.a; }
+`})
+	brief, full := assembled(t, dir, "a.c", "-g3", "-g1"), assembled(t, dir, "a.c", "-g")
+	want := []string{"CompileUnit a.c", "Variable g", "Variable ex", "Variable ev", "Variable sv", "Subprogram f", "Subprogram main", "Subprogram in"}
+	got := debugEntries(t, brief)
+	for i, e := range got {
+		if f := strings.Fields(e); len(f) > 2 {
+			got[i] = strings.Join(f[:2], " ") // without the address
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	sameLines(t, "entries", got, want)
+	sameLines(t, "lines", lineRows(t, brief), lineRows(t, full))
+	sameLines(t, "the rest", contentLines(t, brief), contentLines(t, full))
+	if a, b := full, assembled(t, dir, "a.c", "-g1", "-ggdb3"); !bytes.Equal(a, b) {
+		t.Error("-g3 is not -g")
+	}
+}
+
 // stepsWanted are the lines that a debugger stops at, from a breakpoint on main
 // of testdata/debug/steps.c with "next" up to the end of main.
 var stepsWanted = []int{25, 27, 28, 29, 27, 28, 29, 27, 28, 29, 27, 31, 32, 35, 36, 31, 32, 33, 36, 31, 32, 35, 36, 31, 38, 39, 41, 42, 47, 48, 47, 48, 49, 50, 51}
@@ -508,13 +533,21 @@ func TestDebugLLDBSteps(t *testing.T) {
 	lldbOnLinux(t, "steps", lldbSteps)
 }
 
+// debugSource is a file of testdata/debug, one of C if it is not said.
+func debugSource(name string) string {
+	if filepath.Ext(name) == "" {
+		name += ".c"
+	}
+	return "testdata/debug/" + name
+}
+
 func lldbOnLinux(t *testing.T, source string, check func(t *testing.T, prog string)) {
 	requireProgRunner(t)
 	if _, err := exec.LookPath("lldb"); err != nil {
 		t.Skip("needs lldb")
 	}
 	prog := filepath.Join(t.TempDir(), "prog")
-	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/"+source+".c")
+	mustRun(t, ".", driverBin(t), "-g", "-o", prog, debugSource(source))
 	check(t, prog)
 }
 
@@ -527,7 +560,7 @@ func TestMacOSRunDebugSteps(t *testing.T) {
 func lldbOnMac(t *testing.T, source string, check func(t *testing.T, prog string), forApple ...string) {
 	needMac(t)
 	dir := t.TempDir()
-	src := "testdata/debug/" + source + ".c"
+	src := debugSource(source)
 	gastonLinks(t, filepath.Join(dir, "gaston"), "-g", src)
 	gastonLinks(t, filepath.Join(dir, source+".o"), append(forApple, "-g", "-c", src)...)
 	mustRun(t, dir, "cc", "-o", "apple", source+".o")

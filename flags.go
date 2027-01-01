@@ -213,7 +213,7 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			}
 			// The last level counts.
 			if m := debugAsked.FindStringSubmatch(name); m != nil {
-				debugInfo = m[1] != "0"
+				debugInfo, debugBrief = m[1] != "0", m[1] == "1"
 			}
 		case name[0] == 'm':
 			return true, o.machineOption(arg, name[1:])

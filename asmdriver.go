@@ -16,6 +16,7 @@ var asmOpts struct {
 	defsyms       []string // NAME=VALUE
 	noWarnings    bool     // -W
 	fatalWarnings bool
+	debug         bool   // -g
 	stack         string // "noexecstack", "execstack": what .note.GNU-stack says
 }
 
@@ -50,8 +51,10 @@ func assemblerOptions(args []string) error {
 			asmOpts.noWarnings = true
 		case "--fatal-warnings":
 			asmOpts.fatalWarnings = true
-		case "--warn", "--64", "-EL", "-mabi=lp64", "-k", "-K", "-g", "--gdwarf-5", "-gdwarf-5", "-mlittle-endian":
-			// What gaston does, or debugging information, which it does not make.
+		case "--warn", "--64", "-EL", "-mabi=lp64", "-k", "-K", "-mlittle-endian":
+			// What gaston does.
+		case "-g", "--gen-debug", "--gdwarf-5", "-gdwarf-5":
+			asmOpts.debug = true
 		default:
 			if v, old := oldDwarf(arg); old {
 				return fmt.Errorf("-Wa,%s: DWARF version %s is not supported, only version 5", arg, v)
@@ -127,7 +130,7 @@ func assembleInput(file string, cpp bool, newPP func() *preprocessor, forceInclu
 		fmt.Fprintf(os.Stderr, "%s:%d: error: %s\n", file, line, bad.msg)
 		os.Exit(1)
 	}
-	out, messages := assembleObject(src)
+	out, messages := assembleObject(src, debugInfo || asmOpts.debug)
 	fmt.Fprint(os.Stderr, messages)
 	if out == nil {
 		os.Exit(1)

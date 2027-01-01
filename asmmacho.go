@@ -712,7 +712,7 @@ var asmMacNotYet = map[string]string{
 	".secure_log_unique":   "gaston keeps no log of the assembly",
 	".secure_log_reset":    "gaston keeps no log of the assembly",
 	".bundle_align_mode":   "it is of Native Client",
-	".cv_file":             "gaston writes no debugging information", ".cv_loc": "gaston writes no debugging information",
+	".cv_file":             "gaston writes no debugging information of this kind, which is of Windows", ".cv_loc": "gaston writes no debugging information of this kind, which is of Windows",
 }
 
 func init() {

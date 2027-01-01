@@ -206,7 +206,7 @@ func assembleBoth(t *testing.T, name string, text []byte, args ...string) string
 	if bad != nil {
 		return bad.msg
 	}
-	got, messages := assembleObject(s)
+	got, messages := assembleObject(s, false)
 	if got == nil {
 		return messages
 	}

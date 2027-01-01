@@ -75,7 +75,8 @@ compiler asks there and does not know the systems itself.
   object files, where lldb or `dsymutil` finds it. gaston links from objects
   that are never files, so its linker joins what they have in the segment
   `__DWARF` of the program (`macldwarf.go`). With `-g` the objects of C have
-  lines and functions in version 5 of DWARF (`dwarf5.go`), which Apple's
+  lines, functions, variables and types in version 5 of DWARF (`dwarf5.go`),
+  and those of assembly lines and labels (`asmdebug.go`), which Apple's
   linker and `dsymutil` read as they read clang's.
 - **The assembler takes Apple's dialect** for this target and writes the
   object files that clang's assembler writes, byte for byte, with clang 18 as

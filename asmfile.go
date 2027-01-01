@@ -43,9 +43,10 @@ type assembler struct {
 	statements int  // 1 in an asm statement of it
 
 	directives map[string]asmDirective
-	local      string  // what the name of a label begins with that only its file sees
-	mac        *asmMac // what the text has for macOS, nil for Linux (asmmacho.go)
-	seq        int     // of the labels and instructions so far
+	local      string    // what the name of a label begins with that only its file sees
+	mac        *asmMac   // what the text has for macOS, nil for Linux (asmmacho.go)
+	seq        int       // of the labels and instructions so far
+	debug      *asmDebug // nil if no debug information is asked for (asmdebug.go)
 }
 
 type asmSectionAt struct {
@@ -793,6 +794,7 @@ func (a *assembler) putInstruction(inst asmInst, word uint32, pending bool) {
 		a.seq++
 		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, inst: &inst, seq: a.seq})
 	}
+	a.noteLine()
 	a.emit(binary.LittleEndian.AppendUint32(nil, word))
 }
 
@@ -1235,16 +1237,23 @@ func (a *assembler) addTo(l *relLinker) {
 }
 
 // assembleObject assembles a source to the bytes of an object. The messages,
-// errors and warnings, are returned with or without it.
-func assembleObject(src *asmSource) ([]byte, string) {
+// errors and warnings, are returned with or without it. debug asks for debug
+// information.
+func assembleObject(src *asmSource, debug bool) ([]byte, string) {
 	a := newAssembler(targetSystem.format)
 	if a.mac != nil {
 		a.mac.file = true
 		a.begin(a.sec)
 	}
+	if debug {
+		a.forDebug(src.name)
+	}
 	a.options()
 	a.run(src)
 	a.finish()
+	if debug && !a.failed() {
+		a.makeDebug()
+	}
 	var out []byte
 	if !a.failed() {
 		l := &relLinker{}

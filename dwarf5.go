@@ -76,6 +76,9 @@ func (o *debugOut) length() (end func()) {
 
 // debugWriter is the debug information of a file while it is made.
 type debugWriter struct {
+	name    string // of the source file
+	dir0    string // the working directory, as the information has it
+	step    uint64 // what the table of lines counts code in
 	secs    [dwarfSecs]debugOut
 	strings [dwarfSecs]map[string]uint64 // where a string is in dwarfStr and dwarfLineStr
 	abbrevs map[string]uint64            // the codes, by what the table has of them
@@ -126,6 +129,17 @@ func (d *die) num(attr, form, v uint64) {
 func (d *die) flag(attr uint64) { d.num(attr, dwFormFlagPresent, 0) }
 func (d *die) place(attr, form uint64, to debugPlace) {
 	d.attrs = append(d.attrs, dieAttr{attr: attr, form: form, to: to})
+}
+
+// entry adds a reference to another entry.
+func (d *die) entry(attr uint64, to *die) {
+	d.attrs = append(d.attrs, dieAttr{attr: attr, form: dwFormRef4, die: to})
+}
+
+// span says what code the entry is of.
+func (d *die) span(s debugSpan) {
+	d.place(dwAtLowPC, dwFormAddr, s.at)
+	d.num(dwAtHighPC, dwFormData4, s.size)
 }
 
 // expr adds an expression, such as the place of a variable. If symbol is not
@@ -228,14 +242,21 @@ func (w *debugWriter) write(d *die) {
 	}
 }
 
+// splitPath returns the directory of a file, "" if the name has none, and its
+// name there.
+func splitPath(name string) (dir, base string) {
+	dir, base = path.Split(name)
+	if len(dir) > 1 {
+		dir = dir[:len(dir)-1]
+	}
+	return dir, base
+}
+
 // file returns the number of a source file in the table of lines.
 func (w *debugWriter) file(name string) uint64 {
 	n, ok := w.files[name]
 	if !ok {
-		dir, base := path.Split(remapPath(debugPrefixes, name))
-		if len(dir) > 1 {
-			dir = dir[:len(dir)-1]
-		}
+		dir, base := splitPath(remapPath(debugPrefixes, name))
 		n = uint64(len(w.names))
 		w.files[name] = n
 		w.names = append(w.names, debugFile{base, w.dir(dir)})
@@ -257,40 +278,73 @@ func (w *debugWriter) dir(name string) uint64 {
 // codes. used are the variables whose address it takes.
 func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) []*debugOut {
 	unit := irp.Debug
-	w := &debugWriter{abbrevs: map[string]uint64{}, files: map[string]uint64{}, dirs: map[string]uint64{}}
-	for i := range w.secs {
-		w.secs[i].sec = dwarfSec(i)
+	w := newDebugWriter(unit.name, unit.dir)
+	var spans []debugSpan
+	for i, cb := range codes {
+		if len(cb.instrs) > 0 {
+			spans = append(spans, codeSpan(i, 0, len(cb.instrs)))
+		}
 	}
-	name, dir := remapPath(debugPrefixes, unit.name), remapPath(debugPrefixes, unit.dir)
-	// The first directory is the working one, and the first file the one that
-	// is compiled. It is there twice, as with gcc: some readers count the
-	// files from 1.
-	w.dirs[""], w.paths = 0, []string{dir}
-	w.names = make([]debugFile, 1)
-	w.file(unit.name)
-	w.names[0] = w.names[1]
-
-	cu := &die{tag: dwTagCompileUnit}
-	cu.string(dwAtProducer, "gaston "+version())
-	cu.num(dwAtLanguage, dwFormData1, dwarfLanguage())
-	// Not in the strings of the table of lines, where gcc has these two:
-	// Apple's linker does not know that form, and crashes for want of a name.
-	cu.string(dwAtName, name)
-	cu.string(dwAtCompDir, dir)
-	w.ranges(cu, codes)
-	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
+	cu := w.unit(dwarfLanguage(), spans)
 	w.types = debugTypes{unit: unit, defs: irp.StructDefs}
 	w.types.open(cu, nil, nil)
 	w.fileVars(cu, irp.Globals, used)
-	for _, ct := range unit.types.own {
-		w.types.of(ct) // also if only its constants are used
+	if !debugBrief {
+		for _, ct := range unit.types.own {
+			w.types.of(ct) // also if only its constants are used
+		}
 	}
 	w.functions(cu, codes)
 	w.lines(codes)
 	if targetSystem.format != formatMachO {
 		w.frames(codes) // there it is in __eh_frame, also without -g
 	}
+	w.finish(cu)
+	return w.sections()
+}
 
+// newDebugWriter begins the debug information of the source file name, which
+// was compiled in the directory dir.
+func newDebugWriter(name, dir string) *debugWriter {
+	w := &debugWriter{name: name, dir0: remapPath(debugPrefixes, dir), abbrevs: map[string]uint64{}}
+	for i := range w.secs {
+		w.secs[i].sec = dwarfSec(i)
+	}
+	w.startFiles()
+	return w
+}
+
+// startFiles begins the tables of files and directories.
+//
+// The first directory is the working one, and the first file the one that is
+// compiled. It is there twice, as with gcc: some readers count the files from
+// 1.
+func (w *debugWriter) startFiles() {
+	w.files, w.dirs, w.paths = map[string]uint64{}, map[string]uint64{"": 0}, []string{w.dir0}
+	w.names = make([]debugFile, 1)
+	w.names[0] = w.names[w.file(w.name)]
+}
+
+// unit is the entry of the file, whose code is in spans.
+func (w *debugWriter) unit(language uint64, spans []debugSpan) *die {
+	cu := &die{tag: dwTagCompileUnit}
+	cu.string(dwAtProducer, "gaston "+version())
+	form := uint64(dwFormData1)
+	if language > 0xff {
+		form = dwFormData2
+	}
+	cu.num(dwAtLanguage, form, language)
+	// Not in the strings of the table of lines, where gcc has these two:
+	// Apple's linker does not know that form, and crashes for want of a name.
+	cu.string(dwAtName, remapPath(debugPrefixes, w.name))
+	cu.string(dwAtCompDir, w.dir0)
+	w.ranges(cu, spans)
+	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
+	return cu
+}
+
+// finish writes the entry of the file and all that are in it.
+func (w *debugWriter) finish(cu *die) {
 	info := &w.secs[dwarfInfo]
 	end := info.length()
 	info.u16(5)
@@ -302,7 +356,10 @@ func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) [
 		binary.LittleEndian.PutUint32(info.data[r.at:], r.to.at)
 	}
 	w.secs[dwarfAbbrev].byte(0)
+}
 
+// sections are those that have something in them.
+func (w *debugWriter) sections() []*debugOut {
 	var outs []*debugOut
 	for i := range w.secs {
 		if len(w.secs[i].data) > 0 {
@@ -317,33 +374,33 @@ func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) [
 func dwarfLanguage() uint64 {
 	switch {
 	case cStd.version < c99:
-		return 0x01 // C89
+		return dwLangC89
 	case cStd.version < c11:
-		return 0x0c // C99
+		return dwLangC99
 	}
-	return 0x1d // C11
+	return dwLangC11
+}
+
+// debugSpan is size bytes of code.
+type debugSpan struct {
+	at   debugPlace
+	size uint64
+}
+
+// codeSpan is the instructions from..to of a section of code.
+func codeSpan(sec, from, to int) debugSpan {
+	return debugSpan{debugPlace{code: sec, off: uint64(from) * 4}, uint64(to-from) * 4}
 }
 
 // ranges says where the code of the file is: one section of it is a range in
 // the entry cu, several are a list. The table of address ranges, in which
 // some readers look first, has them all.
-func (w *debugWriter) ranges(cu *die, codes []*codeBuilder) {
-	type span struct {
-		at   debugPlace
-		size uint64
-	}
-	var spans []span
-	for i, cb := range codes {
-		if len(cb.instrs) > 0 {
-			spans = append(spans, span{debugPlace{code: i}, uint64(len(cb.instrs)) * 4})
-		}
-	}
+func (w *debugWriter) ranges(cu *die, spans []debugSpan) {
 	switch len(spans) {
 	case 0:
 		return
 	case 1:
-		cu.place(dwAtLowPC, dwFormAddr, spans[0].at)
-		cu.num(dwAtHighPC, dwFormData4, spans[0].size)
+		cu.span(spans[0])
 	default:
 		list := &w.secs[dwarfRnglists]
 		end := list.length()
@@ -402,7 +459,7 @@ func (w *debugWriter) functions(cu *die, codes []*codeBuilder) {
 		w.function(cu, fn)
 	}
 	for _, fn := range nested {
-		if name := fn.fn.Debug.made; w.nested[name].fn != nil { // its block has no code
+		if name := fn.fn.Debug.made; w.nested[name].fn != nil { // its block has no code, or no entry
 			delete(w.nested, name)
 			w.function(cu, fn)
 		}
@@ -423,8 +480,10 @@ func (w *debugWriter) function(parent *die, fn placedFunc) {
 	if !fn.fn.IsStatic {
 		d.flag(dwAtExternal)
 	}
-	d.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(fn.start) * 4})
-	d.num(dwAtHighPC, dwFormData4, uint64(fn.end-fn.start)*4)
+	d.span(codeSpan(sec, fn.start, fn.end))
+	if debugBrief {
+		return
+	}
 	d.expr(dwAtFrameBase, dwBreg(unwindRegX29, 0), "") // not the register itself: gdb compares it with what a static link says
 	if said.chained {
 		// The frame base of the function around it.
@@ -456,6 +515,17 @@ const (
 	lineOpBase = 13
 )
 
+// lineRow is an entry of the table of lines: the code from at on, in bytes
+// from where its sequence begins, is of that line.
+type lineRow struct {
+	at           uint64
+	file         uint64
+	line, column int
+	prologueEnd  bool
+	epilogue     bool // it begins here
+	noStatement  bool // it is no place for a debugger to stop
+}
+
 // lines writes the table of lines: for each function a sequence of its own,
 // so that a linker may move or drop one.
 func (w *debugWriter) lines(codes []*codeBuilder) {
@@ -466,13 +536,31 @@ func (w *debugWriter) lines(codes []*codeBuilder) {
 			}
 		}
 	}
+	end := w.lineTable(4)
+	var rows []lineRow
+	for i, cb := range codes {
+		for _, fn := range cb.funcs {
+			rows = rows[:0]
+			for _, l := range fn.lines {
+				rows = append(rows, lineRow{at: uint64(l.at-fn.start) * 4, file: w.file(l.file), line: l.line, prologueEnd: l.body})
+			}
+			w.lineSequence(codeSpan(i, fn.start, fn.end), rows)
+		}
+	}
+	end()
+}
+
+// lineTable begins the table of lines, which counts code in steps of so many
+// bytes. end ends it, when the sequences are written.
+func (w *debugWriter) lineTable(step uint64) (end func()) {
+	w.step = step
 	out := &w.secs[dwarfLine]
-	end := out.length()
+	end = out.length()
 	out.u16(5)
 	out.byte(8, 0)
 	endHeader := out.length()
 	lineBase := lineBase
-	out.byte(4, 1, 1, byte(lineBase), lineRange, lineOpBase)
+	out.byte(byte(step), 1, 1, byte(lineBase), lineRange, lineOpBase)
 	out.byte(0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1) // how many operands each has
 	out.byte(1, dwLNCTPath, dwFormLineStrp)
 	out.uleb(uint64(len(w.paths)))
@@ -486,31 +574,37 @@ func (w *debugWriter) lines(codes []*codeBuilder) {
 		out.uleb(f.dir)
 	}
 	endHeader()
-	for i, cb := range codes {
-		for _, fn := range cb.funcs {
-			w.lineSequence(out, i, fn)
-		}
-	}
-	end()
+	return end
 }
 
-func (w *debugWriter) lineSequence(out *debugOut, sec int, fn codeFunc) {
-	if len(fn.lines) == 0 {
+// lineSequence writes the lines of the code of span.
+func (w *debugWriter) lineSequence(span debugSpan, rows []lineRow) {
+	if len(rows) == 0 {
 		return
 	}
+	out := &w.secs[dwarfLine]
 	out.byte(0, 9, dwLNESetAddress)
-	out.place(debugPlace{code: sec, off: uint64(fn.start) * 4})
-	at, line, file := fn.start, 1, uint64(1)
-	for _, l := range fn.lines {
-		if f := w.file(l.file); f != file {
+	out.place(span.at)
+	now := lineRow{file: 1, line: 1}
+	for _, r := range rows {
+		if r.file != now.file {
 			out.byte(dwLNSSetFile)
-			out.uleb(f)
-			file = f
+			out.uleb(r.file)
 		}
-		if l.body {
+		if r.column != now.column {
+			out.byte(dwLNSSetColumn)
+			out.uleb(uint64(r.column))
+		}
+		if r.noStatement != now.noStatement {
+			out.byte(dwLNSNegateStatement)
+		}
+		if r.prologueEnd {
 			out.byte(dwLNSSetPrologueEnd)
 		}
-		step := l.line - line
+		if r.epilogue {
+			out.byte(dwLNSSetEpilogueBegin)
+		}
+		step := r.line - now.line
 		if step < lineBase || step >= lineBase+lineRange {
 			out.byte(dwLNSAdvanceLine)
 			out.sleb(int64(step))
@@ -518,18 +612,18 @@ func (w *debugWriter) lineSequence(out *debugOut, sec int, fn codeFunc) {
 		}
 		// One byte that moves both the place and the line and makes the
 		// entry, if they are near.
-		op := lineOpBase + step - lineBase
-		if far := (l.at - at) * lineRange; op+far <= 255 {
-			op += far
+		op, far := uint64(lineOpBase+step-lineBase), (r.at-now.at)/w.step
+		if op+far*lineRange <= 255 {
+			op += far * lineRange
 		} else {
 			out.byte(dwLNSAdvancePC)
-			out.uleb(uint64(l.at - at))
+			out.uleb(far)
 		}
 		out.byte(byte(op))
-		at, line = l.at, l.line
+		now = r
 	}
 	out.byte(dwLNSAdvancePC)
-	out.uleb(uint64(fn.end - at))
+	out.uleb((span.size - now.at) / w.step)
 	out.byte(0, 1, dwLNEEndSequence)
 }
 

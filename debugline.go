@@ -17,8 +17,10 @@ import (
 // A use of a macro is on the line that the program has it on, not on that of
 // its definition, as with gcc and clang.
 
-// debugInfo (-g) asks for debug information in object files of C code.
-var debugInfo bool
+// debugInfo (-g) asks for debug information in object files. debugBrief (-g1)
+// asks for less of it: the lines, the functions and the names of the variables
+// of the file, with no type and nothing of what is in a function.
+var debugInfo, debugBrief bool
 
 // prefixMap is OLD=NEW of -fdebug-prefix-map and -ffile-prefix-map.
 type prefixMap struct{ from, to string }
@@ -253,11 +255,16 @@ func newUnitDebug(prog *Node) *unitDebug {
 	if !debugInfo {
 		return nil
 	}
+	return &unitDebug{name: prog.Pos.file, dir: workingDir(), types: *prog.Debug}
+}
+
+// workingDir is the directory that the names of files are relative to.
+func workingDir() string {
 	dir, err := os.Getwd()
 	if err != nil {
-		dir = "."
+		return "."
 	}
-	return &unitDebug{name: prog.Pos.file, dir: dir, types: *prog.Debug}
+	return dir
 }
 
 // newFuncDebug is that of the definition n, nil for a function of gaston's own.
