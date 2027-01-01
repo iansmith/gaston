@@ -448,6 +448,20 @@ func (l *lexer) endOldParams() {
 // definition arrives, when that is not in its declared type.
 const oldArgPrefix = "#arg."
 
+// arrivesAs returns that name if decl declares such a parameter in its
+// declared type, and "" for every other declaration.
+func arrivesAs(decl *Node) string {
+	if len(decl.Children) != 1 || decl.Children[0].Kind != KindVar {
+		return ""
+	}
+	// Either may have got a number (blockscope.go).
+	arg := decl.Children[0].Name
+	if name, ok := strings.CutPrefix(arg, oldArgPrefix); ok && writtenName(name) == writtenName(decl.Name) {
+		return arg
+	}
+	return ""
+}
+
 // promotedArg returns the type of an argument of type ct after the default
 // argument promotions (C11 6.5.2.2p6).
 func promotedArg(ct *CType) *CType {

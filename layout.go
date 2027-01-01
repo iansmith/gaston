@@ -201,6 +201,7 @@ func typeOf(n *Node) *CType {
 	ct := n.CT
 	if ct == nil || ct.Kind != n.Type {
 		ct = flatCType(n.Type, n.Pointee, n.StructTag)
+		ct.named = n.named
 	}
 	if ct.Const != n.ReadOnly {
 		c := *ct
@@ -229,7 +230,7 @@ func fieldCType(f *StructField) *CType {
 // For a pointer to struct, StructTag holds the pointee's tag.
 func setType(n *Node, ct *CType) TypeKind {
 	n.Type, n.ReadOnly = ct.Kind, ct.Const
-	n.CT, n.Pointee, n.StructTag = nil, nil, ""
+	n.CT, n.Pointee, n.StructTag, n.named = nil, nil, "", ct.named
 	n.ElemType, n.ElemPointee, n.Dim2 = 0, nil, 0
 	if ct.Align > 0 || ct.Volatile || ct.Restrict || ct.Atomic || ct.Alt || ct.said != nil || ct.Enum != "" {
 		n.CT = ct // the flat fields do not have these

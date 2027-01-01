@@ -33,6 +33,11 @@ func (ct *CType) quals() (q qualifiers) {
 	return q
 }
 
+func (ct *CType) setQuals(q qualifiers) {
+	ct.Const, ct.Volatile, ct.Restrict = q&qualConst != 0, q&qualVolatile != 0, q&qualRestrict != 0
+	ct.Atomic = q&qualAtomic != 0
+}
+
 // qualified returns ct with the qualifiers q added. Those of an array belong to
 // its elements; a function type has none.
 func qualified(ct *CType, q qualifiers) *CType {
@@ -43,9 +48,7 @@ func qualified(ct *CType, q qualifiers) *CType {
 	if ct.Kind == TypeIntArray {
 		c.Pointee = qualified(ct.Pointee, q)
 	} else {
-		q |= ct.quals()
-		c.Const, c.Volatile, c.Restrict = q&qualConst != 0, q&qualVolatile != 0, q&qualRestrict != 0
-		c.Atomic = q&qualAtomic != 0
+		c.setQuals(ct.quals() | q)
 	}
 	return c.copied()
 }

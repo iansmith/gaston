@@ -1809,12 +1809,18 @@ func substTypeof(ct, t *CType) *CType {
 	if ct == nil {
 		return nil
 	}
+	var found *CType
 	if ct.Kind == TypeTypeof {
-		return qualified(t, ct.quals())
+		found = qualified(t, ct.quals())
+	} else {
+		c := *ct
+		c.Pointee, c.named = substTypeof(ct.Pointee, t), nil
+		found = &c
 	}
-	c := *ct
-	c.Pointee = substTypeof(ct.Pointee, t)
-	return &c
+	if name := ct.named; name != nil {
+		return name.named(found, ct.quals()&^name.of.quals()&^t.quals())
+	}
+	return found
 }
 
 // arrayOfWhat names what n declares, for the message of an array that it

@@ -539,6 +539,17 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 		}
 	}
 
+	// The variables whose address is taken, by code or by data.
+	used := map[string]bool{}
+	for _, cb := range codes {
+		for name := range cb.addrUsed {
+			used[name] = true
+		}
+	}
+	for _, dr := range dataRelocs {
+		used[dr.symbol] = true
+	}
+
 	// What a debugger reads (dwarf5.go).
 	type debugSec struct {
 		*debugOut
@@ -549,7 +560,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 	}
 	var debugList []*debugSec
 	if irp.Debug != nil {
-		for _, out := range debugSections(irp.Debug, codes) {
+		for _, out := range debugSections(irp, codes, used) {
 			debugList = append(debugList, &debugSec{debugOut: out})
 		}
 	}
@@ -654,7 +665,9 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 	syms = append(syms, symRec{})
 
 	// Section symbols (STB_LOCAL, STT_SECTION).
+	sectionSyms := map[uint16]int{} // by section
 	sectionSym := func(shndx uint16) symRec {
+		sectionSyms[shndx] = len(syms)
 		return symRec{info: (0 << 4) | 3, shndx: shndx} // STB_LOCAL|STT_SECTION
 	}
 	syms = append(syms, sectionSym(objSecText))   // [1]
@@ -892,25 +905,6 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 	// Collect all extern symbol names referenced by address or by extern BLs.
 	externSymNames := make(map[string]int) // sym name → symtab index
 
-	// An extern object that is declared but never used must not make the link
-	// depend on a definition.
-	externUsed := func(name string) bool {
-		if cb.addrUsed[name] {
-			return true
-		}
-		for _, ces := range customExecList {
-			if ces.cb.addrUsed[name] {
-				return true
-			}
-		}
-		for _, dr := range dataRelocs {
-			if dr.symbol == name {
-				return true
-			}
-		}
-		return false
-	}
-
 	// Symbols of extern globals.
 	for _, gbl := range irp.Globals {
 		if gbl.IsExtern {
@@ -918,8 +912,9 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 				continue // will be emitted as a defined alias symbol below
 			}
 			// Like gcc, emit no symbol for an object that is only declared,
-			// be it weak or not.
-			if !externUsed(gbl.Name) {
+			// be it weak or not: it must not make the link depend on a
+			// definition.
+			if !used[gbl.Name] {
 				continue
 			}
 			if _, ok := externSymNames[gbl.Name]; !ok {
@@ -1278,6 +1273,20 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 		var recs []relaRec
 		for _, r := range d.relas {
 			switch {
+			case r.to.symbol != "":
+				i, ok := globalSymIdx[r.to.symbol]
+				if !ok {
+					i, ok = aliasSymIdx[r.to.symbol]
+				}
+				if !ok {
+					return fmt.Errorf("genObjectFile: no symbol for %q, of which the debug information has the address", r.to.symbol)
+				}
+				addend := int64(0)
+				if s := syms[i]; targetSystem.format == formatMachO && s.shndx != uint16(elf.SHN_COMMON) && !cb.threadLocal[r.to.symbol] {
+					// As clang has it: by the place, not by the name.
+					i, addend = sectionSyms[s.shndx], int64(s.value)
+				}
+				recs = append(recs, mkRela(r.off, i, rAArch64Abs64, addend))
 			case r.to.sec != dwarfNone:
 				recs = append(recs, mkRela(r.off, debugSyms[r.to.sec], uint32(elf.R_AARCH64_ABS32), int64(r.to.off)))
 			case r.to.code == 0:

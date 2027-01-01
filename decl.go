@@ -643,7 +643,7 @@ func (l *lexer) modeType(ct *CType, m machineMode) *CType {
 		if out.Kind = intKind(ct.Kind); ct.Enum != "" {
 			// An enumerated type of its own, the same wherever the enum has
 			// this mode.
-			out.Enum = fmt.Sprintf("%s in a mode of %d bits", ct.Enum, 8*m.size)
+			out.Enum = fmt.Sprint(ct.Enum, enumInMode, 8*m.size, " bits")
 		}
 		return &out
 	}
@@ -923,7 +923,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		l.typedefDeclaredAt(d.Name, d.pos, old != nil && sameType(old, ct))
 		l.typedefDeclared(d.Name, ct)
-		l.registerTypedef(d.Name, ct)
+		l.registerTypedef(d.Name, ct.byName(d.Name, !l.atFileScope()))
 		l.frame.typedefs = append(l.frame.typedefs, d.Name)
 		return g
 	}
@@ -1746,15 +1746,20 @@ func (l *lexer) beginBlock() {
 	l.pending = nil
 	l.localLabels = append(l.localLabels, nil)
 	l.beginNestBlock()
+	l.sourceTypes.blocks = append(l.sourceTypes.blocks, nil)
 }
 
-// endBlock closes the block whose items are given.
-func (l *lexer) endBlock(items []*Node) {
+// endBlock closes the block whose items are given, and returns the Notes of its
+// node.
+func (l *lexer) endBlock(items []*Node) *blockNotes {
 	l.bindLocalLabels(items)
 	l.endNestBlock()
 	last := len(l.outerPending) - 1
 	l.pending = append(l.outerPending[last], l.pending...)
 	l.outerPending = l.outerPending[:last]
+	blocks := l.sourceTypes.blocks
+	l.sourceTypes.blocks = blocks[:len(blocks)-1]
+	return blocks[len(blocks)-1]
 }
 
 // typeName builds a type name from its parts.

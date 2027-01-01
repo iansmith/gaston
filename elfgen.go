@@ -415,6 +415,7 @@ type elfGen struct {
 	record   bool
 	made     codeFunc
 	nextLine int // the first of its funcDebug.lines that has no place yet (debugline.go)
+	quadAt   []int // with -g: the instruction that the code of each quad begins with
 	// Where an asm statement of the function being made saved registers
 	// that it names, for the entry of the unwinder (#182).
 	asmSaves       []savedReg
@@ -857,6 +858,7 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 	}
 	if g.record {
 		g.made.end = len(g.cb.instrs)
+		g.placeVars()
 		g.cb.funcs = append(g.cb.funcs, g.made)
 	}
 	return nil
@@ -873,9 +875,11 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
 	g.startLines(fn)
+	g.quadAt = g.quadAt[:0]
 
 	for i, q := range fn.Quads {
 		if fn.Debug != nil {
+			g.quadAt = append(g.quadAt, len(g.cb.instrs))
 			g.lineBefore(i)
 		}
 		g.unwindBefore(q)

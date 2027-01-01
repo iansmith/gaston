@@ -241,6 +241,9 @@ func (l *lexer) track(prev, tok int, lval *yySymType) int {
 			l.noteTag(lval.sval, tagKeyword)
 			if tagKeyword != ENUM {
 				lval.sval = l.resolveTag(lval.sval, atTagDeclaration(l))
+				if tagKeyword == UNION {
+					l.sourceTypes.noteUnion(lval.sval)
+				}
 			}
 			t.afterType, t.membersMay, t.enumNext = true, true, tagKeyword == ENUM
 			top.inDecl = top.inDecl || atStart

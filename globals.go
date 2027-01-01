@@ -33,6 +33,9 @@ func mergeGlobals(globals []IRGlobal) []IRGlobal {
 			keep, other = other, keep
 		}
 		keep.Align = max(keep.Align, other.Align)
+		if keep.Debug == nil || other.Debug != nil && other.Size > keep.Size && len(keep.InitData) == 0 {
+			keep.Debug = other.Debug // it has the bound
+		}
 		if len(keep.InitData) == 0 {
 			// An array without a bound has the size of at most one element.
 			keep.Size = max(keep.Size, other.Size)

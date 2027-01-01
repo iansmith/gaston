@@ -40,8 +40,9 @@ func remapPath(maps []prefixMap, path string) string {
 
 // unitDebug is what the debug information says of the whole file.
 type unitDebug struct {
-	name string // as the command has it
-	dir  string // the working directory
+	name  string // as the command has it
+	dir   string // the working directory
+	types sourceTypes
 }
 
 // linePos is a source line.
@@ -67,10 +68,23 @@ type funcDebug struct {
 	// lines are the changes of the source line, by the number of the first
 	// quad. What is before the first of them is of the line decl.
 	lines    []quadLine
+	entry    int     // if not 0, the quad before which the parameters get their types (enterBody)
 	pending  bool    // a statement has begun, and no quad is of it yet
 	label    bool    // a label has come since the last quad
 	returned bool    // the last quad but for labels is a return
 	labelled linePos // of the statement that the last label is of
+
+	// The type and the variables (debugtypes.go).
+	typ    *FuncType
+	params []*debugVar
+	body   *debugBlock    // the outermost block
+	open   []*debugBlock  // of the code that is being generated, innermost last
+	sizes  map[string]int // where the sizes of variable length arrays are in the frame
+	// Of a nested function: whether it keeps the frame base of the function
+	// around it in its own frame, and where.
+	chain   int
+	chained bool
+	outer   *funcDebug
 }
 
 type quadLine struct {
@@ -140,6 +154,17 @@ func (fn *IRFunc) insertQuads(at int, code ...Quad) {
 		}
 	}
 	if d := fn.Debug; d != nil {
+		if d.entry >= at {
+			d.entry += len(code)
+		}
+		d.body.each(func(b *debugBlock) {
+			if b.from >= at {
+				b.from += len(code)
+			}
+			if b.to >= at {
+				b.to += len(code)
+			}
+		})
 		for i := range d.lines {
 			if d.lines[i].quad >= at {
 				d.lines[i].quad += len(code)
@@ -169,14 +194,23 @@ func (g *elfGen) startLines(fn *IRFunc) {
 	if fn.Debug == nil {
 		return
 	}
-	g.made.lines = append(g.made.lines,
-		codeLine{at: g.made.start, linePos: fn.Debug.decl},
-		codeLine{at: len(g.cb.instrs), linePos: fn.Debug.decl, body: true})
+	g.made.lines = append(g.made.lines, codeLine{at: g.made.start, linePos: fn.Debug.decl})
+	if fn.Debug.entry == 0 {
+		g.startBody()
+	}
+}
+
+// startBody notes that a debugger stops here for the function.
+func (g *elfGen) startBody() {
+	g.made.lines = append(g.made.lines, codeLine{at: len(g.cb.instrs), linePos: g.fn.Debug.decl, body: true})
 }
 
 // lineBefore notes the source line of the quad i, whose code comes next. Of
 // two lines at one place the second stands: no code is of the first.
 func (g *elfGen) lineBefore(i int) {
+	if i > 0 && i == g.fn.Debug.entry {
+		g.startBody()
+	}
 	lines := g.fn.Debug.lines
 	for ; g.nextLine < len(lines) && lines[g.nextLine].quad <= i; g.nextLine++ {
 		at, pos := len(g.cb.instrs), lines[g.nextLine].linePos
@@ -223,7 +257,7 @@ func newUnitDebug(prog *Node) *unitDebug {
 	if err != nil {
 		dir = "."
 	}
-	return &unitDebug{name: prog.Pos.file, dir: dir}
+	return &unitDebug{name: prog.Pos.file, dir: dir, types: *prog.Debug}
 }
 
 // newFuncDebug is that of the definition n, nil for a function of gaston's own.
@@ -235,5 +269,7 @@ func (g *irGen) newFuncDebug(n *Node) *funcDebug {
 	if name, ok := strings.CutSuffix(n.Name, inlineSuffix); ok && g.inlineOnly[name] != nil {
 		n = g.inlineOnly[name] // what the local copy is of
 	}
-	return &funcDebug{name: writtenName(n.Name), made: made, decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace)}
+	body := &debugBlock{}
+	return &funcDebug{name: writtenName(n.Name), made: made, decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace),
+		typ: n.Fn, body: body, open: []*debugBlock{body}}
 }

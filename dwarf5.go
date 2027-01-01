@@ -32,11 +32,13 @@ type debugRela struct {
 }
 
 // debugPlace is off bytes behind the start of a debug section or, if sec is
-// dwarfNone, of a section of code, by its number (objgen.go).
+// dwarfNone, of a section of code, by its number (objgen.go). If symbol is not
+// "", it is the address of that variable.
 type debugPlace struct {
-	sec  dwarfSec
-	code int
-	off  uint64
+	sec    dwarfSec
+	code   int
+	off    uint64
+	symbol string
 }
 
 // elfName is the name of the section in an object file of Linux.
@@ -82,6 +84,10 @@ type debugWriter struct {
 	dirs    map[string]uint64
 	names   []debugFile
 	paths   []string
+	types   debugTypes
+	globals map[string]*IRGlobal  // the variables of file scope, by name
+	nested  map[string]placedFunc // the nested functions that have no entry yet, by the compiler's names
+	key     []byte                // of write, to use again
 }
 
 type debugFile struct {
@@ -98,7 +104,8 @@ type die struct {
 }
 
 // dieAttr is an attribute and its value: a number, a string, a place, another
-// entry, or the bytes of an expression.
+// entry, or the bytes of an expression, in which the address of the variable
+// str follows the first byte if str is not "".
 type dieAttr struct {
 	attr, form uint64
 	num        uint64
@@ -119,6 +126,12 @@ func (d *die) num(attr, form, v uint64) {
 func (d *die) flag(attr uint64) { d.num(attr, dwFormFlagPresent, 0) }
 func (d *die) place(attr, form uint64, to debugPlace) {
 	d.attrs = append(d.attrs, dieAttr{attr: attr, form: form, to: to})
+}
+
+// expr adds an expression, such as the place of a variable. If symbol is not
+// "", the 8 bytes behind the first one are its address.
+func (d *die) expr(attr uint64, expr []byte, symbol string) {
+	d.attrs = append(d.attrs, dieAttr{attr: attr, form: dwFormExprloc, expr: expr, str: symbol})
 }
 
 // string adds a string: in the entry itself if it is no longer than the
@@ -155,7 +168,7 @@ func (w *debugWriter) stringAt(sec dwarfSec, s string) debugPlace {
 func (w *debugWriter) write(d *die) {
 	info := &w.secs[dwarfInfo]
 	d.at = uint32(len(info.data))
-	key := binary.AppendUvarint(nil, d.tag)
+	key := binary.AppendUvarint(w.key[:0], d.tag)
 	if len(d.children) > 0 {
 		key = append(key, 1)
 	} else {
@@ -164,6 +177,7 @@ func (w *debugWriter) write(d *die) {
 	for _, a := range d.attrs {
 		key = binary.AppendUvarint(binary.AppendUvarint(key, a.attr), a.form)
 	}
+	w.key = key
 	code, ok := w.abbrevs[string(key)]
 	if !ok {
 		code = uint64(len(w.abbrevs) + 1)
@@ -185,6 +199,8 @@ func (w *debugWriter) write(d *die) {
 			info.u32(uint32(a.num))
 		case dwFormUdata:
 			info.uleb(a.num)
+		case dwFormSdata:
+			info.sleb(int64(a.num))
 		case dwFormString:
 			info.str(a.str)
 		case dwFormStrp:
@@ -196,6 +212,9 @@ func (w *debugWriter) write(d *die) {
 			info.u32(0)
 		case dwFormExprloc:
 			info.uleb(uint64(len(a.expr)))
+			if a.str != "" {
+				info.relas = append(info.relas, debugRela{uint64(len(info.data)) + 1, debugPlace{symbol: a.str}})
+			}
 			info.byte(a.expr...)
 		default:
 			panic("debugWriter: a form that is not written")
@@ -234,9 +253,10 @@ func (w *debugWriter) dir(name string) uint64 {
 	return n
 }
 
-// debugSections makes the debug sections of a file whose sections of code are
-// codes.
-func debugSections(unit *unitDebug, codes []*codeBuilder) []*debugOut {
+// debugSections makes the debug sections of irp, whose sections of code are
+// codes. used are the variables whose address it takes.
+func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) []*debugOut {
+	unit := irp.Debug
 	w := &debugWriter{abbrevs: map[string]uint64{}, files: map[string]uint64{}, dirs: map[string]uint64{}}
 	for i := range w.secs {
 		w.secs[i].sec = dwarfSec(i)
@@ -259,13 +279,13 @@ func debugSections(unit *unitDebug, codes []*codeBuilder) []*debugOut {
 	cu.string(dwAtCompDir, dir)
 	w.ranges(cu, codes)
 	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
-	for i, cb := range codes {
-		for _, fn := range cb.funcs {
-			if fn.fn.Debug != nil {
-				w.function(cu, i, fn)
-			}
-		}
+	w.types = debugTypes{unit: unit, defs: irp.StructDefs}
+	w.types.open(cu, nil, nil)
+	w.fileVars(cu, irp.Globals, used)
+	for _, ct := range unit.types.own {
+		w.types.of(ct) // also if only its constants are used
 	}
+	w.functions(cu, codes)
 	w.lines(codes)
 	if targetSystem.format != formatMachO {
 		w.frames(codes) // there it is in __eh_frame, also without -g
@@ -354,11 +374,47 @@ func (w *debugWriter) ranges(cu *die, codes []*codeBuilder) {
 	end()
 }
 
-// function adds the entry of a function in the section of code sec.
-func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
-	d, said := cu.child(dwTagSubprogram), fn.fn.Debug
+// placedFunc is a function in the section of code sec.
+type placedFunc struct {
+	codeFunc
+	sec int
+}
+
+// functions adds the entries of the functions. That of a nested one is in the
+// block that it is in: a debugger looks there for the names that it does not
+// declare itself.
+func (w *debugWriter) functions(cu *die, codes []*codeBuilder) {
+	var fns, nested []placedFunc
+	w.nested = map[string]placedFunc{}
+	for i, cb := range codes {
+		for _, fn := range cb.funcs {
+			switch {
+			case fn.fn.Debug == nil:
+			case fn.fn.nest != nil && fn.fn.nest.parent != nil:
+				nested = append(nested, placedFunc{fn, i})
+				w.nested[fn.fn.Debug.made] = placedFunc{fn, i}
+			default:
+				fns = append(fns, placedFunc{fn, i})
+			}
+		}
+	}
+	for _, fn := range fns {
+		w.function(cu, fn)
+	}
+	for _, fn := range nested {
+		if name := fn.fn.Debug.made; w.nested[name].fn != nil { // its block has no code
+			delete(w.nested, name)
+			w.function(cu, fn)
+		}
+	}
+}
+
+// function adds the entry of a function to parent.
+func (w *debugWriter) function(parent *die, fn placedFunc) {
+	sec := fn.sec
+	d, said := parent.child(dwTagSubprogram), fn.fn.Debug
 	d.string(dwAtName, said.name)
-	if fn.fn.Name != said.made {
+	if fn.fn.Name != said.made && !fn.fn.IsStatic {
 		// Only then, as with gcc: gdb knows the function by this name alone.
 		d.string(dwAtLinkageName, symbolName(fn.fn.Name))
 	}
@@ -369,6 +425,28 @@ func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
 	}
 	d.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(fn.start) * 4})
 	d.num(dwAtHighPC, dwFormData4, uint64(fn.end-fn.start)*4)
+	d.expr(dwAtFrameBase, dwBreg(unwindRegX29, 0), "") // not the register itself: gdb compares it with what a static link says
+	if said.chained {
+		// The frame base of the function around it.
+		d.expr(dwAtStaticLink, append(dwFrameVar(said.chain), dwOpDeref), "")
+	}
+	t := &w.types
+	outer, vlas := t.fn, t.vlas
+	t.fn, t.vlas, said.outer = said, 0, outer
+	t.open(d, said.body, said.params)
+	if !said.typ.NoProto {
+		d.flag(dwAtPrototyped)
+	}
+	w.types.ref(d, said.typ.Ret)
+	for _, p := range said.params {
+		w.variable(d, dwTagFormalParameter, p)
+	}
+	if said.typ.Variadic {
+		d.child(dwTagUnspecifiedParameters)
+	}
+	w.block(d, sec, said.body)
+	t.close()
+	t.fn, t.vlas = outer, vlas
 }
 
 // The parameters of the program of lines, as gcc's assembler has them.
