@@ -91,7 +91,7 @@ int main(void)
     int given[2] = { 7, 8 };
     long sum = scalars(1, 'x', -4, -2, 65535, 1.5f, 2.5, BLUE, OFF);
     sum += arrays(w, 2, given);
-    sum += blocks(3);
+    sum += blocks(each - 1);
     sum += oldstyle('a', 1.5f);
     return sum + LIMIT + each + weak + tentative[1] + table[1] + renamed + (unknown != 0) == 0;
 }

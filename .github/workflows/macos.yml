@@ -111,11 +111,13 @@ jobs:
           path: ${{ runner.temp }}/apple-inputs
           if-no-files-found: warn
       # The log of all tests is long, and readers of it show its end: the
-      # first 60 lines of each.
+      # first 60 lines of each. So with what lldb cannot do, of which a test
+      # makes a note.
       - name: What the failed tests said
-        if: failure()
+        if: always()
         run: |
           [ -f "$RUNNER_TEMP/tests.log" ] || exit 0
+          grep -A 40 'a limit of lldb: ' "$RUNNER_TEMP/tests.log" || true
           awk 'NR == FNR { if ($1 " " $2 == "--- FAIL:") failed[$3] = 1; next }
                /^=== RUN/ { show = $3 in failed ? 60 : 0 }
                /^ *--- / { show = / FAIL: / }

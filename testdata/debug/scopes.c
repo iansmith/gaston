@@ -11,7 +11,9 @@ int total = 8;
 int target = 9;
 #ifdef __APPLE__ /* has no aliases */
 int alias = 9;
+#ifndef LAST /* the test may say otherwise */
 #define LAST __attribute__((section("__TEXT,__last")))
+#endif
 #else
 extern int alias __attribute__((alias("target")));
 #define LAST __attribute__((section(".text.last")))

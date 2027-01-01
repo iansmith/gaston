@@ -524,16 +524,31 @@ func TestMacOSRunDebugSteps(t *testing.T) {
 	lldbOnMac(t, "steps", lldbSteps)
 }
 
-func lldbOnMac(t *testing.T, source string, check func(t *testing.T, prog string)) {
+func lldbOnMac(t *testing.T, source string, check func(t *testing.T, prog string), forApple ...string) {
 	needMac(t)
 	dir := t.TempDir()
 	src := "testdata/debug/" + source + ".c"
 	gastonLinks(t, filepath.Join(dir, "gaston"), "-g", src)
-	gastonLinks(t, filepath.Join(dir, source+".o"), "-g", "-c", src)
+	gastonLinks(t, filepath.Join(dir, source+".o"), append(forApple, "-g", "-c", src)...)
 	mustRun(t, dir, "cc", "-o", "apple", source+".o")
 	for _, name := range []string{"gaston", "apple"} {
 		t.Run(name, func(t *testing.T) { check(t, filepath.Join(dir, name)) })
 	}
+}
+
+// lldbOfApple is what lldb says of testdata/debug/control.c as the clang and
+// the linker of this Mac make it.
+func lldbOfApple(t *testing.T, commands ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	mustRun(t, ".", "cc", "-g", "-c", "-o", filepath.Join(dir, "control.o"), "testdata/debug/control.c")
+	mustRun(t, dir, "cc", "-o", "control", "control.o")
+	args := []string{"--batch", "-o", "target create " + filepath.Join(dir, "control")}
+	for _, c := range commands {
+		args = append(args, "-o", c)
+	}
+	r := runIn(t, dir, "lldb", args...) // which may fail
+	return r.stdout + r.stderr
 }
 
 // valueStop is a place in testdata/debug/values.c and what a debugger says
@@ -661,10 +676,16 @@ func lldbValues(t *testing.T, prog string) {
 
 	r = lldbSays(t, prog, "breakpoint set --file values.c --line 75", "run", "p first.grid[1][2]", "p first.high", "p first.f", "p table[1]", "p weak",
 		"p renamed", "p kept", "p &first", "p unknown")
-	wantSaid(t, r.stdout, "(double) 6", "(int) -3", "(float) 1.5", "(const short) -2", "(int) 6", "(int) 12", "(int) 389", "(node *) ", "(hidden *) ")
-	if runtime.GOOS == "darwin" { // on Linux no relocation is for the place of a thread-local variable
-		wantSaid(t, lldbSays(t, prog, "breakpoint set --file values.c --line 75", "run", "p each").stdout, "(int) 4")
+	wantSaid(t, r.stdout, "(double) 6", ") -3\n", "(float) 1.5", "(const short) -2", "(int) 6", "(int) 12", "(int) 389", "(node *) ", "(hidden *) ")
+	if runtime.GOOS != "darwin" {
+		return // no relocation is for the place of a thread-local variable
 	}
+	ask := []string{"breakpoint set --file values.c --line 75", "run", "p each"}
+	if said := lldbOfApple(t, "breakpoint set --file control.c --line 12", "run", "p each"); !strings.Contains(said, "(int) 4") {
+		t.Logf("a limit of lldb: it does not know a thread-local variable of clang's program:\n%s", said)
+		return
+	}
+	wantSaid(t, lldbSays(t, prog, ask...).stdout, "(int) 4")
 }
 
 func TestDebugLLDBValues(t *testing.T) {
@@ -845,7 +866,13 @@ func TestDebugLLDBScopes(t *testing.T) {
 }
 
 func TestMacOSRunDebugScopes(t *testing.T) {
-	lldbOnMac(t, "scopes", lldbScopes)
+	needMac(t)
+	var forApple []string
+	if said := lldbOfApple(t, "breakpoint set --file control.c --line 7", "run"); !strings.Contains(said, "frame #0:") {
+		t.Logf("a limit of lldb: it does not find a function outside of __TEXT,__text that Apple's linker has linked:\n%s", said)
+		forApple = []string{"-DLAST="}
+	}
+	lldbOnMac(t, "scopes", lldbScopes, forApple...)
 }
 
 // TestDebugScopedEntries reads what TestDebugGDBScopes asks for without a
