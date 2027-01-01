@@ -48,9 +48,11 @@ import (
 // replaces it and the definition is the first thing of its section in a file
 // that does not say that. A label at the same address is not enough: the
 // definition must occupy a place other than offset 0. When a weak definition
-// would begin a section, the writer puts padding of at least 4 bytes, and of
-// the section's alignment, before it (GAST-185). A file that says
-// .subsections_via_symbols needs none of this.
+// would begin a section, the writer puts padding before it so that the first
+// contents stay as aligned as they were at offset 0: at least 4 bytes for
+// code, at least 8 for other sections, then a multiple of the section's
+// alignment (GAST-185). A file that says .subsections_via_symbols needs
+// none of this.
 
 // Numbers of the Mach-O format (<mach-o/loader.h>, <mach-o/nlist.h>,
 // <mach-o/arm64/reloc.h>).
@@ -936,13 +938,29 @@ func (t *machoThreadVars) add(v *machoSym) *machoSym {
 	return init
 }
 
+// machoWeakPad is the padding put before a weak definition that would begin
+// sec. Code needs 4 bytes; other contents that sat at 0 may need 8, as a
+// .quad does. The pad is then a multiple of the section's alignment.
+func machoWeakPad(align int, flags uint32) uint64 {
+	a := uint64(max(align, 1))
+	min := uint64(8)
+	if flags&(machoSecPure|machoSecHasCode) != 0 {
+		min = 4
+	}
+	pad := max(a, min)
+	if pad%a != 0 {
+		pad = alignUp64(pad, a)
+	}
+	return pad
+}
+
 // machoPadWeakFirst puts padding before a weak definition that would begin
-// its section. The padding is as many bytes as the section is aligned to, and
-// at least 4, so that later places keep their alignment. A label at offset 0
-// would not do: Apple's linker still sees the weak definition as the first
-// thing of the section. Code is filled with a trap, other bytes with zeroes;
-// a section of zeroes that the file does not hold only grows. A C definition
-// is weak in the ELF symbol; one of assembly is weak in the notes.
+// its section, so that the first contents keep the alignment they had at
+// offset 0. A label at offset 0 would not do: Apple's linker still sees the
+// weak definition as the first thing of the section. Code is filled with a
+// trap, other bytes with zeroes; a section of zeroes that the file does not
+// hold only grows. A C definition is weak in the ELF symbol; one of assembly
+// is weak in the notes.
 func machoPadWeakFirst(elfSyms []elf.Symbol, f *elf.File, parts [][]machoPart, notes *machoNotes) {
 	at := func(i int, off uint64) (*machoSection, uint64, bool) {
 		if i < 0 || i >= len(parts) {
@@ -977,14 +995,7 @@ func machoPadWeakFirst(elfSyms []elf.Symbol, f *elf.File, parts [][]machoPart, n
 		}
 	}
 	for sec := range need {
-		// At least 4 bytes: an instruction is 4, and a word of data that
-		// sat at 0 must stay aligned when the section itself is aligned
-		// to 1, as a line of assembly may leave it.
-		align := max(sec.align, 1)
-		pad := uint64(max(align, 4))
-		if pad%uint64(align) != 0 {
-			pad = alignUp64(pad, uint64(align))
-		}
+		pad := machoWeakPad(sec.align, sec.flags)
 		if sec.data != nil {
 			sec.data = append(machoPadBytes(sec, int(pad)), sec.data...)
 		}

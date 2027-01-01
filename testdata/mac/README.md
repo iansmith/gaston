@@ -92,7 +92,8 @@ the same programs linked by gaston.
   `TestMacOSWeakFirstObject` reads a file whose first function is weak, and
   the same for a weak variable, for zeroes, for constants, for a constant
   that holds an address, and for a named section: no weak definition is at
-  offset 0. `TestMacOSWeakFirstLink` links each with gaston's linker.
+  offset 0. A weak `.quad` that is first of an assembly section stays
+  8-aligned. `TestMacOSWeakFirstLink` links each with gaston's linker.
 - On a Mac, the tests named `TestMacOSRun...` compile with gaston, link with
   `cc`, run, and compare with what clang's program prints: `hello.c` (the first
   program, M1 of #144), every program of `TestMacOSCallInterop` and the random
@@ -173,9 +174,10 @@ only assembly asks for.
     on as well, and names the symbol before it: the program then has the
     address of that symbol. gaston refuses it.
   - A weak definition that would begin its section, in a file that does
-    not say `.subsections_via_symbols`, is written after padding of at
-    least 4 bytes, so that Apple's linker can replace it (#185). clang
-    leaves the definition at the start of the section.
+    not say `.subsections_via_symbols`, is written after padding that
+    keeps the first contents as aligned as they were (at least 4 bytes
+    for code, at least 8 otherwise), so that Apple's linker can replace
+    it (#185). clang leaves the definition at the start of the section.
 
   And one case in which two clangs differ: the difference of a symbol that
   is set to a label and another symbol in what the same symbol begins

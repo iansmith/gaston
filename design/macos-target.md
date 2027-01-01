@@ -99,10 +99,11 @@ compiler asks there and does not know the systems itself.
   Switching C objects to subsections would need every such reference as a
   relocation, which this ticket does not do. A label at the same address
   as the weak definition is not enough. When a weak definition would begin
-  a section, the writer puts padding of at least 4 bytes, and of the
-  section's alignment, before it. The same rule applies to an object of
-  assembly that does not say `.subsections_via_symbols`. Files that do say
-  it are left as they are.
+  a section, the writer puts padding before it so that the first contents
+  stay as aligned as they were at offset 0: at least 4 bytes for code, at
+  least 8 for other sections, then a multiple of the section's alignment.
+  The same rule applies to an object of assembly that does not say
+  `.subsections_via_symbols`. Files that do say it are left as they are.
 - **Linux output is checked separately.** The object files, messages
   and exit statuses in the `cmd/hostcheck` corpus stayed byte-identical.
 

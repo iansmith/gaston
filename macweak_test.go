@@ -15,10 +15,10 @@ import (
 // Apple's linker counts a weak definition twice when another file replaces
 // it and the definition is the first thing of its section in a file that
 // does not say MH_SUBSECTIONS_VIA_SYMBOLS. gaston's C objects do not say
-// that. The writer puts padding of the section's alignment before such a
-// definition. On any host the tests read the object file. On a Mac they
-// link with cc and with gaston, and the program calls the other file's
-// definition.
+// that. The writer puts padding before such a definition, enough that the
+// first contents keep the alignment they had at offset 0. On any host the
+// tests read the object file. On a Mac they link with cc and with gaston,
+// and the program calls the other file's definition.
 
 // macWeakKinds is a C file whose first definition of a section is weak, with
 // another file that defines the same name, a main that uses it, and what
@@ -193,6 +193,52 @@ _wv:
 		}
 		if at0 := macWeakFirst(t, f); len(at0) > 0 {
 			t.Errorf("a weak definition begins its section: %s", strings.Join(at0, ", "))
+		}
+	})
+
+	t.Run("assembly .quad", func(t *testing.T) {
+		dir := tree(t, map[string]string{"weak.s": `
+	.data
+	.globl _wq
+	.weak_definition _wq
+_wq:
+	.quad 1
+`})
+		obj := filepath.Join(dir, "weak.o")
+		r := runIn(t, dir, bin, macTarget, "-c", "-o", obj, "weak.s")
+		if r.status != 0 || r.stderr != "" {
+			t.Fatalf("assembling: status %d\n%s", r.status, r.stderr)
+		}
+		data, err := os.ReadFile(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := macho.NewFile(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at0 := macWeakFirst(t, f); len(at0) > 0 {
+			t.Errorf("a weak definition begins its section: %s", strings.Join(at0, ", "))
+		}
+		found := false
+		for _, s := range f.Symtab.Syms {
+			if s.Name != "_wq" {
+				continue
+			}
+			found = true
+			off, ok := macSymOff(f, s)
+			if !ok {
+				t.Fatal("_wq is in no section")
+			}
+			if off%8 != 0 {
+				t.Errorf("_wq is at offset %#x, which is not aligned to 8", off)
+			}
+			if off < 8 {
+				t.Errorf("_wq is at offset %#x, want at least 8 bytes of padding", off)
+			}
+		}
+		if !found {
+			t.Error("no _wq")
 		}
 	})
 

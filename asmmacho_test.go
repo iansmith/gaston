@@ -30,7 +30,8 @@ import (
 // is. Where a weak definition would begin its section and the file does not
 // say .subsections_via_symbols, gaston's object has padding before that
 // definition (#185); the comparison with clang allows that difference, and
-// the digest of the table is still clang's.
+// the digest of the table is still clang's. Where this host has no clang,
+// gaston's digest of those padded objects is kept beside the table.
 //
 // One field is left out of every comparison: the version of the SDK in
 // LC_BUILD_VERSION. clang has none to say where there is no SDK, and gaston
@@ -299,11 +300,7 @@ func macAsmWeakPadAgrees(got, want []byte) bool {
 			}
 			continue
 		}
-		align := uint64(1) << ws.Align
-		pad := max(align, 4)
-		if pad%align != 0 {
-			pad = (pad + align - 1) &^ (align - 1)
-		}
+		pad := machoWeakPad(1<<ws.Align, ws.Flags)
 		if gs.Size != ws.Size+pad {
 			return false
 		}
@@ -381,6 +378,16 @@ func macAsmWeakPadAgrees(got, want []byte) bool {
 		}
 	}
 	return true
+}
+
+// macAsmGastonWeakPad is the SHA-256 of gaston's object, with the version of
+// the SDK cleared, for a line of objects.txt whose clang 18 digest differs
+// because a weak definition that began its section is written after padding
+// (#185). TestMacOSAsmObjects uses it where this host has no clang.
+var macAsmGastonWeakPad = map[string]string{
+	".weak_definition _w | _w: ret | .weak_def_can_be_hidden _h | .globl _h | _h: ret | .alt_entry _a | _a: ret | .desc _f, 0x10 | _f: ret | .symbol_resolver _s | .globl _s | _s: ret": "553d98011bb9860e727cca3cc49f17993ae9274bce3644a987d5b3784019d1ac",
+	".globl _f | .weak_definition _f | _f: ret | .data | .globl _v | .weak_definition _v | _v: .long 1":                                                                                 "d882aa2e162579fb404272faceccc2daa144c624a11b10da29b14db235e4d4d0",
+	".globl _w | .weak_definition _w | _w: ret | .globl _s | _s: ret | _l: ret | _g: bl _w | bl _s | bl _l | adr x0, _w | b.eq _w | cbz x0, _s | ldr x0, _s":                            "60caf1b674dfcd91a4050f70a3fba431239b430e01730b1f90dec4ea00fef54a",
 }
 
 // ── gaston and clang ────────────────────────────────────────────────────────
@@ -568,12 +575,14 @@ func TestMacOSAsmObjects(t *testing.T) {
 					if sum := fmt.Sprintf("%x", sha256.Sum256(macAsmNormal(got))); sum != c.result {
 						if clang == "18" {
 							want, _ = macAsmClang(t, file)
-						}
-						if want != nil {
-							macAsmSame(t, "the object file", got, want)
-						}
-						if want == nil || !macAsmWeakPadAgrees(got, want) {
-							t.Errorf("the object file is not the one of clang 18: its SHA-256 is %s, want %s", sum, c.result)
+							if want != nil {
+								macAsmSame(t, "the object file", got, want)
+							}
+							if want == nil || !macAsmWeakPadAgrees(got, want) {
+								t.Errorf("the object file is not the one of clang 18: its SHA-256 is %s, want %s", sum, c.result)
+							}
+						} else if macAsmGastonWeakPad[c.text] != sum {
+							t.Errorf("the object file is not the one of clang 18, with padding of #185 if a weak definition began a section: its SHA-256 is %s, want %s", sum, c.result)
 						}
 					}
 				}
