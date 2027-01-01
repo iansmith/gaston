@@ -289,10 +289,8 @@ func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) [
 	w.types = debugTypes{unit: unit, defs: irp.StructDefs}
 	w.types.open(cu, nil, nil)
 	w.fileVars(cu, irp.Globals, used)
-	if !debugBrief {
-		for _, ct := range unit.types.own {
-			w.types.of(ct) // also if only its constants are used
-		}
+	for _, ct := range unit.types.own {
+		w.types.of(ct) // also if only its constants are used
 	}
 	w.functions(cu, codes)
 	w.lines(codes)

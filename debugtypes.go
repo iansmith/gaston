@@ -416,7 +416,7 @@ func (d *die) typ(to *debugType) {
 
 // of returns the entry for ct.
 func (t *debugTypes) of(ct *CType) *debugType {
-	if ct == nil {
+	if ct == nil || debugBrief {
 		return nil
 	}
 	for i := range t.scopes {
@@ -794,9 +794,7 @@ func (w *debugWriter) variable(parent *die, tag uint64, v *debugVar) {
 		d.num(dwAtDeclFile, dwFormUdata, w.file(v.decl.file))
 		d.num(dwAtDeclLine, dwFormUdata, uint64(v.decl.line))
 	}
-	if !debugBrief {
-		w.types.ref(d, v.ct)
-	}
+	w.types.ref(d, v.ct)
 	g := v.global
 	if v.other {
 		if g = w.globals[v.made]; g == nil {

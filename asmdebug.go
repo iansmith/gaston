@@ -22,9 +22,9 @@ type asmDebug struct {
 	rows []asmLine
 	// own says that the text has .loc, or .file with a number: the lines are
 	// those that it says, and no others.
-	own         bool
-	next        *lineRow // of the .loc that the next instruction is of
-	noStatement bool     // what the last .loc said, which holds for the next
+	own     bool
+	loc     lineRow // of the last .loc
+	pending bool    // and the next instruction is of it
 }
 
 // asmLine is a row of the table of lines, and the place that it is of.
@@ -46,9 +46,9 @@ func (a *assembler) noteLine() {
 	case !d.own:
 		file, line := a.at.shown().line()
 		d.rows = append(d.rows, asmLine{a.loc(), lineRow{file: d.w.file(file), line: line}})
-	case d.next != nil:
-		d.rows = append(d.rows, asmLine{a.loc(), *d.next})
-		d.next = nil
+	case d.pending:
+		d.rows = append(d.rows, asmLine{a.loc(), d.loc})
+		d.pending = false
 	}
 }
 
@@ -117,7 +117,7 @@ func (a *assembler) lineIs(row lineRow, now bool) *asmError {
 	// One that no instruction came after has a row all the same: it may be
 	// the place to stop, and the one after it not.
 	a.noteLine()
-	if d.next, d.noStatement = &row, row.noStatement; now {
+	if d.loc, d.pending = row, true; now {
 		a.noteLine()
 	}
 	return nil
@@ -127,12 +127,11 @@ func (a *assembler) lineIs(row lineRow, now bool) *asmError {
 
 // debugSection returns the debug section of that kind, nil if there is none.
 func (a *assembler) debugSection(kind dwarfSec) *asmSection {
-	i := slices.IndexFunc(a.sections, func(s *asmSection) bool {
-		if a.mac != nil {
-			return s.mac.seg == machoDwarfSegment && s.mac.name == kind.String()
-		}
-		return s.name == kind.elfName()
-	})
+	name := kind.elfName()
+	if a.mac != nil {
+		name = machoDwarfSegment + "," + kind.String()
+	}
+	i := slices.IndexFunc(a.sections, func(s *asmSection) bool { return s.name == name })
 	if i < 0 {
 		return nil
 	}
@@ -143,17 +142,15 @@ func (a *assembler) debugSection(kind dwarfSec) *asmSection {
 func (a *assembler) makeDebug() {
 	d, w := a.debug, a.debug.w
 	has := func(kind dwarfSec) bool { s := a.debugSection(kind); return s != nil && s.size > 0 }
+	made := has(dwarfInfo)
+	if has(dwarfLine) || made && !d.own {
+		return // the text has it all
+	}
 	seqs := a.lineSequences()
-	switch {
-	case has(dwarfLine):
-		return // the text has made it all
-	case has(dwarfInfo):
-		if !d.own {
+	if !made {
+		if len(seqs) == 0 {
 			return
 		}
-	case len(seqs) == 0:
-		return
-	default:
 		var spans []debugSpan
 		for i, sec := range a.sections {
 			if sec.code {
@@ -233,12 +230,14 @@ func (a *assembler) debugFunctions(cu *die) {
 		if s.kind != asmLabelSym || !s.loc.frag.sec.code {
 			continue
 		}
-		at := debugPlace{code: slices.Index(a.sections, s.loc.frag.sec), off: s.loc.address()}
+		at := func() debugPlace {
+			return debugPlace{code: slices.Index(a.sections, s.loc.frag.sec), off: s.loc.address()}
+		}
 		if a.mac != nil {
 			if !s.isLocalName() && s.pos.src != nil { // and the text has it
 				label := cu.child(dwTagLabel)
 				label.string(dwAtName, strings.TrimPrefix(s.name, "_"))
-				label.place(dwAtLowPC, dwFormAddr, at)
+				label.place(dwAtLowPC, dwFormAddr, at())
 			}
 			continue
 		}
@@ -258,7 +257,7 @@ func (a *assembler) debugFunctions(cu *die) {
 			fn.flag(dwAtExternal)
 		}
 		fn.entry(dwAtType, unknown)
-		fn.span(debugSpan{at, uint64(size.n)})
+		fn.span(debugSpan{at(), uint64(size.n)})
 	}
 	if unknown != nil {
 		cu.children = append(cu.children, unknown)
@@ -291,18 +290,15 @@ func (a *assembler) addDebug(outs []*debugOut) {
 }
 
 func (a *assembler) newDebugSection(kind dwarfSec) *asmSection {
-	sec := a.newSection(kind.elfName())
-	sec.typ = elf.SHT_PROGBITS
-	if kind == dwarfStr || kind == dwarfLineStr {
+	var sec *asmSection
+	if a.mac != nil {
+		sec = a.macSection(machoSectionKind{seg: machoDwarfSegment, name: kind.String(), flags: machoSecAttrDebug})
+		sec.began = true // without the label that begin gives it
+		a.mac.began = append(a.mac.began, sec)
+	} else if sec = a.newSection(kind.elfName()); kind == dwarfStr || kind == dwarfLineStr {
 		sec.flags, sec.entsize = elf.SHF_MERGE|elf.SHF_STRINGS, 1
 	}
-	if a.mac != nil {
-		m := machoSectionKind{seg: machoDwarfSegment, name: kind.String(), flags: machoSecAttrDebug}
-		sec.name = m.String()
-		sec.setMac(m)
-		sec.began = true
-		a.mac.began = append(a.mac.began, sec)
-	}
+	sec.typ = elf.SHT_PROGBITS
 	sec.out = &relSection{name: sec.name, typ: sec.typ, flags: sec.flags, align: 1, entsize: sec.entsize}
 	return sec
 }

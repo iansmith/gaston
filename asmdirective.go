@@ -1517,7 +1517,7 @@ func (a *assembler) directiveLoc(s *asmScanner) *asmError {
 	now := false
 	row := lineRow{file: uint64(n[0]), line: int(n[1]), column: int(n[2])}
 	if a.debug != nil {
-		row.noStatement = a.debug.noStatement
+		row.noStatement = a.debug.loc.noStatement
 	}
 	for s.peek() != 0 {
 		at := s.pos
