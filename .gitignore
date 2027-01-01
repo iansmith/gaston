@@ -41,3 +41,6 @@ CLAUDE.local.md
 # What the tools of a Mac made, for the tests of the linker for macOS
 # (testdata/mac/README.md).
 !testdata/mac/ld/apple/**
+
+# SpannerCG local graph cache — machine-specific, not for git
+.spannercg/
