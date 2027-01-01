@@ -189,8 +189,6 @@ func (w *debugWriter) write(d *die) {
 			info.str(a.str)
 		case dwFormStrp:
 			info.place(w.stringAt(dwarfStr, a.str))
-		case dwFormLineStrp:
-			info.place(w.stringAt(dwarfLineStr, a.str))
 		case dwFormAddr, dwFormSecOffset:
 			info.place(a.to)
 		case dwFormRef4:
@@ -255,7 +253,10 @@ func debugSections(unit *unitDebug, codes []*codeBuilder) []*debugOut {
 	cu := &die{tag: dwTagCompileUnit}
 	cu.string(dwAtProducer, "gaston "+version())
 	cu.num(dwAtLanguage, dwFormData1, dwarfLanguage())
-	cu.attrs = append(cu.attrs, dieAttr{attr: dwAtName, form: dwFormLineStrp, str: name}, dieAttr{attr: dwAtCompDir, form: dwFormLineStrp, str: dir})
+	// Not in the strings of the table of lines, where gcc has these two:
+	// Apple's linker does not know that form, and crashes for want of a name.
+	cu.string(dwAtName, name)
+	cu.string(dwAtCompDir, dir)
 	w.ranges(cu, codes)
 	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
 	for i, cb := range codes {
