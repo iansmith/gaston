@@ -80,9 +80,11 @@ func (im *macImage) resolve(s *macSection, r *macReloc) (ref macRef, value uint6
 // the program still, as
 // code that nothing calls, and its entry stays the entry of that code: with
 // the address of the definition that is called, the entry would describe that
-// one, with the length and the frame of this.
+// one, with the length and the frame of this. A variable is another thing: the
+// program uses the one that is called for, and so does a debugger.
 func (im *macImage) named(s *macSection, r *macReloc, sym *macSymbol) (macRef, error) {
-	if (s.is(machoEHFrame) || s.debug()) && r.kind == machoRelUnsigned && sym.kind == macDefined {
+	own := s.is(machoEHFrame) || s.debug() && sym.sect != nil && sym.sect.code()
+	if own && r.kind == machoRelUnsigned && sym.kind == macDefined {
 		return macRef{sym: sym}, nil
 	}
 	return im.target(sym)

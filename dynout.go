@@ -1347,13 +1347,10 @@ func (l *dynLinker) write() error {
 	}
 	var debug []*outDebug
 	if !l.noDebug {
-		var err error
-		if debug, err = joinDebug(l.objs, func(obj *objFile, i int) (uint64, bool) {
+		debug = joinDebug(l.objs, func(obj *objFile, i int) (uint64, bool) {
 			s := l.bySym[obj][i]
 			return l.addr(s), s != nil && s.here()
-		}); err != nil {
-			return err
-		}
+		})
 	}
 	tail, shoff, shnum, shstrndx := fileTail(headers, names, debug, symbols, fileEnd)
 

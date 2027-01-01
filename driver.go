@@ -355,6 +355,8 @@ func (o *options) relocatableLink() error {
 	switch {
 	case o.strip:
 		return errors.New("-r with -s: not supported: the object would lose the symbols that the next link needs")
+	case o.stripDebug:
+		return errors.New("-r with -S: not supported: the object keeps every section")
 	case o.mapFile != "":
 		return errors.New("-r with -Map: not supported: the map is of a program")
 	case o.arMode || o.asmMode || o.preprocFile:

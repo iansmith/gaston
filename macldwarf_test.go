@@ -78,6 +78,39 @@ func TestMacOSDebugSections(t *testing.T) {
 	}
 }
 
+// TestMacOSDebugWeak: of two definitions of a variable a debugger is shown the
+// one that the program uses, in both files, and of two functions each.
+func TestMacOSDebugWeak(t *testing.T) {
+	llvmTool(t, "clang")
+	dir := t.TempDir()
+	var objs []string
+	for name, src := range map[string]string{
+		"a": "__attribute__((weak)) int first = 2, level = 1; __attribute__((weak)) int get(void) { return level + first; } int main(void) { return get() - 5; }",
+		"b": "int level = 5; int get(void) { return level; }",
+	} {
+		c := filepath.Join(dir, name+".c")
+		if err := os.WriteFile(c, []byte(src), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		clangMachO(t, c, c+".o", "-gdwarf-4") // a later one has a table of addresses
+		objs = append(objs, c+".o")
+	}
+	slices.Sort(objs)
+	_, data := linkForTest(t, macLinkOptions{entry: "_main", warn: t.Errorf}, objs...)
+	got := machoDebugLines(t, data)
+	count := func(line string) (n int) {
+		for _, s := range got {
+			if strings.HasPrefix(s, line) {
+				n++
+			}
+		}
+		return n
+	}
+	if count("  variable level at level+0") != 2 || count("  variable first at first+0") != 1 || count("  function get at get+0") != 1 || count("  function get at ") != 2 {
+		t.Errorf("the debug information is\n%s", strings.Join(got, "\n"))
+	}
+}
+
 // TestMacOSDebugDamaged cuts and changes debug information at every byte: the
 // link says that it leaves it out, or takes it, and never fails or panics.
 func TestMacOSDebugDamaged(t *testing.T) {

@@ -221,7 +221,7 @@ func (im *macImage) unwindGaps(obj *macObject, entries map[*macSection][]*macUnw
 	u := &im.unwind
 	for _, s := range obj.sections {
 		in := entries[s]
-		if s.out == nil || len(in) == 0 && s.flags&(machoSecPure|machoSecHasCode) == 0 {
+		if s.out == nil || len(in) == 0 && !s.code() {
 			continue
 		}
 		slices.SortStableFunc(in, func(a, b *macUnwindEntry) int { return cmp.Compare(a.off, b.off) })

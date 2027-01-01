@@ -70,6 +70,7 @@ func (s dwarfSec) String() string { return dwarfSecNames[s] }
 
 // macDebugPart is the debug information of one object.
 type macDebugPart struct {
+	obj  *macObject
 	secs [dwarfSecs]*macSection
 	refs []dwarfOffset
 }
@@ -90,7 +91,7 @@ func (im *macImage) collectDebug() {
 		return
 	}
 	for _, obj := range im.link.objects {
-		part := &macDebugPart{}
+		part := &macDebugPart{obj: obj}
 		for _, s := range obj.sections {
 			if i := slices.Index(dwarfSecNames[:], s.name); i > 0 && s.seg == machoDwarfSegment && s.size > 0 && !s.zerofill() {
 				part.secs[i] = s
@@ -101,7 +102,7 @@ func (im *macImage) collectDebug() {
 		}
 		if err := part.read(); err != nil {
 			if im.opts.warn != nil {
-				im.opts.warn("linker: %s: its debug information is left out: %v", obj.name(), err)
+				im.opts.warn("%s: its debug information is left out: %v", obj.name(), err)
 			}
 			continue
 		}
@@ -140,10 +141,18 @@ func (p *macDebugPart) read() (err error) {
 // relocateDebug sets the addresses in the debug section s of an object file in
 // out, which is its bytes in the program. What is not in the program has the
 // address 0. dyld does not change them when it loads the program elsewhere, and
-// a debugger knows that.
-func (im *macImage) relocateDebug(s *macSection, out []byte) {
+// a debugger knows that. replaced are the variables of the object that the
+// program does not use, by their places.
+func (im *macImage) relocateDebug(s *macSection, out []byte, replaced map[macDebugPlace]*macSymbol) {
 	for i := range s.relocs {
 		r := &s.relocs[i]
+		if r.sym == nil {
+			if sym := replaced[macDebugPlace{r.sect, uint64(r.addend)}]; sym != nil {
+				named := *r
+				named.sect, named.sym, named.addend = nil, sym, 0
+				r = &named
+			}
+		}
 		ref, addr, _, err := im.resolve(s, r)
 		if err != nil || ref.imported() {
 			addr = 0
@@ -156,15 +165,40 @@ func (im *macImage) relocateDebug(s *macSection, out []byte) {
 	}
 }
 
-// joinDebug sets the references between the debug sections, each to the part
-// of its object.
-func (im *macImage) joinDebug() error {
+type macDebugPlace struct {
+	sect *macSection
+	off  uint64
+}
+
+// replaced finds the weak variables of an object that another file's
+// definition replaced. clang refers to them by the place where they are.
+func (im *macImage) replaced(obj *macObject) map[macDebugPlace]*macSymbol {
+	var found map[macDebugPlace]*macSymbol
+	for _, s := range obj.syms {
+		if s.kind != macDefined || !s.global() || s.sect.code() {
+			continue
+		}
+		if g := im.link.globals[s.name]; g != nil && g.def != nil && g.def != s {
+			if found == nil {
+				found = map[macDebugPlace]*macSymbol{}
+			}
+			found[macDebugPlace{s.sect, s.value}] = s
+		}
+	}
+	return found
+}
+
+// joinDebug makes the contents of the debug sections: the addresses, and the
+// references between the sections, each to the part of its object.
+func (im *macImage) joinDebug() {
 	le := binary.LittleEndian
 	for _, p := range im.debug {
 		var out [dwarfSecs][]byte
+		replaced := im.replaced(p.obj)
 		for i, s := range p.secs {
 			if s != nil {
 				out[i] = s.out.data[s.outOff:]
+				im.relocateDebug(s, out[i], replaced)
 			}
 		}
 		for _, r := range p.refs {
@@ -175,12 +209,14 @@ func (im *macImage) joinDebug() error {
 			}
 			v := uint64(le.Uint32(data)) + add
 			if v > math.MaxUint32 {
-				return fmt.Errorf("linker: the debug information of the program is larger than 4 GiB; -Wl,-S leaves it out")
+				if im.opts.warn != nil {
+					im.opts.warn("%s: its debug information is not complete: that of the program is larger than 4 GiB", p.obj.name())
+				}
+				break
 			}
 			le.PutUint32(data, uint32(v))
 		}
 	}
-	return nil
 }
 
 // ── reading ───────────────────────────────────────────────────────────────
@@ -322,6 +358,7 @@ var dwarfSectionOfAttr = map[uint64][2]dwarfSec{
 	0x10: {dwarfLine},                  // stmt_list
 	0x55: {dwarfRnglists, dwarfRanges}, // ranges
 	0x2c: {dwarfRnglists, dwarfRanges}, // start_scope
+	0x79: {dwarfNone},                  // macros, which are left out
 	0x43: {dwarfMacinfo},               // macro_info
 	0x72: {dwarfStrOffs},               // str_offsets_base
 	0x73: {dwarfAddr},                  // addr_base
@@ -483,7 +520,10 @@ func (f *offsetFinder) form(r *dwarfReader, a dwarfAttr) error {
 		f.offset(r, dwarfInfo)
 		r.wide = wide
 	case dwFormSecOffset:
-		to := dwarfSectionOfAttr[a.attr]
+		to, ok := dwarfSectionOfAttr[a.attr]
+		if !ok {
+			return fmt.Errorf("attribute %#x is a distance in a section that is not known", a.attr)
+		}
 		if r.version < 5 && to[1] != dwarfNone {
 			to[0] = to[1]
 		}

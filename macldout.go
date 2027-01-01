@@ -732,8 +732,7 @@ func (im *macImage) fill() error {
 		for _, p := range o.parts {
 			copy(o.data[p.outOff:], p.data)
 			if p.debug() {
-				im.relocateDebug(p, o.data[p.outOff:p.outOff+p.size])
-				continue
+				continue // joinDebug does all of it
 			}
 			if err := im.relocate(p, o.data[p.outOff:p.outOff+p.size]); err != nil {
 				return err
@@ -774,9 +773,7 @@ func (im *macImage) fill() error {
 			im.fixups = append(im.fixups, macFixup{addr: at, target: addr})
 		}
 	}
-	if err := im.joinDebug(); err != nil {
-		return err
-	}
+	im.joinDebug()
 	return im.fillUnwind()
 }
 

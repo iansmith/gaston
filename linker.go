@@ -1335,9 +1335,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 	}
 	var debug []*outDebug
 	if !opts.noDebug {
-		if debug, result = joinDebug(objs, symAddr); result != nil {
-			return result
-		}
+		debug = joinDebug(objs, symAddr)
 	}
 	shTable, shoff, shnum, shstrndx := sectionTable(layout.sections(), debug, symbols, dataFileOff+totalData)
 
