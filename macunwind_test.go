@@ -1724,19 +1724,18 @@ func lldbFrameFunc(line string) string {
 	return ""
 }
 
-// lldbStoppedAtRet reports whether the last stop in lldb's output is at ret.
+// lldbStoppedAtRet reports whether the last instruction lldb marked as
+// current is ret. A later "stop reason" of thread backtrace is not a
+// new stop.
 func lldbStoppedAtRet(out string) bool {
-	stopped := false
+	last := ""
 	for _, line := range strings.Split(out, "\n") {
 		trim := strings.TrimSpace(line)
-		if strings.Contains(trim, "stop reason") {
-			stopped = false
-		}
-		if strings.HasPrefix(trim, "->") && strings.Contains(trim, " ret") {
-			stopped = true
+		if strings.HasPrefix(trim, "->") {
+			last = trim
 		}
 	}
-	return stopped
+	return strings.Contains(last, " ret")
 }
 
 // lldbStopAtRet finds the last ret of the function that is stopped and
@@ -1778,6 +1777,7 @@ lldb-0` + "`fourth" + `:
 ->  0x10000090c <+0>:  sub    sp, sp, #0x140
     0x100000910 <+4>:  stp    x29, x30, [sp]
 (lldb) thread backtrace
+  * thread #1, queue = 'com.apple.main-thread', stop reason = breakpoint 1.1
   * frame #0: 0x000000010000090c lldb-0` + "`fourth" + `
     frame #1: 0x0000000100000af8 lldb-0` + "`third + 44" + `
     frame #2: 0x0000000100000b48 lldb-0` + "`second + 44" + `
