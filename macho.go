@@ -43,6 +43,21 @@ import (
 // (MH_SUBSECTIONS_VIA_SYMBOLS): the code refers to labels in other functions,
 // and to its symbols with a distance, which holds only while a section stays
 // in one piece.
+//
+// Apple's linker (ld-1167.5) counts a weak definition twice when another file
+// replaces it and the definition is the first thing of its section in a file
+// that does not say that. A label at the same address is not enough: the
+// definition must occupy a place other than offset 0. When a weak definition
+// would begin a section, the writer puts padding before it so that the first
+// contents stay as aligned as they were at offset 0: at least 4 bytes for
+// code, at least 8 for other sections, then a multiple of the section's
+// alignment (GAST-185). A file that says .subsections_via_symbols needs
+// none of this. The descriptors of thread-local variables are made after
+// that first padding, so a weak descriptor that would begin
+// __DATA,__thread_vars is padded too. Apple's linker requires that
+// section to be a multiple of 24 bytes, so the pad is one unused
+// descriptor: the bootstrap of the system, and a byte of its own in
+// __thread_bss.
 
 // Numbers of the Mach-O format (<mach-o/loader.h>, <mach-o/nlist.h>,
 // <mach-o/arm64/reloc.h>).
@@ -578,6 +593,12 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 			return nil, err
 		}
 	}
+	// A weak definition that begins its section is moved on by padding, so
+	// that Apple's linker can replace it (GAST-185). Symbols, relocations
+	// and the tables for the unwinder are placed after this.
+	if !notes.subsections {
+		machoPadWeakFirst(elfSyms, f, parts, notes)
+	}
 	// place is where the byte at off of the ELF section i is. The end of a
 	// section, which a label may be at, is in its last part.
 	place := func(i int, off uint64) (*machoSection, uint64, bool) {
@@ -664,6 +685,11 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		vars.sec.size = uint64(len(vars.sec.data))
 		sections = append(sections, vars.sec)
 		syms = append(syms, vars.boot)
+		// They are made after machoPadWeakFirst, so a weak thread-local
+		// that is the first descriptor would begin __thread_vars.
+		if !notes.subsections {
+			machoPadWeakThreadVars(vars.sec, &sections, &syms, vars.boot)
+		}
 	}
 	// What an unwinder needs of the functions of the C code, in the order of
 	// the code (machounwind.go).
@@ -855,6 +881,18 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 			sec.relocs = append(sec.relocs, r)
 		}
 	}
+	// Sections made after machoPadWeakFirst, and any that still have a weak
+	// definition at offset 0, are padded now that their symbols and
+	// relocations are placed. Unwind tables hold no such definition.
+	if !notes.subsections {
+		for _, sec := range sections {
+			if sec.flags&machoSecTypeMask == machoSecTLVVariables {
+				machoPadWeakThreadVars(sec, &sections, &syms, vars.boot)
+				continue
+			}
+			machoPadWeakPlaced(sec, syms)
+		}
+	}
 
 	// The symbol table, in its three groups: the local symbols as they came,
 	// the others by name. An undefined symbol that nothing names is left out.
@@ -920,6 +958,186 @@ func (t *machoThreadVars) add(v *machoSym) *machoSym {
 		machoReloc{addr: at + 16, sym: init, length: 3, typ: machoRelUnsigned})
 	v.sect, v.value = t.sec, uint64(at)
 	return init
+}
+
+// machoWeakPad is the padding put before a weak definition that would begin
+// sec. Code needs 4 bytes; other contents that sat at 0 may need 8, as a
+// .quad does. The pad is then a multiple of the section's alignment.
+func machoWeakPad(align int, flags uint32) uint64 {
+	a := uint64(max(align, 1))
+	min := uint64(8)
+	if flags&(machoSecPure|machoSecHasCode) != 0 {
+		min = 4
+	}
+	pad := max(a, min)
+	if pad%a != 0 {
+		pad = alignUp64(pad, a)
+	}
+	return pad
+}
+
+// machoPadWeakFirst puts padding before a weak definition that would begin
+// its section, so that the first contents keep the alignment they had at
+// offset 0. A label at offset 0 would not do: Apple's linker still sees the
+// weak definition as the first thing of the section. Code is filled with a
+// trap, other bytes with zeroes; a section of zeroes that the file does not
+// hold only grows. A C definition is weak in the ELF symbol; one of assembly
+// is weak in the notes.
+func machoPadWeakFirst(elfSyms []elf.Symbol, f *elf.File, parts [][]machoPart, notes *machoNotes) {
+	at := func(i int, off uint64) (*machoSection, uint64, bool) {
+		if i < 0 || i >= len(parts) {
+			return nil, 0, false
+		}
+		for n, p := range parts[i] {
+			if off >= p.from && (off < p.to || n == len(parts[i])-1 && off == p.to) {
+				return p.sec, off - p.from + p.base, true
+			}
+		}
+		return nil, 0, false
+	}
+	need := map[*machoSection]bool{}
+	for _, s := range elfSyms {
+		weak := elf.ST_BIND(s.Info) == elf.STB_WEAK || notes.symbols[s.Name].desc&machoWeakDef != 0
+		if !weak {
+			continue
+		}
+		if typ := elf.ST_TYPE(s.Info); typ == elf.STT_SECTION || typ == elf.STT_FILE {
+			continue
+		}
+		switch s.Section {
+		case elf.SHN_UNDEF, elf.SHN_COMMON, elf.SHN_ABS:
+			continue
+		}
+		if int(s.Section) >= len(f.Sections) {
+			continue
+		}
+		sec, off, ok := at(int(s.Section), s.Value)
+		if ok && off == 0 {
+			need[sec] = true
+		}
+	}
+	for sec := range need {
+		pad := machoWeakPad(sec.align, sec.flags)
+		if sec.data != nil {
+			sec.data = append(machoPadBytes(sec, int(pad)), sec.data...)
+		}
+		sec.size += pad
+		for i := range parts {
+			for j := range parts[i] {
+				if parts[i][j].sec == sec {
+					parts[i][j].base += pad
+				}
+			}
+		}
+	}
+}
+
+// machoPadWeakPlaced puts padding before a weak definition that begins sec,
+// after the symbols and the relocations of that section are placed. A
+// section that machoPadWeakFirst already moved has no such definition.
+func machoPadWeakPlaced(sec *machoSection, syms []*machoSym) {
+	if sec == nil {
+		return
+	}
+	for _, m := range syms {
+		if m.sect != sec || m.desc&machoWeakDef == 0 || m.value != 0 {
+			continue
+		}
+		pad := machoWeakPad(sec.align, sec.flags)
+		if sec.data != nil {
+			sec.data = append(machoPadBytes(sec, int(pad)), sec.data...)
+		}
+		sec.size += pad
+		for _, s := range syms {
+			if s.sect == sec {
+				s.value += pad
+			}
+		}
+		for i := range sec.relocs {
+			sec.relocs[i].addr += uint32(pad)
+			if sec.relocs[i].to == sec {
+				sec.relocs[i].at += pad
+			}
+		}
+		return
+	}
+}
+
+// machoPadWeakThreadVars puts one unused descriptor before a weak
+// thread-local that would begin __DATA,__thread_vars. Eight bytes of
+// zeroes would move the weak descriptor off offset 0, and Apple's
+// linker then refuses the file: the section is not a multiple of 24.
+// The unused descriptor names the bootstrap and a byte of its own in
+// __thread_bss, so a linker that walks every descriptor still finds a
+// well-formed one.
+func machoPadWeakThreadVars(sec *machoSection, sections *[]*machoSection, syms *[]*machoSym, boot *machoSym) {
+	if sec == nil {
+		return
+	}
+	for _, m := range *syms {
+		if m.sect != sec || m.desc&machoWeakDef == 0 || m.value != 0 {
+			continue
+		}
+		if boot == nil {
+			for _, r := range sec.relocs {
+				if r.addr == 0 && r.sym != nil {
+					boot = r.sym
+					break
+				}
+			}
+		}
+		if boot == nil {
+			return
+		}
+		pad := uint64(machoThreadVarLen)
+		if sec.data != nil {
+			sec.data = append(make([]byte, pad), sec.data...)
+		}
+		sec.size += pad
+		for _, s := range *syms {
+			if s.sect == sec {
+				s.value += pad
+			}
+		}
+		for i := range sec.relocs {
+			sec.relocs[i].addr += uint32(pad)
+			if sec.relocs[i].to == sec {
+				sec.relocs[i].at += pad
+			}
+		}
+		var bss *machoSection
+		for _, s := range *sections {
+			if s.seg == "__DATA" && s.name == "__thread_bss" {
+				bss = s
+				break
+			}
+		}
+		if bss == nil {
+			bss = &machoSection{machoSectionKind: machoStandard("__DATA", "__thread_bss"), align: 1}
+			*sections = append(*sections, bss)
+		}
+		init := &machoSym{name: "l_tlv_pad" + machoThreadInit, typ: machoNSect, sect: bss, value: bss.size, used: true}
+		bss.size++
+		boot.used = true
+		*syms = append(*syms, init)
+		sec.relocs = append(sec.relocs,
+			machoReloc{addr: 0, sym: boot, length: 3, typ: machoRelUnsigned},
+			machoReloc{addr: 16, sym: init, length: 3, typ: machoRelUnsigned})
+		return
+	}
+}
+
+// machoPadBytes is the padding of n bytes for a section: a trap in code,
+// zeroes elsewhere.
+func machoPadBytes(sec *machoSection, n int) []byte {
+	b := make([]byte, n)
+	if sec.flags&(machoSecPure|machoSecHasCode) != 0 {
+		nop := []byte{0x00, 0x00, 0x20, 0xd4} // brk #0
+		for i := 0; i+4 <= n; i += 4 {
+			copy(b[i:], nop)
+		}
+	}
+	return b
 }
 
 // machoAddendFits reports whether n is a distance from a symbol that

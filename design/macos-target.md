@@ -102,6 +102,25 @@ compiler asks there and does not know the systems itself.
   does not save them.
 - **The default processor is `apple-m1`**: every Mac with arm64 has what it
   has, and clang says so in the macros.
+- **A weak definition never begins its section (#185).** Apple's linker
+  counts a weak definition twice when another file replaces it and the
+  definition is the first thing of its section in a file that does not say
+  `MH_SUBSECTIONS_VIA_SYMBOLS`. gaston's C objects do not say that: the
+  code refers to labels in other functions, and to symbols by distance.
+  Switching C objects to subsections would need every such reference as a
+  relocation, which this ticket does not do. A label at the same address
+  as the weak definition is not enough. When a weak definition would begin
+  a section, the writer puts padding before it so that the first contents
+  stay as aligned as they were at offset 0: at least 4 bytes for code, at
+  least 8 for other sections, then a multiple of the section's alignment.
+  The descriptors of thread-local variables are made after that padding,
+  so a weak descriptor that would begin `__DATA,__thread_vars` is padded
+  too. Apple's linker requires that section to be a multiple of 24 bytes,
+  so the pad is one unused descriptor, not eight bytes of zeroes. The
+  unused descriptor names the bootstrap of the system and a byte of its
+  own in `__thread_bss`. The same rule applies to an object of assembly that does
+  not say `.subsections_via_symbols`. Files that do say it are left as
+  they are.
 - **Linux output is checked separately.** The object files, messages
   and exit statuses in the `cmd/hostcheck` corpus stayed byte-identical.
 - **Microsoft bit-fields (`ms_struct`) follow clang for this target (#181).**

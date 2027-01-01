@@ -95,11 +95,24 @@ the same programs linked by gaston.
   list. `TestMacOSObjectsLink` links gaston's objects with clang's, in both
   directions, with LLVM's linker for macOS, `ld64.lld` (`apt-get install lld`),
   which must have nothing to say. The program runs on no Linux.
+  `TestMacOSWeakFirstObject` reads a file whose first function is weak, and
+  the same for a weak variable, for zeroes, for constants, for a constant
+  that holds an address, for a named section, and for a weak thread-local
+  variable: no weak definition is at offset 0, including the descriptor in
+  `__thread_vars`. That section stays a multiple of 24 bytes: the pad is
+  one unused descriptor. A weak `.quad` that is first of an assembly section stays
+  8-aligned. A file whose first thread-local is not weak is not padded in
+  `__thread_vars`. `TestMacOSWeakFirstLink` links each with gaston's linker.
 - On a Mac, the tests named `TestMacOSRun...` compile with gaston, link with
   `cc`, run, and compare with what clang's program prints: `hello.c` (the first
   program, M1 of #144), every program of `TestMacOSCallInterop` and the random
   functions of `TestMacOSCallRandom` as real programs of macOS, and
   `libc_*.c`, which calls `printf`, `vprintf` and `sscanf` of the C library.
+  `TestMacOSRunWeakFirst` links with `cc` and with gaston a C file of
+  gaston's whose first function is weak and another file that defines the
+  function, and the program calls the other file's; the same for a weak
+  variable that is the first of `__data`, for the other kinds of
+  section, and for a weak thread-local variable.
 
 ## Assembly
 
@@ -169,6 +182,13 @@ only assembly asks for.
     names that symbol, as clang does. clang takes a label that is further
     on as well, and names the symbol before it: the program then has the
     address of that symbol. gaston refuses it.
+  - A weak definition that would begin its section, in a file that does
+    not say `.subsections_via_symbols`, is written after padding that
+    keeps the first contents as aligned as they were (at least 4 bytes
+    for code, at least 8 otherwise), so that Apple's linker can replace
+    it (#185). The same padding is put before a weak thread-local
+    descriptor that would begin `__DATA,__thread_vars`. clang leaves the
+    definition at the start of the section.
 
   And one case in which two clangs differ: the difference of a symbol that
   is set to a label and another symbol in what the same symbol begins
@@ -748,6 +768,7 @@ than the tracked one, and the tracked results are the artifacts of such a job.
 | `extend_*.c`, `valist_*.c`, `odd_*.c` | Programs in two files, one compiled by gaston and one by clang, for `TestMacOSCallInterop`: who extends a narrow argument; a `va_list` that one starts and the other reads; an argument of 16-byte alignment after an odd number of registers. |
 | `nameless*`, `overalign*`, `packalign*`, `msstruct*` | The same for the layout of structures, each with a header for its two files: bit-fields without a name, bit-fields of a type that is aligned beyond its size, bit-fields with an alignment of their own under `#pragma pack`, and the Microsoft layout of bit-fields. |
 | `object.c` | One of each thing that an object file of macOS says otherwise than one of Linux, for `TestMacOSObjectFile`. |
+| (in `macweak_test.go`) | A weak definition that would begin its section, including a thread-local descriptor: the object file, gaston's linker, and on a Mac `cc` as well (#185). |
 | `hello.c`, `libc_*.c` | Programs that call the C library of macOS; on a Mac only. |
 | `nested.c`, `nested.want` | Nested functions, and whether X18 kept its value through them. |
 | `ld/reader.c`, `ld/reader.s` | One of each thing that the linker reads of an object file: what a compiler writes, and what only an assembler does. |

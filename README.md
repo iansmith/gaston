@@ -104,7 +104,6 @@ These tests are good evidence, not proof, that gaston compiles a given program c
 - Programs use the system libraries. Static executables, the Linux picolibc runtime, relocatable linking with `-r`, debug information and `.dSYM` bundles are unavailable. Signing is ad hoc. Identity signing and notarization are outside gaston. Native builds are tested on Macs. Cross-builds on Linux with a real Apple SDK are untested.
 - A nested function can be called directly. Taking its address is an error when it captures enclosing automatic variables and needs a stack trampoline. A Mac cannot execute that trampoline.
 - libffi 3.8.3 chooses how a small structure is laid out on the stack by the name of the compiler that builds it, and takes gaston for GCC's port to Darwin. In the unpacked libffi source, apply [`third-party/programs/workloads/buildsys-libffi-darwin.patch`](third-party/programs/workloads/buildsys-libffi-darwin.patch) with `patch -p1` before `configure`. Its `configure` then asks the compiler how it passes such a structure.
-- Apple's linker can report a duplicate symbol when another object replaces a weak definition at the start of a section ([#185](https://github.com/iansmith/gaston/issues/185)).
 
 #### Linux without `-musl`
 

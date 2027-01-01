@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"debug/macho"
 	"encoding/binary"
@@ -26,7 +27,11 @@ import (
 // (macAsmDump), since two versions need not put a table of strings alike.
 // What clang 18 makes of each line of the table is kept
 // (testdata/mac/asm/objects.txt), so that the table is checked where no clang
-// is.
+// is. Where a weak definition would begin its section and the file does not
+// say .subsections_via_symbols, gaston's object has padding before that
+// definition (#185); the comparison with clang allows that difference, and
+// the digest of the table is still clang's. Where this host has no clang,
+// gaston's digest of those padded objects is kept beside the table.
 //
 // One field is left out of every comparison: the version of the SDK in
 // LC_BUILD_VERSION. clang has none to say where there is no SDK, and gaston
@@ -244,6 +249,147 @@ func macAsmOutline(t *testing.T, obj []byte) (outline []string) {
 	return outline
 }
 
+// macAsmWeakPadAgrees reports whether gaston's object is clang's with padding
+// before a weak definition that began its section. A file that says
+// .subsections_via_symbols is not padded, and neither is one whose first
+// definition of the section is not weak (GAST-185). The version of the SDK
+// is left out, as in every comparison of these files.
+func macAsmWeakPadAgrees(got, want []byte) bool {
+	got, want = macAsmNormal(got), macAsmNormal(want)
+	gf, err1 := macho.NewFile(bytes.NewReader(got))
+	wf, err2 := macho.NewFile(bytes.NewReader(want))
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	if gf.Flags != wf.Flags || gf.Flags&machoSubsectionsViaSymbols != 0 {
+		return false
+	}
+	if len(gf.Sections) != len(wf.Sections) || gf.Symtab == nil || wf.Symtab == nil {
+		return false
+	}
+	off := func(f *macho.File, s macho.Symbol) (uint64, bool) {
+		if s.Sect == 0 || int(s.Sect) > len(f.Sections) {
+			return s.Value, false
+		}
+		sec := f.Sections[s.Sect-1]
+		if s.Value < sec.Addr {
+			return 0, false
+		}
+		return s.Value - sec.Addr, true
+	}
+	padOf := map[int]uint64{}
+	padded := false
+	for i, ws := range wf.Sections {
+		gs := gf.Sections[i]
+		if gs.Seg != ws.Seg || gs.Name != ws.Name || gs.Flags != ws.Flags {
+			return false
+		}
+		weak0 := false
+		for _, s := range wf.Symtab.Syms {
+			if int(s.Sect) != i+1 || s.Desc&machoWeakDef == 0 {
+				continue
+			}
+			if at, ok := off(wf, s); ok && at == 0 {
+				weak0 = true
+				break
+			}
+		}
+		if !weak0 {
+			if gs.Size != ws.Size {
+				return false
+			}
+			continue
+		}
+		pad := machoWeakPad(1<<ws.Align, ws.Flags)
+		if gs.Size != ws.Size+pad {
+			return false
+		}
+		if ws.Flags&machoSecTypeMask != machoSecZerofill && ws.Flags&machoSecTypeMask != machoSecTLVZerofill {
+			wd, err := ws.Data()
+			gd, err2 := gs.Data()
+			if err != nil || err2 != nil || uint64(len(gd)) < pad || !bytes.Equal(gd[pad:], wd) {
+				return false
+			}
+		}
+		padOf[i+1] = pad
+		padded = true
+	}
+	if !padded {
+		return false
+	}
+	type placed struct {
+		name      string
+		sect      uint8
+		value     uint64
+		typ, desc uint16
+	}
+	collect := func(f *macho.File, shift map[int]uint64) []placed {
+		var out []placed
+		for _, s := range f.Symtab.Syms {
+			v := s.Value
+			if s.Sect != 0 {
+				at, ok := off(f, s)
+				if !ok {
+					return nil
+				}
+				if p := shift[int(s.Sect)]; p != 0 {
+					if at < p {
+						return nil
+					}
+					at -= p
+				}
+				v = at
+			}
+			out = append(out, placed{s.Name, s.Sect, v, uint16(s.Type), s.Desc})
+		}
+		slices.SortFunc(out, func(a, b placed) int {
+			if c := strings.Compare(a.name, b.name); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.value, b.value)
+		})
+		return out
+	}
+	gsyms, wsyms := collect(gf, padOf), collect(wf, nil)
+	if gsyms == nil || wsyms == nil || len(gsyms) != len(wsyms) {
+		return false
+	}
+	for i := range gsyms {
+		if gsyms[i] != wsyms[i] {
+			return false
+		}
+	}
+	for i, ws := range wf.Sections {
+		gs := gf.Sections[i]
+		if len(gs.Relocs) != len(ws.Relocs) {
+			return false
+		}
+		shift := uint32(padOf[i+1])
+		gr, wr := slices.Clone(gs.Relocs), slices.Clone(ws.Relocs)
+		byAddr := func(a, b macho.Reloc) int { return cmp.Compare(a.Addr, b.Addr) }
+		slices.SortFunc(gr, byAddr)
+		slices.SortFunc(wr, byAddr)
+		for j := range wr {
+			if gr[j].Addr != wr[j].Addr+shift || gr[j].Value != wr[j].Value ||
+				gr[j].Type != wr[j].Type || gr[j].Pcrel != wr[j].Pcrel ||
+				gr[j].Len != wr[j].Len || gr[j].Extern != wr[j].Extern {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// macAsmGastonWeakPad is the SHA-256 of gaston's object, with the version of
+// the SDK cleared, for a line of objects.txt whose clang 18 digest differs
+// because a weak definition that began its section is written after padding
+// (#185). TestMacOSAsmObjects uses it where this host has no clang.
+var macAsmGastonWeakPad = map[string]string{
+	".weak_definition _w | _w: ret | .weak_def_can_be_hidden _h | .globl _h | _h: ret | .alt_entry _a | _a: ret | .desc _f, 0x10 | _f: ret | .symbol_resolver _s | .globl _s | _s: ret": "553d98011bb9860e727cca3cc49f17993ae9274bce3644a987d5b3784019d1ac",
+	".globl _f | .weak_definition _f | _f: ret | .data | .globl _v | .weak_definition _v | _v: .long 1":                                                                                 "d882aa2e162579fb404272faceccc2daa144c624a11b10da29b14db235e4d4d0",
+	".globl _w | .weak_definition _w | _w: ret | .globl _s | _s: ret | _l: ret | _g: bl _w | bl _s | bl _l | adr x0, _w | b.eq _w | cbz x0, _s | ldr x0, _s":                            "60caf1b674dfcd91a4050f70a3fba431239b430e01730b1f90dec4ea00fef54a",
+}
+
 // ── gaston and clang ────────────────────────────────────────────────────────
 
 // macAsmGaston assembles or compiles a file for macOS with gaston. obj is nil
@@ -319,6 +465,9 @@ func macAsmBoth(t *testing.T, file string, args ...string) {
 func macAsmSame(t *testing.T, what string, got, want []byte) {
 	t.Helper()
 	if bytes.Equal(macAsmNormal(got), macAsmNormal(want)) {
+		return
+	}
+	if macAsmWeakPadAgrees(got, want) {
 		return
 	}
 	g, err := macAsmDump(got)
@@ -426,11 +575,15 @@ func TestMacOSAsmObjects(t *testing.T) {
 					if sum := fmt.Sprintf("%x", sha256.Sum256(macAsmNormal(got))); sum != c.result {
 						if clang == "18" {
 							want, _ = macAsmClang(t, file)
+							if want != nil {
+								macAsmSame(t, "the object file", got, want)
+							}
+							if want == nil || !macAsmWeakPadAgrees(got, want) {
+								t.Errorf("the object file is not the one of clang 18: its SHA-256 is %s, want %s", sum, c.result)
+							}
+						} else if macAsmGastonWeakPad[c.text] != sum {
+							t.Errorf("the object file is not the one of clang 18, with padding of #185 if a weak definition began a section: its SHA-256 is %s, want %s", sum, c.result)
 						}
-						if want != nil {
-							macAsmSame(t, "the object file", got, want)
-						}
-						t.Errorf("the object file is not the one of clang 18: its SHA-256 is %s, want %s", sum, c.result)
 					}
 				}
 				// Another clang, Apple's among them: what it makes now.
