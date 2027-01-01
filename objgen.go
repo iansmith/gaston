@@ -183,9 +183,9 @@ var pointerArraySections = []struct {
 func genObjectTo(irp *IRProgram, w io.Writer) (*machoNotes, error) {
 	// What an unwinder of macOS needs of each function, by the name of
 	// its symbol (machounwind.go).
-	var frames map[string]machoFrame
+	var frames map[string]frameSteps
 	if targetSystem.format == formatMachO {
-		frames = map[string]machoFrame{}
+		frames = map[string]frameSteps{}
 	}
 	if len(irp.FileAsm)+len(irp.Asms) == 0 {
 		if err := genCObject(irp, nil, frames, w); err != nil || frames == nil {
@@ -214,7 +214,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) (*machoNotes, error) {
 // genCObject writes the object of the C code. The text of asm statements that
 // are not instructions only goes to unit, and room for it is left. frames
 // gets the frame of each function, if it is not nil.
-func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w io.Writer) error {
+func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w io.Writer) error {
 	refs := newSymbolRefs(irp) // pic.go
 	// ── partition globals ──────────────────────────────────────────────────
 	// Only locally-defined (non-extern) globals get storage.
@@ -443,7 +443,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 		structDefs:    irp.StructDefs,
 		unit:          unit,
 		asms:          irp.Asms,
-		frames:        frames,
+		record:        frames != nil || irp.Debug != nil,
 	}
 
 	for _, fn := range defaultFuncs {
@@ -527,7 +527,19 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 		}
 		ces.textBytes = bs
 	}
-	// What a debugger reads (dwarf5.go), of the code in the sections codes.
+	codes := []*codeBuilder{cb}
+	for _, ces := range customExecList {
+		codes = append(codes, ces.cb)
+	}
+	if frames != nil {
+		for _, cb := range codes {
+			for _, fn := range cb.funcs {
+				frames[funcLabel(fn.fn.Name)] = fn.steps
+			}
+		}
+	}
+
+	// What a debugger reads (dwarf5.go).
 	type debugSec struct {
 		*debugOut
 		name, relaName  uint32
@@ -537,10 +549,6 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 	}
 	var debugList []*debugSec
 	if irp.Debug != nil {
-		codes := []*codeBuilder{cb}
-		for _, ces := range customExecList {
-			codes = append(codes, ces.cb)
-		}
 		for _, out := range debugSections(irp.Debug, codes) {
 			debugList = append(debugList, &debugSec{debugOut: out})
 		}

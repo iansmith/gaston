@@ -261,10 +261,15 @@ func debugSections(unit *unitDebug, codes []*codeBuilder) []*debugOut {
 	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
 	for i, cb := range codes {
 		for _, fn := range cb.funcs {
-			w.function(cu, i, fn)
+			if fn.fn.Debug != nil {
+				w.function(cu, i, fn)
+			}
 		}
 	}
 	w.lines(codes)
+	if targetSystem.format != formatMachO {
+		w.frames(codes) // there it is in __eh_frame, also without -g
+	}
 
 	info := &w.secs[dwarfInfo]
 	end := info.length()
@@ -449,3 +454,34 @@ func (w *debugWriter) lineSequence(out *debugOut, sec int, fn codeFunc) {
 	out.uleb(uint64(fn.end - at))
 	out.byte(0, 1, dwLNEEndSequence)
 }
+
+// frames writes the table of call frames: an entry that says what holds where
+// every function begins, and one for each function with its steps. gaston's own
+// functions have one too, as a debugger has to get through them.
+func (w *debugWriter) frames(codes []*codeBuilder) {
+	out := &w.secs[dwarfFrame]
+	for i, cb := range codes {
+		for _, fn := range cb.funcs {
+			if len(out.data) == 0 {
+				out.byte(debugCIE...)
+			}
+			end := out.length()
+			out.place(debugPlace{sec: dwarfFrame})
+			out.place(debugPlace{code: i, off: uint64(fn.start) * 4})
+			out.u64(uint64(fn.end-fn.start) * 4)
+			out.byte(fn.steps.instructions()...)
+			for len(out.data)%8 != 0 {
+				out.byte(cfaNop)
+			}
+			end()
+		}
+	}
+}
+
+// debugCIE is the entry of .debug_frame that the others refer to. It is of
+// version 4, which DWARF 5 has: an address is of 8 bytes, a place in the code
+// counts in bytes and one in the frame in units of -8, the return address is in
+// X30, and the caller's stack pointer is the stack pointer. An entry is as long
+// as a multiple of an address.
+var debugCIE = []byte{20, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 4, 0, 8, 0, 1, 0x78, unwindRegX30, cfaDefCFA, unwindRegSP, 0,
+	cfaNop, cfaNop, cfaNop, cfaNop, cfaNop, cfaNop}
