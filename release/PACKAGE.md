@@ -49,7 +49,7 @@ If macOS blocks a browser download, verify the archive against the release’s `
 - It does not optimize: `-O2` is accepted, and programs that compute much run several times slower than gcc's or clang's.
 - `asm` statements, `asm` at file scope and `.s`/`.S` files are assembled by gaston, in the dialect of the target. Global register variables, and SVE and SME instructions are errors.
 - For Linux: shared libraries, and programs that use them, need `-musl`. `long double` is gcc's under `-musl`: 16 bytes, IEEE binary128. Without `-musl` it has 16 bytes and the precision of `double`.
-- For macOS: C only, so no Objective-C, C++ or blocks; `-g` writes lines and functions but no types and variables; taking a nested function's address is an error if it needs a stack trampoline; `-r` is not there.
+- For macOS: C only, so no Objective-C, C++ or blocks; taking a nested function's address is an error if it needs a stack trampoline; `-r` is not there.
 
 More is in the README of the repository, <https://github.com/iansmith/gaston>.
 

@@ -176,9 +176,7 @@ compiler asks there and does not know the systems itself.
 
 Objective-C, C++, Swift and blocks; Intel Macs, since there is no x86 code
 generator; arm64e and pointer authentication; iOS and the other systems;
-universal binaries; types and variables in the debug information, and
-`.dSYM`; signing with an identity;
-`-r`; the default runtime made of picolibc, which is for Linux; and
+universal binaries; `.dSYM`; signing with an identity; `-r`; the default runtime made of picolibc, which is for Linux; and
 cross-compiling Mac programs on Linux as something that is tested: it works
 for whoever has an SDK there, and the tests have only the hand-written ones.
 

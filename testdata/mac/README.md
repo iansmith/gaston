@@ -503,13 +503,18 @@ there they stay in the object files.
 - On a Mac, `TestMacOSRunDebugClang` links clang's objects, deletes them, and
   has lldb stop at a line and print variables of two functions.
 
-With `-g` gaston writes lines and functions for its own code, the same for
-both systems (`debugline.go`, `dwarf5.go`, `dwarf5_test.go`):
+With `-g` gaston writes lines, functions, variables and types, the same for
+both systems (`debugline.go`, `debugtypes.go`, `dwarf5.go`, `dwarf5_test.go`):
 
 - `TestDebugSameCode` compiles files of the corpus with `-g` and without, and
   compares the sections, symbols and relocations of the code.
 - `TestDebugVerify`, `TestDebugPaths` and `TestDebugLevels` read objects for
   both systems with Go's `debug/dwarf` and with `llvm-dwarfdump --verify`.
+- `TestDebugTypes` reads the type and the place of every variable of
+  `testdata/debug/values.c` with Go's `debug/dwarf`, for both systems.
+  `TestDebugGDBValues` and `TestDebugLLDBValues` stop in each of its functions
+  and compare the values that gdb and lldb show, and
+  `TestMacOSRunDebugValues` does it on a Mac.
 - `TestDebugGDBSteps` and `TestDebugLLDBSteps` go through
   `testdata/debug/steps.c` with gdb and lldb on Linux.
   On a Mac, `TestMacOSRunDebugSteps` does it with lldb, in a program that
