@@ -102,8 +102,11 @@ compiler asks there and does not know the systems itself.
   a section, the writer puts padding before it so that the first contents
   stay as aligned as they were at offset 0: at least 4 bytes for code, at
   least 8 for other sections, then a multiple of the section's alignment.
-  The same rule applies to an object of assembly that does not say
-  `.subsections_via_symbols`. Files that do say it are left as they are.
+  The descriptors of thread-local variables are made after that padding,
+  so a weak descriptor that would begin `__DATA,__thread_vars` is padded
+  the same way. The same rule applies to an object of assembly that does
+  not say `.subsections_via_symbols`. Files that do say it are left as
+  they are.
 - **Linux output is checked separately.** The object files, messages
   and exit statuses in the `cmd/hostcheck` corpus stayed byte-identical.
 

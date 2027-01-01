@@ -52,7 +52,9 @@ import (
 // contents stay as aligned as they were at offset 0: at least 4 bytes for
 // code, at least 8 for other sections, then a multiple of the section's
 // alignment (GAST-185). A file that says .subsections_via_symbols needs
-// none of this.
+// none of this. The descriptors of thread-local variables are made after
+// that first padding, so a weak descriptor that would begin
+// __DATA,__thread_vars is padded the same way.
 
 // Numbers of the Mach-O format (<mach-o/loader.h>, <mach-o/nlist.h>,
 // <mach-o/arm64/reloc.h>).
@@ -680,6 +682,11 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 		vars.sec.size = uint64(len(vars.sec.data))
 		sections = append(sections, vars.sec)
 		syms = append(syms, vars.boot)
+		// They are made after machoPadWeakFirst, so a weak thread-local
+		// that is the first descriptor would begin __thread_vars.
+		if !notes.subsections {
+			machoPadWeakPlaced(vars.sec, syms)
+		}
 	}
 	// What an unwinder needs of the functions of the C code, in the order of
 	// the code (machounwind.go).
@@ -871,6 +878,14 @@ func machoFromELF(obj []byte, attrs map[string]*SymbolAttrs, notes *machoNotes) 
 			sec.relocs = append(sec.relocs, r)
 		}
 	}
+	// Sections made after machoPadWeakFirst, and any that still have a weak
+	// definition at offset 0, are padded now that their symbols and
+	// relocations are placed. Unwind tables hold no such definition.
+	if !notes.subsections {
+		for _, sec := range sections {
+			machoPadWeakPlaced(sec, syms)
+		}
+	}
 
 	// The symbol table, in its three groups: the local symbols as they came,
 	// the others by name. An undefined symbol that nothing names is left out.
@@ -1007,6 +1022,37 @@ func machoPadWeakFirst(elfSyms []elf.Symbol, f *elf.File, parts [][]machoPart, n
 				}
 			}
 		}
+	}
+}
+
+// machoPadWeakPlaced puts padding before a weak definition that begins sec,
+// after the symbols and the relocations of that section are placed. A
+// section that machoPadWeakFirst already moved has no such definition.
+func machoPadWeakPlaced(sec *machoSection, syms []*machoSym) {
+	if sec == nil {
+		return
+	}
+	for _, m := range syms {
+		if m.sect != sec || m.desc&machoWeakDef == 0 || m.value != 0 {
+			continue
+		}
+		pad := machoWeakPad(sec.align, sec.flags)
+		if sec.data != nil {
+			sec.data = append(machoPadBytes(sec, int(pad)), sec.data...)
+		}
+		sec.size += pad
+		for _, s := range syms {
+			if s.sect == sec {
+				s.value += pad
+			}
+		}
+		for i := range sec.relocs {
+			sec.relocs[i].addr += uint32(pad)
+			if sec.relocs[i].to == sec {
+				sec.relocs[i].at += pad
+			}
+		}
+		return
 	}
 }
 

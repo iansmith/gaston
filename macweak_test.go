@@ -62,6 +62,14 @@ var macWeakKinds = []struct {
 		"int wk(int x) { return 3; }\n",
 		"int printf(const char *, ...); int wk(int); int wk2(int); int main(void) { printf(\"%d %d\\n\", wk(0), wk2(0)); return 0; }\n",
 		"3 2\n"},
+	{"thread", "__attribute__((weak)) __thread int wt = 4;\n",
+		"__thread int wt = 33;\n",
+		"int printf(const char *, ...); extern __thread int wt; int main(void) { printf(\"%d\\n\", wt); return 0; }\n",
+		"33\n"},
+	{"thread-bss", "__attribute__((weak)) __thread int wz;\n",
+		"__thread int wz = 5;\n",
+		"int printf(const char *, ...); extern __thread int wz; int main(void) { printf(\"%d\\n\", wz); return 0; }\n",
+		"5\n"},
 }
 
 // macSymOff is the offset of s in its section. debug/macho's Value is the
@@ -130,6 +138,59 @@ func TestMacOSWeakFirstObject(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("thread initializer", func(t *testing.T) {
+		dir := tree(t, map[string]string{"weak.c": "__attribute__((weak)) __thread int wt = 4;\n"})
+		f, _ := machoObject(t, dir, "weak.c")
+		if at0 := macWeakFirst(t, f); len(at0) > 0 {
+			t.Errorf("a weak definition begins its section: %s", strings.Join(at0, ", "))
+		}
+		macWeakTLSPad(t, f, "_wt", "__thread_data")
+	})
+
+	t.Run("thread zerofill", func(t *testing.T) {
+		dir := tree(t, map[string]string{"weak.c": "__attribute__((weak)) __thread int wz;\n"})
+		f, _ := machoObject(t, dir, "weak.c")
+		if at0 := macWeakFirst(t, f); len(at0) > 0 {
+			t.Errorf("a weak definition begins its section: %s", strings.Join(at0, ", "))
+		}
+		macWeakTLSPad(t, f, "_wz", "__thread_bss")
+	})
+
+	t.Run("thread after a strong one", func(t *testing.T) {
+		dir := tree(t, map[string]string{"tls.c": "__thread int strong = 1;\n__attribute__((weak)) __thread int wt = 4;\n"})
+		f, _ := machoObject(t, dir, "tls.c")
+		if at0 := macWeakFirst(t, f); len(at0) > 0 {
+			t.Errorf("a weak definition begins its section: %s", strings.Join(at0, ", "))
+		}
+		vars := f.Section("__thread_vars")
+		if vars == nil {
+			t.Fatal("no __thread_vars")
+		}
+		if vars.Size != 2*machoThreadVarLen {
+			t.Errorf("__thread_vars is %d bytes, want %d: a first thread-local that is not weak is not padded", vars.Size, 2*machoThreadVarLen)
+		}
+		var strong, wt *macho.Symbol
+		for i := range f.Symtab.Syms {
+			switch f.Symtab.Syms[i].Name {
+			case "_strong":
+				strong = &f.Symtab.Syms[i]
+			case "_wt":
+				wt = &f.Symtab.Syms[i]
+			}
+		}
+		if strong == nil || wt == nil {
+			t.Fatal("the object file has not both _strong and _wt")
+		}
+		strongOff, strongOK := macSymOff(f, *strong)
+		wtOff, wtOK := macSymOff(f, *wt)
+		if !strongOK || strongOff != 0 {
+			t.Errorf("_strong is at offset %#x, want 0 of __thread_vars", strongOff)
+		}
+		if !wtOK || wtOff != machoThreadVarLen {
+			t.Errorf("_wt is at offset %#x, want %#x", wtOff, machoThreadVarLen)
+		}
+	})
 
 	t.Run("after a function", func(t *testing.T) {
 		dir := tree(t, map[string]string{"weak.c": "int before(int x) { return x; }\n__attribute__((weak)) int wk(int x) { return x + 1; }\n"})
@@ -283,6 +344,55 @@ _wk:
 			t.Error("no _wk")
 		}
 	})
+}
+
+// macWeakTLSPad checks that a weak thread-local descriptor is not first of
+// __thread_vars, that its relocations name the padded places, and that the
+// $tlv$init of the same variable is not first of the section that holds the
+// first value.
+func macWeakTLSPad(t *testing.T, f *macho.File, name, initSec string) {
+	t.Helper()
+	vars := f.Section("__thread_vars")
+	if vars == nil {
+		t.Fatal("no __thread_vars")
+	}
+	if vars.Size != 8+machoThreadVarLen {
+		t.Errorf("__thread_vars is %d bytes, want %d", vars.Size, 8+machoThreadVarLen)
+	}
+	var desc, init *macho.Symbol
+	for i := range f.Symtab.Syms {
+		switch f.Symtab.Syms[i].Name {
+		case name:
+			desc = &f.Symtab.Syms[i]
+		case name + machoThreadInit:
+			init = &f.Symtab.Syms[i]
+		}
+	}
+	if desc == nil || init == nil {
+		t.Fatalf("the object file has not both %s and %s%s", name, name, machoThreadInit)
+	}
+	off, ok := macSymOff(f, *desc)
+	if !ok || off != 8 {
+		t.Errorf("%s is at offset %#x of __thread_vars, want 8", name, off)
+	}
+	initOff, initOK := macSymOff(f, *init)
+	if !initOK || initOff != 8 {
+		t.Errorf("%s%s is at offset %#x of %s, want 8", name, machoThreadInit, initOff, initSec)
+	}
+	if init.Sect == 0 || f.Sections[init.Sect-1].Name != initSec {
+		got := ""
+		if init.Sect != 0 {
+			got = f.Sections[init.Sect-1].Name
+		}
+		t.Errorf("%s%s is in %s, want %s", name, machoThreadInit, got, initSec)
+	}
+	at := map[uint32]string{}
+	for _, r := range vars.Relocs {
+		at[r.Addr] = f.Symtab.Syms[r.Value].Name
+	}
+	if at[8] != machoThreadBoot || at[24] != name+machoThreadInit {
+		t.Errorf("the descriptor of %s names %q at 8 and %q at 24", name, at[8], at[24])
+	}
 }
 
 // TestMacOSWeakFirstLink: gaston's linker writes a program in which another
