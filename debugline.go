@@ -80,6 +80,11 @@ type funcDebug struct {
 	body   *debugBlock    // the outermost block
 	open   []*debugBlock  // of the code that is being generated, innermost last
 	sizes  map[string]int // where the sizes of variable length arrays are in the frame
+	// Of a nested function: whether it keeps the frame base of the function
+	// around it in its own frame, and where.
+	chain   int
+	chained bool
+	outer   *funcDebug
 }
 
 type quadLine struct {

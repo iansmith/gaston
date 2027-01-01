@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -734,6 +735,182 @@ func TestDebugTypes(t *testing.T) {
 			if n != 1 && name != "node" { // a struct and a typedef
 				t.Errorf("%s: %d types have the name %q", target[0], n, name)
 			}
+		}
+	}
+}
+
+// scopeAsk is what a debugger is asked at the call of stop with the number
+// place in testdata/debug/scopes.c, and the lines that it says: each command
+// and its answer.
+type scopeAsk struct {
+	place     int
+	gdb, lldb [][2]string
+}
+
+var scopeAsks = []scopeAsk{
+	// The constants of an enum are those of the innermost block, and a
+	// function's are not known outside. (lldb knows none of a function, with
+	// clang's programs either.)
+	{1, [][2]string{{"p/d LIMIT", "= 2"}, {"p/d count", "= 77"}}, nil},
+	{2, [][2]string{{"p/d LIMIT", "= 1"}}, nil},
+	// So are typedef names and tags.
+	{3, [][2]string{{"whatis letter", "type = item"}, {"ptype item", "type = char"}, {"ptype both", "type = union op {"}},
+		[][2]string{{"frame variable letter", "(item) letter = 'q'"}, {"frame variable both", "(op) both = (a = 3, b = "}}},
+	{4, [][2]string{{"p own", "= {a = 122 'z', b = 2.5}"}, {"p *never", "= <incomplete type>"}, {"ptype never", "type = struct op {\n    <incomplete type>\n} *"}},
+		[][2]string{{"frame variable own", "(op) own = (a = 'z', b = 2.5)"}}},
+	// A struct whose size only the program knows is not another one of its tag.
+	{5, [][2]string{{"p x", "= <incomplete type>"}, {"p sized", "= {d = 1.5, k = 2}"}}, [][2]string{{"target variable sized", "(sized) sized = (d = 1.5, k = 2)"}}},
+	// An extern declaration in a block hides the parameter.
+	{6, [][2]string{{"p shared", "= 8"}}, [][2]string{{"frame variable shared", "(int) shared = 8"}}},
+	{7, [][2]string{{"p shared", "= 20"}}, [][2]string{{"frame variable shared", "(int) shared = 20"}}},
+	// The parameters of an old-style definition, in a function with another in
+	// it, or with an extern declaration of the same name.
+	{9, [][2]string{{"info args", "n = 3\nc = 99 'c'\nf = 2.5\n"}}, [][2]string{{"frame variable c", "(char) c = 'c'"}, {"frame variable f", "(float) f = 2.5"}}},
+	// A nested function sees the variables of the one around it. (lldb does
+	// not look there.)
+	{8, [][2]string{{"p v", "= 3"}, {"p count", "= 101"}, {"p total", "= 44"}, {"p c", "= 99 'c'"}, {"p f", "= 2.5"}}, [][2]string{{"frame variable v", "(int) v = 3"}}},
+	{10, [][2]string{{"p c", "= 12"}}, [][2]string{{"p c", "12"}}},
+	{11, [][2]string{{"p c", "= 107 'k'"}}, [][2]string{{"frame variable c", "(char) c = 'k'"}}},
+	// The length of an array is known also if a nested function that does not
+	// know it comes first.
+	{12, [][2]string{{"p a", "= {1, 2, 3}"}, {"ptype a", "type = int [3]"}}, [][2]string{{"frame variable a", "(row) a = ([0] = 1, [1] = 2, [2] = 3)"}}},
+	// And in a nested function, where it is in the frame of another.
+	{14, [][2]string{{"p *own", "= {1, 2, 3}"}, {"ptype own", "type = int (*)[3]"}}, [][2]string{{"frame variable *own", "(row) *own = ([0] = 1, [1] = 2, [2] = 3)"}}},
+	{15, [][2]string{{"p *far", "= {1, 2, 3}"}, {"ptype far", "type = int (*)[3]"}}, [][2]string{{"frame variable *far", "(row) *far = ([0] = 1, [1] = 2, [2] = 3)"}}},
+	{13, [][2]string{{"p count", "= 5"}, {"p/d LIMIT", "= 10"}, {"p item", "= 6"}, {"p alias", "= 9"},
+		{"p speed", "= FAST"}, {"ptype speed", "type = enum mode {SLOW = 1, FAST}"}, {"p answer", "= YES"}, {"whatis answer", "type = reply"},
+		{"ptype number", "type = int"}, {"whatis constant", "type = const number"}, {"whatis variable", "type = number"}, {"p twin", "= {1, 2}"}},
+		[][2]string{{"target variable count", "(int) count = 5"}, {"target variable item", "(int) item = 6"}, {"target variable alias", "(int) alias = 9"},
+			{"target variable speed", "(small) speed = FAST"}, {"target variable answer", "(reply) answer = YES"},
+			{"target variable constant", "(const number) constant = 4"}, {"target variable variable", "(number) variable = 5"}}},
+}
+
+// askScopes has a debugger stop at each of scopeAsks, and looks for what it is
+// to say between one stop and the next. say makes it print a line.
+func askScopes(t *testing.T, breakAt string, say func(string) string, asks func(scopeAsk) [][2]string, run func(...string) string) {
+	t.Helper()
+	source, err := os.ReadFile("testdata/debug/scopes.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var breaks, shows []string
+	for _, a := range scopeAsks {
+		before, _, ok := strings.Cut(string(source), fmt.Sprintf("stop(%d);", a.place))
+		if !ok {
+			t.Fatalf("scopes.c has no stop(%d)", a.place)
+		}
+		breaks = append(breaks, breakAt+strconv.Itoa(strings.Count(before, "\n")+1))
+		shows = append(shows, "continue", say(fmt.Sprintf("STOP %d.", a.place)))
+		for _, ask := range asks(a) {
+			shows = append(shows, ask[0])
+		}
+	}
+	shows[0] = "run"
+	said := run(append(breaks, shows...)...)
+	for _, a := range scopeAsks {
+		_, part, ok := strings.Cut(said, fmt.Sprintf("\nSTOP %d.", a.place))
+		if !ok {
+			t.Fatalf("no stop %d:\n%s", a.place, said)
+		}
+		part, _, _ = strings.Cut(part, "\nSTOP ")
+		for _, ask := range asks(a) {
+			if !strings.Contains(part, ask[1]) {
+				t.Errorf("stop %d: the debugger does not answer %q with %q:\n%s", a.place, ask[0], ask[1], part)
+			}
+		}
+	}
+}
+
+// TestDebugGDBScopes: a name means to gdb what it means to the program where
+// that has stopped.
+func TestDebugGDBScopes(t *testing.T) {
+	gdbOrSkip(t)
+	prog := filepath.Join(t.TempDir(), "prog")
+	mustRun(t, ".", driverBin(t), "-g", "-w", "-o", prog, "testdata/debug/scopes.c")
+	askScopes(t, "break scopes.c:", func(s string) string { return `printf "\n` + s + `\n"` }, func(a scopeAsk) [][2]string { return a.gdb },
+		func(commands ...string) string { return gdbSays(t, prog, commands...) })
+}
+
+func lldbScopes(t *testing.T, prog string) {
+	t.Helper()
+	askScopes(t, "breakpoint set --file scopes.c --line ", func(s string) string { return "script print('\\n" + s + "')" }, func(a scopeAsk) [][2]string { return a.lldb },
+		func(commands ...string) string { return lldbSays(t, prog, commands...).stdout })
+}
+
+func TestDebugLLDBScopes(t *testing.T) {
+	lldbOnLinux(t, "scopes", lldbScopes)
+}
+
+func TestMacOSRunDebugScopes(t *testing.T) {
+	lldbOnMac(t, "scopes", lldbScopes)
+}
+
+// TestDebugScopedEntries reads what TestDebugGDBScopes asks for without a
+// debugger, for both systems: which entry each type and variable is in.
+func TestDebugScopedEntries(t *testing.T) {
+	// The path of names from the file inwards; "{}" is a block.
+	want := []string{
+		"enum mode", "enumerator LIMIT", "constants/enumerator LIMIT", "constants/enumerator count", "constants/{}/enumerator LIMIT",
+		"names/typedef item", "names/union op", "struct op", "tags/struct op", "struct sized", "runtime/struct ",
+		"hides/parameter shared", "hides/{}/variable shared", "nests/parameter c", "nests/parameter f", "nests/twice/parameter v", "nests/variable total",
+		"linked/parameter c", "linked/{}/variable c", "order/in/parameter b", "variable alias", "typedef number", "typedef nullptr_t", "typedef small",
+	}
+	not := []string{"typedef item", "union op", "enumerator count", "runtime/struct sized", "twice", "in", "nests/variable c", "linked/variable c"}
+	dir := t.TempDir()
+	null := filepath.Join(dir, "null.c")
+	if err := os.WriteFile(null, []byte("nullptr_t none;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range [][]string{{"--target=aarch64-linux"}, {macTarget, "-nostdinc"}} {
+		has := map[string]bool{}
+		for _, src := range [][]string{{"testdata/debug/scopes.c"}, {"-std=c23", null}} {
+			obj := filepath.Join(dir, "a.o")
+			mustRun(t, ".", driverBin(t), append(append(target, "-g", "-w", "-c", "-o", obj), src...)...)
+			data, err := os.ReadFile(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var path []string // "" is no scope
+			for r := objectDWARF(t, data).Reader(); ; {
+				e, err := r.Next()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if e == nil {
+					break
+				}
+				if e.Tag == 0 {
+					path = path[:len(path)-1]
+					continue
+				}
+				name, _ := e.Val(dwarf.AttrName).(string)
+				kinds := map[dwarf.Tag]string{dwarf.TagStructType: "struct ", dwarf.TagUnionType: "union ", dwarf.TagEnumerationType: "enum ",
+					dwarf.TagTypedef: "typedef ", dwarf.TagEnumerator: "enumerator ", dwarf.TagVariable: "variable ", dwarf.TagFormalParameter: "parameter "}
+				in := slices.DeleteFunc(slices.Clone(path), func(s string) bool { return s == "" })
+				has[strings.Join(append(in, kinds[e.Tag]+name), "/")] = true
+				if e.Children {
+					switch e.Tag {
+					case dwarf.TagCompileUnit, dwarf.TagEnumerationType: // what is in it belongs to the scope around it
+						name = ""
+					case dwarf.TagLexDwarfBlock:
+						name = "{}"
+					}
+					path = append(path, name)
+				}
+			}
+		}
+		for _, w := range want {
+			if !has[w] {
+				t.Errorf("%s: no entry %q", target[0], w)
+			}
+		}
+		for _, n := range not {
+			if has[n] {
+				t.Errorf("%s: an entry %q", target[0], n)
+			}
+		}
+		if t.Failed() {
+			t.Log(slices.Sorted(maps.Keys(has)))
 		}
 	}
 }

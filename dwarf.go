@@ -132,6 +132,7 @@ const (
 	dwAtExternal           = 0x3f
 	dwAtFrameBase          = 0x40
 	dwAtType               = 0x49
+	dwAtStaticLink         = 0x48
 	dwAtByteStride         = 0x51
 	dwAtRanges             = 0x55
 	dwAtDataBitOffset      = 0x6b
@@ -149,7 +150,9 @@ const (
 	dwOpAddr           = 0x03
 	dwOpConst8u        = 0x0e
 	dwOpConstu         = 0x10
+	dwOpConsts         = 0x11
 	dwOpDiv            = 0x1b
+	dwOpPlus           = 0x22
 	dwOpReg29          = 0x6d
 	dwOpFbreg          = 0x91
 	dwOpFormTLSAddress = 0x9b

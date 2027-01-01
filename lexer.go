@@ -140,7 +140,7 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 	l.typedefs["_Float16"] = leafCType(TypeFloat16)
 	l.typedefs["__bf16"] = leafCType(TypeBF16)
 	l.typedefs["__builtin_va_list"] = structCType("__va_list")
-	l.typedefs["nullptr_t"] = nullptrType()
+	l.typedefs["nullptr_t"] = nullptrType().byName("nullptr_t", false)
 	l.declareNeonTypes()
 	return l
 }
@@ -149,6 +149,9 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 func (l *lexer) nextAnon() string {
 	name := fmt.Sprintf("%s%d", anonTag, l.anonCount)
 	l.anonCount++
+	if l.inner() != l.scope.scopes[0] {
+		l.sourceTypes.noteLocal(name)
+	}
 	return name
 }
 
@@ -194,7 +197,7 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 // its type under its tag, if it has one.
 func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 	if l.closeEnum(head, constants) {
-		l.sourceTypes.noteEnum(head.typ, constants, l.tokPos.file == l.mainFile)
+		l.noteEnum(head.typ, constants)
 		return &structSpec{typ: head.typ, enum: constants, fixed: true}
 	}
 	tag, packed := head.typ.Enum, head.attrs.packed
@@ -215,7 +218,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 	}
 	ct.Kind = enumKind(constants, packed)
 	l.noteEnumBits(ct, constants)
-	l.sourceTypes.noteEnum(ct, constants, l.tokPos.file == l.mainFile)
+	l.noteEnum(ct, constants)
 	if ct.variants != nil {
 		l.completeForward(ct)
 	}

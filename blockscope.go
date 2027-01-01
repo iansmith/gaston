@@ -169,6 +169,9 @@ func (r *scopeResolver) block(n *Node) {
 			c.BlockLinked, c.NoPrior = true, r.hidden(c.Name)
 			r.link(c.Name)
 			r.hoisted = append(r.hoisted, c)
+			if debugInfo && c.NoPrior {
+				kept = append(kept, &Node{Kind: KindExternNote, Pos: c.Pos, Name: c.Name, CT: typeOf(c)})
+			}
 			continue
 		}
 		if c != nil && c.Kind == KindFunDecl && c.Nest != nil {
@@ -186,7 +189,7 @@ func (r *scopeResolver) node(n *Node) {
 		return
 	}
 	switch n.Kind {
-	case KindStructDef, KindEnumDef:
+	case KindStructDef, KindEnumDef, KindExternNote:
 		return // members are not in scope
 	case KindFunDecl:
 		r.link(n.Name) // block-scope prototype

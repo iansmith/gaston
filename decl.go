@@ -643,7 +643,7 @@ func (l *lexer) modeType(ct *CType, m machineMode) *CType {
 		if out.Kind = intKind(ct.Kind); ct.Enum != "" {
 			// An enumerated type of its own, the same wherever the enum has
 			// this mode.
-			out.Enum = fmt.Sprintf("%s in a mode of %d bits", ct.Enum, 8*m.size)
+			out.Enum = fmt.Sprint(ct.Enum, enumInMode, 8*m.size, " bits")
 		}
 		return &out
 	}
@@ -923,7 +923,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		l.typedefDeclaredAt(d.Name, d.pos, old != nil && sameType(old, ct))
 		l.typedefDeclared(d.Name, ct)
-		l.registerTypedef(d.Name, ct.byName(d.Name))
+		l.registerTypedef(d.Name, ct.byName(d.Name, !l.atFileScope()))
 		l.frame.typedefs = append(l.frame.typedefs, d.Name)
 		return g
 	}

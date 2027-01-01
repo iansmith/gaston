@@ -263,8 +263,14 @@ const (
 	// Otherwise: Type/StructTag = the type to match; Children[0] = the value expression.
 	KindGenericAssoc
 	// KindEnumDef: the end of the definition of an enum that was referred to
-	// before; CT is its type. See enumforward.go.
+	// before; CT is its type. See enumforward.go. With -g, of every enum that
+	// a block of the file defines.
 	KindEnumDef
+
+	// KindExternNote: with -g, in the place of an extern declaration in a block
+	// that names an object of the file which a local one hides. The declaration
+	// itself goes to the file (blockscope.go).
+	KindExternNote
 
 	// TODO: struct return by value (on the stack).
 	// Currently all structs must be passed/returned by pointer (printf.cm works

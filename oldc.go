@@ -451,8 +451,13 @@ const oldArgPrefix = "#arg."
 // arrivesAs returns that name if decl declares such a parameter in its
 // declared type, and "" for every other declaration.
 func arrivesAs(decl *Node) string {
-	if len(decl.Children) == 1 && decl.Children[0].Kind == KindVar && decl.Children[0].Name == oldArgPrefix+decl.Name {
-		return decl.Children[0].Name
+	if len(decl.Children) != 1 || decl.Children[0].Kind != KindVar {
+		return ""
+	}
+	// Either may have got a number (blockscope.go).
+	arg := decl.Children[0].Name
+	if name, ok := strings.CutPrefix(arg, oldArgPrefix); ok && writtenName(name) == writtenName(decl.Name) {
+		return arg
 	}
 	return ""
 }

@@ -85,7 +85,9 @@ type debugWriter struct {
 	names   []debugFile
 	paths   []string
 	types   debugTypes
-	key     []byte // of write, to use again
+	globals map[string]*IRGlobal  // the variables of file scope, by name
+	nested  map[string]placedFunc // the nested functions that have no entry yet, by the compiler's names
+	key     []byte                // of write, to use again
 }
 
 type debugFile struct {
@@ -277,18 +279,13 @@ func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) [
 	cu.string(dwAtCompDir, dir)
 	w.ranges(cu, codes)
 	cu.place(dwAtStmtList, dwFormSecOffset, debugPlace{sec: dwarfLine})
-	w.types = debugTypes{unit: unit, defs: irp.StructDefs, cu: cu, all: newTypeTable(), local: newTypeTable()}
-	w.globals(cu, irp.Globals, used)
+	w.types = debugTypes{unit: unit, defs: irp.StructDefs}
+	w.types.open(cu)
+	w.fileVars(cu, irp.Globals, used)
 	for _, ct := range unit.types.own {
 		w.types.of(ct) // also if only its constants are used
 	}
-	for i, cb := range codes {
-		for _, fn := range cb.funcs {
-			if fn.fn.Debug != nil {
-				w.function(cu, i, fn)
-			}
-		}
-	}
+	w.functions(cu, codes)
 	w.lines(codes)
 	if targetSystem.format != formatMachO {
 		w.frames(codes) // there it is in __eh_frame, also without -g
@@ -377,9 +374,45 @@ func (w *debugWriter) ranges(cu *die, codes []*codeBuilder) {
 	end()
 }
 
-// function adds the entry of a function in the section of code sec.
-func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
-	d, said := cu.child(dwTagSubprogram), fn.fn.Debug
+// placedFunc is a function in the section of code sec.
+type placedFunc struct {
+	codeFunc
+	sec int
+}
+
+// functions adds the entries of the functions. That of a nested one is in the
+// block that it is in: a debugger looks there for the names that it does not
+// declare itself.
+func (w *debugWriter) functions(cu *die, codes []*codeBuilder) {
+	var fns, nested []placedFunc
+	w.nested = map[string]placedFunc{}
+	for i, cb := range codes {
+		for _, fn := range cb.funcs {
+			switch {
+			case fn.fn.Debug == nil:
+			case fn.fn.nest != nil && fn.fn.nest.parent != nil:
+				nested = append(nested, placedFunc{fn, i})
+				w.nested[fn.fn.Debug.made] = placedFunc{fn, i}
+			default:
+				fns = append(fns, placedFunc{fn, i})
+			}
+		}
+	}
+	for _, fn := range fns {
+		w.function(cu, fn)
+	}
+	for _, fn := range nested {
+		if name := fn.fn.Debug.made; w.nested[name].fn != nil { // its block has no code
+			delete(w.nested, name)
+			w.function(cu, fn)
+		}
+	}
+}
+
+// function adds the entry of a function to parent.
+func (w *debugWriter) function(parent *die, fn placedFunc) {
+	sec := fn.sec
+	d, said := parent.child(dwTagSubprogram), fn.fn.Debug
 	d.string(dwAtName, said.name)
 	if fn.fn.Name != said.made && !fn.fn.IsStatic {
 		// Only then, as with gcc: gdb knows the function by this name alone.
@@ -393,7 +426,14 @@ func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
 	d.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(fn.start) * 4})
 	d.num(dwAtHighPC, dwFormData4, uint64(fn.end-fn.start)*4)
 	d.expr(dwAtFrameBase, []byte{dwOpReg29}, "")
-	w.types.beginFunc(said, d)
+	if said.chained {
+		// The frame base of the function around it.
+		d.expr(dwAtStaticLink, append(dwFrameVar(said.chain), dwOpDeref), "")
+	}
+	t := &w.types
+	outer, vlas := t.fn, t.vlas
+	t.fn, t.vlas, said.outer = said, 0, outer
+	t.open(d)
 	if !said.typ.NoProto {
 		d.flag(dwAtPrototyped)
 	}
@@ -405,6 +445,8 @@ func (w *debugWriter) function(cu *die, sec int, fn codeFunc) {
 		d.child(dwTagUnspecifiedParameters)
 	}
 	w.block(d, sec, said.body)
+	t.close()
+	t.fn, t.vlas = outer, vlas
 }
 
 // The parameters of the program of lines, as gcc's assembler has them.

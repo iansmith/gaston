@@ -50,7 +50,7 @@ func (c *runTimeChecker) walk(n *Node) {
 	}
 	c.seen[n] = true
 	switch n.Kind {
-	case KindFunDecl, KindEnumDef:
+	case KindFunDecl, KindEnumDef, KindExternNote:
 		return
 	case KindStructDef:
 		c.defs = append(c.defs, n)
@@ -74,7 +74,7 @@ func (c *runTimeChecker) walk(n *Node) {
 // use checks the operand n, the child i of parent.
 func (c *runTimeChecker) use(parent *Node, i int, n *Node) {
 	switch n.Kind {
-	case KindVarDecl, KindParam, KindFunDecl, KindStructDef, KindEnumDef:
+	case KindVarDecl, KindParam, KindFunDecl, KindStructDef, KindEnumDef, KindExternNote:
 		return
 	}
 	defs := c.st.structDefs

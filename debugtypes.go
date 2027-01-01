@@ -13,9 +13,13 @@ import (
 // once, whatever number of CTypes mean it: each entry has a key that is made of
 // what the type is. Struct and union types are told apart by their tags, as
 // everywhere in gaston, so one that refers to itself has its entry before its
-// members. The type of an array whose length the running program computes
-// refers to a variable in the frame of a function, and is an entry in that
-// function.
+// members.
+//
+// A type that is declared in a function has its entry in the block that uses
+// it, as its name and the constants of an enum mean something else outside. Of
+// two blocks beside each other each has one. The type of an array whose length
+// the running program computes is in the block too, since it refers to a
+// variable in the frame of the function.
 //
 // Every variable has one place for as long as its block lasts: gaston keeps
 // none in a register. Two blocks may use the same storage for theirs
@@ -25,17 +29,31 @@ import (
 
 // typedefName is a typedef name, and the type that it was declared for.
 type typedefName struct {
-	name string
-	of   *CType
+	name  string
+	of    *CType
+	local bool // a function declares it
 }
 
 // byName is the type ct as the typedef name names it, with -g.
-func (ct *CType) byName(name string) *CType {
+func (ct *CType) byName(name string, local bool) *CType {
 	if !debugInfo {
 		return ct
 	}
 	c := *ct
-	c.named = &typedefName{name, ct}
+	c.named = &typedefName{name, ct, local}
+	return c.copied()
+}
+
+// named returns found, which takes the place of ct with a typeof in it, by the
+// typedef name that ct had. The qualifiers that are not those of the name are
+// quals.
+func (name *typedefName) named(found *CType, quals qualifiers) *CType {
+	of := *found
+	if of.Kind != TypeIntArray {
+		of.setQuals(of.quals() &^ quals)
+	}
+	c := *found
+	c.named = &typedefName{name.name, of.copied(), name.local}
 	return c.copied()
 }
 
@@ -52,20 +70,44 @@ type sourceTypes struct {
 	enums  map[string][]*Node // the constants, by CType.Enum
 	own    []*CType           // the enums that the file itself defines, and not a header
 	unions map[string]bool    // the tags that are declared with "union"
+	locals map[string]bool    // the made-up tags of types without one that a function defines
 }
 
-// noteEnum notes the constants of the enum ct. own says that the definition is
-// in the file that is compiled.
-func (s *sourceTypes) noteEnum(ct *CType, constants []*Node, own bool) {
+// isLocal reports whether the struct, union or enum with the tag is declared in
+// a function.
+func (s *sourceTypes) isLocal(tag string) bool { return s.locals[tag] || writtenName(tag) != tag }
+
+func (s *sourceTypes) noteLocal(tag string) {
 	if !debugInfo {
 		return
 	}
+	if s.locals == nil {
+		s.locals = map[string]bool{}
+	}
+	s.locals[tag] = true
+}
+
+// enumInMode begins what the name of an enum with a mode attribute has behind
+// that of the enum (declaredMode).
+const enumInMode = " in a mode of "
+
+// noteEnum notes the constants of the enum ct, whose definition the parser has
+// read.
+func (l *lexer) noteEnum(ct *CType, constants []*Node) {
+	if !debugInfo {
+		return
+	}
+	s, own := &l.sourceTypes, l.tokPos.file == l.mainFile
 	if s.enums == nil {
 		s.enums = map[string][]*Node{}
 	}
 	s.enums[ct.Enum] = constants
-	if own {
+	switch {
+	case !own:
+	case !s.isLocal(ct.Enum):
 		s.own = append(s.own, ct)
+	case ct.variants == nil: // else completeForward does this
+		l.addPending(&Node{Pos: l.tokPos, Kind: KindEnumDef, CT: ct})
 	}
 }
 
@@ -89,8 +131,13 @@ type debugVar struct {
 
 	// Of a variable with static storage: its entry in IRProgram.Globals, and
 	// whether a block declares it. Both are of no use for one in the frame.
+	// other says that a block declares it with "extern", and this is not the
+	// variable itself. alias says that the file makes it another name of one
+	// (alias.go), which for the code generator is an external one.
 	global *IRGlobal
 	local  bool
+	other  bool
+	alias  bool
 
 	// Of one in the frame: where it is, from X29 on, and whether its address
 	// is there instead. placed is false if it has no place.
@@ -99,10 +146,12 @@ type debugVar struct {
 	placed    bool
 }
 
-// debugBlock is a block of a function with the variables that it declares. The
-// numbers are those of quads, and of instructions once the code is generated.
+// debugBlock is a block of a function with what it declares. The numbers are
+// those of quads, and of instructions once the code is generated.
 type debugBlock struct {
+	enums      []*CType // for their constants
 	vars       []*debugVar
+	nested     []string // the functions in it, by the compiler's names
 	blocks     []*debugBlock
 	from, to   int
 	start, end int
@@ -126,7 +175,7 @@ func (g *irGen) closeBlock() {
 	}
 	b := d.open[len(d.open)-1]
 	d.open = d.open[:len(d.open)-1]
-	if b.to = len(g.fn.Quads); len(b.vars) == 0 {
+	if b.to = len(g.fn.Quads); len(b.enums)+len(b.vars)+len(b.nested) == 0 {
 		// The blocks in it take its place.
 		outer := d.open[len(d.open)-1]
 		outer.blocks = append(outer.blocks[:len(outer.blocks)-1], b.blocks...)
@@ -137,6 +186,23 @@ func (g *irGen) closeBlock() {
 func (d *funcDebug) declare(v *debugVar) {
 	b := d.open[len(d.open)-1]
 	b.vars = append(b.vars, v)
+}
+
+// noteDecl notes the declaration n in a block, which has no code.
+func (g *irGen) noteDecl(n *Node) {
+	d := g.fn.Debug
+	if d == nil {
+		return
+	}
+	b := d.open[len(d.open)-1]
+	switch {
+	case n.Kind == KindEnumDef:
+		b.enums = append(b.enums, n.CT)
+	case n.Kind == KindExternNote:
+		b.vars = append(b.vars, &debugVar{made: n.Name, ct: n.CT, decl: lineOf(n.Pos), other: true})
+	case n.Nest != nil:
+		b.nested = append(b.nested, n.Name)
+	}
 }
 
 // declareLocal notes the variable n, which is in the frame, unless it is one of
@@ -202,6 +268,7 @@ func (g *elfGen) placeVars() {
 			d.sizes[name] = g.fr.offsets[name]
 		}
 	}
+	d.chain, d.chained = g.fr.offsets[nestChain]
 }
 
 // ── types ───────────────────────────────────────────────────────────────────
@@ -209,40 +276,63 @@ func (g *elfGen) placeVars() {
 // debugType is the entry of a type; that of void is nil.
 type debugType struct {
 	*die
-	id    int  // for the keys of the types that are made of it
-	local bool // it belongs to the function that is being written
+	id int // for the keys of the types that are made of it
+	typePlace
 }
 
-// typeTable are the types that have an entry.
-type typeTable struct {
+// typePlace is where a type belongs: in the scope with the number level in
+// debugTypes.scopes. If the length of an array in it is in the frame of a
+// function, that is frame, and a function in that one has a type of its own.
+type typePlace struct {
+	level int
+	frame *funcDebug
+}
+
+// with is the place of what is made of a type at p and one at q.
+func (p typePlace) with(q typePlace) typePlace {
+	p.level = max(p.level, q.level)
+	if q.frame != nil {
+		p.frame = q.frame
+	}
+	return p
+}
+
+// typeScope are the types that have an entry in the entry in: that of the file,
+// of a function or of a block.
+type typeScope struct {
+	in    *die
 	byKey map[string]*debugType
 	byCT  map[*CType]*debugType // the same, found sooner
 }
 
-func newTypeTable() typeTable {
-	return typeTable{map[string]*debugType{}, map[*CType]*debugType{}}
-}
-
 // debugTypes are the types of a file while they are written.
 type debugTypes struct {
-	unit     *unitDebug
-	defs     map[string]*StructDef
-	cu       *die
-	all      typeTable
-	n        int
-	inStruct int // in the members of a struct, which belong to no function
+	unit   *unitDebug
+	defs   map[string]*StructDef
+	n      int
+	scopes []typeScope // from the file inwards
 
-	// Of the function that is being written; functions are the last entries.
-	fn    *funcDebug
-	fnDie *die
-	local typeTable
-	vlas  int
+	// Of the function that is being written.
+	fn   *funcDebug
+	vlas int
 }
 
-func (t *debugTypes) beginFunc(fn *funcDebug, d *die) {
-	t.fn, t.fnDie, t.vlas = fn, d, 0
-	clear(t.local.byKey)
-	clear(t.local.byCT)
+// open begins the scope whose entry is d, and close ends it.
+func (t *debugTypes) open(d *die) {
+	t.scopes = append(t.scopes, typeScope{d, map[string]*debugType{}, map[*CType]*debugType{}})
+}
+
+func (t *debugTypes) close() { t.scopes = t.scopes[:len(t.scopes)-1] }
+
+// here is the level of the innermost scope.
+func (t *debugTypes) here() int { return len(t.scopes) - 1 }
+
+// placeOf is the place of a new type, which a function declares if local.
+func (t *debugTypes) placeOf(local bool) (p typePlace) {
+	if local {
+		p.level = t.here()
+	}
+	return p
 }
 
 // ref adds a reference to the type ct; none means void.
@@ -259,48 +349,51 @@ func (t *debugTypes) of(ct *CType) *debugType {
 	if ct == nil {
 		return nil
 	}
-	if d, ok := t.all.byCT[ct]; ok {
-		return d
-	}
-	if d, ok := t.local.byCT[ct]; ok {
-		return d
+	for i := range t.scopes {
+		if d, ok := t.scopes[i].byCT[ct]; ok && t.valid(d) {
+			return d
+		}
 	}
 	d := t.find(ct)
-	if d != nil && d.local {
-		t.local.byCT[ct] = d
-	} else if t.inStruct == 0 {
-		t.all.byCT[ct] = d
-	}
+	t.scopes[d.belongs().level].byCT[ct] = d
 	return d
 }
 
-// entry returns the type with the key. If it is new fill gives it its
-// attributes; it may ask for the same type again.
-func (t *debugTypes) entry(key string, tag uint64, local bool, fill func(d *debugType)) *debugType {
-	table, parent := &t.all, t.cu
-	if local {
-		table, parent = &t.local, t.fnDie
-	}
-	if d := table.byKey[key]; d != nil {
-		return d
+// valid reports whether d means in the current function what it says.
+func (t *debugTypes) valid(d *debugType) bool { return d == nil || d.frame == nil || d.frame == t.fn }
+
+// entry returns the type with the key. If it is new it belongs to place, and
+// fill gives it its attributes; it may ask for the same type again.
+func (t *debugTypes) entry(key string, tag uint64, place typePlace, fill func(d *debugType)) *debugType {
+	for i := range t.scopes[:place.level+1] {
+		if d := t.scopes[i].byKey[key]; d != nil && t.valid(d) {
+			return d
+		}
 	}
 	t.n++
-	d := &debugType{die: parent.child(tag), id: t.n, local: local}
-	table.byKey[key] = d
+	scope := &t.scopes[place.level]
+	d := &debugType{die: scope.in.child(tag), id: t.n, typePlace: place}
+	scope.byKey[key] = d
 	fill(d)
 	return d
 }
 
 // made returns the type that tag makes of another: a pointer to it, its const
-// version, its name.
-func (t *debugTypes) made(tag uint64, name string, of *debugType, fill func(d *debugType)) *debugType {
-	return t.entry(fmt.Sprint(tag, " ", of.number(), " ", name), tag, of.isLocal(), func(d *debugType) {
-		if name != "" {
-			d.string(dwAtName, name)
-		}
+// version.
+func (t *debugTypes) made(tag uint64, of *debugType, fill func(d *debugType)) *debugType {
+	return t.entry(fmt.Sprint(tag, " ", of.number()), tag, of.belongs(), func(d *debugType) {
 		if fill != nil {
 			fill(d)
 		}
+		d.typ(of)
+	})
+}
+
+// typedef returns the type of by its name.
+func (t *debugTypes) typedef(name *typedefName, of *debugType) *debugType {
+	key := fmt.Sprint("typedef ", of.number(), " ", name.name)
+	return t.entry(key, dwTagTypedef, of.belongs().with(t.placeOf(name.local)), func(d *debugType) {
+		d.string(dwAtName, name.name)
 		d.typ(of)
 	})
 }
@@ -312,7 +405,12 @@ func (d *debugType) number() int {
 	return d.id
 }
 
-func (d *debugType) isLocal() bool { return d != nil && d.local }
+func (d *debugType) belongs() typePlace {
+	if d == nil {
+		return typePlace{}
+	}
+	return d.typePlace
+}
 
 // find makes the entry for ct: its qualifiers, its typedef name or what it is.
 func (t *debugTypes) find(ct *CType) *debugType {
@@ -320,7 +418,7 @@ func (t *debugTypes) find(ct *CType) *debugType {
 	var d *debugType
 	if name := ct.named; name != nil && name.means(ct) {
 		quals &^= name.of.quals()
-		d = t.made(dwTagTypedef, name.name, t.of(name.of), nil)
+		d = t.typedef(name, t.of(name.of))
 	} else {
 		d = t.plain(ct)
 	}
@@ -329,7 +427,7 @@ func (t *debugTypes) find(ct *CType) *debugType {
 		tag  uint64
 	}{{qualAtomic, dwTagAtomicType}, {qualRestrict, dwTagRestrictType}, {qualVolatile, dwTagVolatileType}, {qualConst, dwTagConstType}} {
 		if quals&q.qual != 0 {
-			d = t.made(q.tag, "", d, nil)
+			d = t.made(q.tag, d, nil)
 		}
 	}
 	return d
@@ -343,9 +441,9 @@ func (t *debugTypes) plain(ct *CType) *debugType {
 	case ct.Enum != "":
 		return t.enum(ct)
 	case isNullptrT(ct):
-		return t.entry("nullptr_t", dwTagUnspecifiedType, false, func(d *debugType) { d.string(dwAtName, "typeof (nullptr)") })
+		return t.entry("nullptr_t", dwTagUnspecifiedType, typePlace{}, func(d *debugType) { d.string(dwAtName, "typeof (nullptr)") })
 	case isPtrType(ct.Kind):
-		return t.made(dwTagPointerType, "", t.of(pointeeOf(ct)), func(d *debugType) { d.num(dwAtByteSize, dwFormData1, 8) })
+		return t.made(dwTagPointerType, t.of(pointeeOf(ct)), func(d *debugType) { d.num(dwAtByteSize, dwFormData1, 8) })
 	case ct.Kind == TypeIntArray:
 		return t.array(ct)
 	case ct.Kind == TypeStruct:
@@ -386,7 +484,7 @@ func (t *debugTypes) base(ct *CType) *debugType {
 // baseEntry makes the entry for a type that is made of no other. It asks for
 // the name once.
 func (t *debugTypes) baseEntry(key string, size int, encoding uint64, name func() string) *debugType {
-	return t.entry(key, dwTagBaseType, false, func(d *debugType) {
+	return t.entry(key, dwTagBaseType, typePlace{}, func(d *debugType) {
 		d.num(dwAtByteSize, dwFormData1, uint64(size))
 		d.num(dwAtEncoding, dwFormData1, encoding)
 		d.string(dwAtName, name())
@@ -399,15 +497,15 @@ func (t *debugTypes) function(fn *FuncType) *debugType {
 		fn = &FuncType{NoProto: true}
 	}
 	ret := t.of(fn.Ret)
-	local := ret.isLocal()
+	place := ret.belongs()
 	key := fmt.Sprint("function ", ret.number(), fn.NoProto, fn.Variadic)
 	params := make([]*debugType, len(fn.Params))
 	for i, p := range fn.Params {
 		params[i] = t.of(p)
-		local = local || params[i].isLocal()
+		place = place.with(params[i].belongs())
 		key += fmt.Sprint(" ", params[i].number())
 	}
-	return t.entry(key, dwTagSubroutineType, local, func(d *debugType) {
+	return t.entry(key, dwTagSubroutineType, place, func(d *debugType) {
 		if !fn.NoProto {
 			d.flag(dwAtPrototyped)
 		}
@@ -432,16 +530,15 @@ func (t *debugTypes) array(ct *CType) *debugType {
 		dims = append(dims, last)
 	}
 	elem := t.of(last.Pointee)
-	key, local := fmt.Sprint("array ", elem.number()), elem.isLocal()
+	key, place := fmt.Sprint("array ", elem.number()), elem.belongs()
 	counts := make([]*die, len(dims))
 	for i, dim := range dims {
 		key += fmt.Sprint(" ", dim.Len, dim.SizeVar)
 		if dim.SizeVar != "" {
-			counts[i] = t.vlaCount(dim)
-			local = local || counts[i] != nil
+			counts[i], place = t.vlaCount(dim), typePlace{t.here(), t.fn}
 		}
 	}
-	return t.entry(key, dwTagArrayType, local, func(d *debugType) {
+	return t.entry(key, dwTagArrayType, place, func(d *debugType) {
 		if size, _, err := layoutOf(ct.Pointee, t.defs); stride && err == nil {
 			d.num(dwAtByteStride, dwFormUdata, uint64(size))
 		}
@@ -469,20 +566,16 @@ func (t *debugTypes) subrange(array *die, n int, count *die) {
 // length array type ct has, as clang does, nil if that cannot be said. It is
 // computed from the sizes in bytes of the array and of an element.
 func (t *debugTypes) vlaCount(ct *CType) *die {
-	if t.fn == nil || t.inStruct > 0 {
+	expr := t.fn.size(ct.SizeVar)
+	if expr == nil {
 		return nil
 	}
-	size, ok := t.fn.sizes[ct.SizeVar]
-	if !ok {
-		return nil
-	}
-	expr := append(dwFrameVar(size), dwOpDeref)
 	if name := sizeVarOf(ct.Pointee, t.defs); name != "" {
-		elem, ok := t.fn.sizes[name]
-		if !ok {
+		elem := t.fn.size(name)
+		if elem == nil {
 			return nil
 		}
-		expr = append(append(expr, dwFrameVar(elem)...), dwOpDeref)
+		expr = append(expr, elem...)
 	} else {
 		size, _, err := layoutOf(ct.Pointee, t.defs)
 		if err != nil || size == 0 {
@@ -490,13 +583,43 @@ func (t *debugTypes) vlaCount(ct *CType) *die {
 		}
 		expr = binary.AppendUvarint(append(expr, dwOpConstu), uint64(size))
 	}
-	v := t.fnDie.child(dwTagVariable)
+	v := t.scopes[t.here()].in.child(dwTagVariable)
 	v.string(dwAtName, fmt.Sprint("__vla_expr", t.vlas)) // lldb looks for the name
 	t.vlas++
 	v.typ(t.base(leafCType(TypeUnsignedLong)))
 	v.flag(dwAtArtificial)
 	v.expr(dwAtLocation, append(expr, dwOpDiv, dwOpStackValue), "")
 	return v
+}
+
+// size is the expression for the value of the variable name, which has the size
+// of a variable length array and is in the frame of d or of a function around
+// it; nil if it is in none.
+func (d *funcDebug) size(name string) []byte {
+	if d == nil {
+		return nil
+	}
+	if off, ok := d.sizes[name]; ok {
+		return append(dwFrameVar(off), dwOpDeref)
+	}
+	if !d.chained {
+		return nil
+	}
+	expr := append(dwFrameVar(d.chain), dwOpDeref)
+	for d = d.outer; d != nil; d = d.outer {
+		off, ok := d.sizes[name]
+		if !ok && !d.chained {
+			break
+		}
+		if !ok {
+			off = d.chain
+		}
+		expr = append(append(append(expr, dwOpConsts), asmLEB(int64(off), true, 0)...), dwOpPlus, dwOpDeref)
+		if ok {
+			return expr
+		}
+	}
+	return nil
 }
 
 // dwFrameVar is the expression for the place off bytes from X29.
@@ -506,8 +629,11 @@ func dwFrameVar(off int) []byte { return append([]byte{dwOpFbreg}, asmLEB(int64(
 func (t *debugTypes) structure(tag string) *debugType {
 	if v := vectorOf(tag); v != nil {
 		elem := t.of(v.elem)
-		return t.entry("vector "+tag, dwTagArrayType, false, func(d *debugType) {
+		return t.entry("vector "+tag, dwTagArrayType, typePlace{}, func(d *debugType) {
 			d.flag(dwAtGNUVector)
+			if v.elem.Kind == TypeLongDouble {
+				d.num(dwAtByteStride, dwFormUdata, uint64(memSize(TypeLongDouble))) // as in array
+			}
 			d.typ(elem)
 			t.subrange(d.die, v.n, nil)
 		})
@@ -521,20 +647,24 @@ func (t *debugTypes) structure(tag string) *debugType {
 	}
 	def := t.defs[tag]
 	kind := uint64(dwTagStructureType)
-	if def != nil && def.IsUnion || def == nil && t.unit.types.unions[name] {
+	if def != nil && def.IsUnion || def == nil && t.unit.types.unions[tag] {
 		kind = dwTagUnionType
 	}
-	return t.entry("struct "+tag, kind, false, func(d *debugType) {
+	return t.entry("struct "+tag, kind, t.placeOf(t.unit.types.isLocal(tag)), func(d *debugType) {
+		if def != nil && def.SizeVar != "" {
+			// Only the running program knows its size. Without a name, by which
+			// a debugger would take another struct for it.
+			d.flag(dwAtDeclaration)
+			return
+		}
 		if !strings.HasPrefix(tag, anonTag) {
 			d.string(dwAtName, name)
 		}
-		if def == nil || def.SizeVar != "" {
-			d.flag(dwAtDeclaration) // not complete, or only the running program knows its size
+		if def == nil {
+			d.flag(dwAtDeclaration)
 			return
 		}
 		d.num(dwAtByteSize, dwFormUdata, uint64(def.mustSize()))
-		t.inStruct++
-		defer func() { t.inStruct-- }()
 		for i := range def.Fields {
 			f := &def.Fields[i]
 			m := d.child(dwTagMember)
@@ -554,9 +684,10 @@ func (t *debugTypes) structure(tag string) *debugType {
 
 // enum makes the entry for an enumerated type.
 func (t *debugTypes) enum(ct *CType) *debugType {
-	return t.entry("enum "+ct.Enum, dwTagEnumerationType, false, func(d *debugType) {
-		if !strings.HasPrefix(ct.Enum, anonTag) {
-			d.string(dwAtName, writtenTag(ct.Enum))
+	tag, _, _ := strings.Cut(ct.Enum, enumInMode)
+	return t.entry("enum "+ct.Enum, dwTagEnumerationType, t.placeOf(t.unit.types.isLocal(tag)), func(d *debugType) {
+		if !strings.HasPrefix(tag, anonTag) {
+			d.string(dwAtName, writtenTag(tag))
 		}
 		size, ok := scalarSize(ct.Kind)
 		if !ok {
@@ -565,7 +696,7 @@ func (t *debugTypes) enum(ct *CType) *debugType {
 		}
 		d.num(dwAtByteSize, dwFormData1, uint64(size))
 		d.typ(t.base(ct))
-		for _, c := range t.unit.types.enums[ct.Enum] {
+		for _, c := range t.unit.types.enums[tag] {
 			form := uint64(dwFormUdata)
 			if isSignedMem(c.Type) {
 				form = dwFormSdata
@@ -590,14 +721,20 @@ func (w *debugWriter) variable(parent *die, tag uint64, v *debugVar) {
 		d.num(dwAtDeclLine, dwFormUdata, uint64(v.decl.line))
 	}
 	w.types.ref(d, v.ct)
-	switch g := v.global; {
+	g := v.global
+	if v.other {
+		if g = w.globals[v.made]; g == nil {
+			g = &IRGlobal{IsExtern: true}
+		}
+	}
+	switch {
 	case g != nil:
 		if !g.IsStatic {
 			d.flag(dwAtExternal)
 		}
 		// If an asm label gave it another symbol, that is not said: gdb would
 		// not know it by its name.
-		if g.IsExtern {
+		if g.IsExtern && !(g.Debug != nil && g.Debug.alias) {
 			d.flag(dwAtDeclaration)
 			return
 		}
@@ -620,9 +757,10 @@ func (w *debugWriter) variable(parent *die, tag uint64, v *debugVar) {
 	}
 }
 
-// globals adds the variables of file scope: those that the file defines, and
+// fileVars adds the variables of file scope: those that the file defines, and
 // of the others those that it uses.
-func (w *debugWriter) globals(cu *die, globals []IRGlobal, used map[string]bool) {
+func (w *debugWriter) fileVars(cu *die, globals []IRGlobal, used map[string]bool) {
+	w.globals = map[string]*IRGlobal{}
 	for i := range globals {
 		g := &globals[i]
 		v := g.Debug
@@ -630,17 +768,30 @@ func (w *debugWriter) globals(cu *die, globals []IRGlobal, used map[string]bool)
 			continue
 		}
 		v.global = g
-		if v.local || g.IsExtern && !used[g.Name] {
+		if v.local {
+			continue
+		}
+		w.globals[v.made] = g
+		if g.IsExtern && !v.alias && !used[g.Name] {
 			continue
 		}
 		w.variable(cu, dwTagVariable, v)
 	}
 }
 
-// block adds the variables of a block, and the blocks in it.
+// block adds what a block declares, and the blocks in it, to its entry d.
 func (w *debugWriter) block(d *die, sec int, b *debugBlock) {
+	for _, ct := range b.enums {
+		w.types.of(ct)
+	}
 	for _, v := range b.vars {
 		w.variable(d, dwTagVariable, v)
+	}
+	for _, name := range b.nested {
+		if in, ok := w.nested[name]; ok {
+			delete(w.nested, name) // it may be declared twice
+			w.function(d, in)
+		}
 	}
 	for _, in := range b.blocks {
 		if in.start == in.end {
@@ -649,6 +800,8 @@ func (w *debugWriter) block(d *die, sec int, b *debugBlock) {
 		c := d.child(dwTagLexicalBlock)
 		c.place(dwAtLowPC, dwFormAddr, debugPlace{code: sec, off: uint64(in.start) * 4})
 		c.num(dwAtHighPC, dwFormData4, uint64(in.end-in.start)*4)
+		w.types.open(c)
 		w.block(c, sec, in)
+		w.types.close()
 	}
 }

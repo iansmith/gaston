@@ -614,6 +614,7 @@ func checkCompound(n *Node, st *symTable, fn *Node, errs *[]string) {
 			st.extension++
 		}
 		switch child.Kind {
+		case KindExternNote:
 		case KindEnumDef:
 			st.defineEnum(child.CT)
 		case KindStructDef:
@@ -797,7 +798,7 @@ func checkStmt(n *Node, st *symTable, fn *Node, errs *[]string) {
 				}
 			}
 		}
-	case KindVarDecl, KindFunDecl, KindStructDef, KindEnumDef:
+	case KindVarDecl, KindFunDecl, KindStructDef, KindEnumDef, KindExternNote:
 		// C99 declaration inside a switch case (or other statement position).
 		checkCompound(&Node{Kind: KindCompound, Children: []*Node{n}}, st, fn, errs)
 	}
@@ -1817,8 +1818,8 @@ func substTypeof(ct, t *CType) *CType {
 		c.Pointee, c.named = substTypeof(ct.Pointee, t), nil
 		found = &c
 	}
-	if ct.named != nil {
-		return found.byName(ct.named.name)
+	if name := ct.named; name != nil {
+		return name.named(found, ct.quals()&^name.of.quals()&^t.quals())
 	}
 	return found
 }

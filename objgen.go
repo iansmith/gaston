@@ -1276,6 +1276,9 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 			case r.to.symbol != "":
 				i, ok := globalSymIdx[r.to.symbol]
 				if !ok {
+					i, ok = aliasSymIdx[r.to.symbol]
+				}
+				if !ok {
 					return fmt.Errorf("genObjectFile: no symbol for %q, of which the debug information has the address", r.to.symbol)
 				}
 				addend := int64(0)

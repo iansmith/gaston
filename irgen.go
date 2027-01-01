@@ -157,10 +157,16 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 		Align:       align,
 		Size:        size,
 	}
+	g.noteGlobal(gbl, decl, ct)
+	return gbl
+}
+
+// noteGlobal notes what the debug information says of gbl, which decl declares
+// with the type ct.
+func (g *irGen) noteGlobal(gbl *IRGlobal, decl *Node, ct *CType) {
 	if g.prog.Debug != nil && !g.ownSource && decl.Kind == KindVarDecl {
 		gbl.Debug = &debugVar{made: decl.Name, ct: ct, decl: lineOf(decl.Pos)}
 	}
-	return gbl
 }
 
 // genIR traverses a type-checked AST and returns the IR program.
@@ -215,6 +221,9 @@ func genIR(prog *Node) *IRProgram {
 				g.prog.Aliases = append(g.prog.Aliases, IRAlias{Name: decl.Name, Target: decl.AliasTarget, IsStatic: decl.IsStatic})
 				// Register as extern so code can reference it via pool/reloc.
 				gbl := &IRGlobal{Name: decl.Name, IsExtern: true, IsThread: decl.IsThread, Type: decl.Type, Size: 8, Align: 8}
+				if g.noteGlobal(gbl, decl, typeOf(decl)); gbl.Debug != nil {
+					gbl.Debug.alias = true
+				}
 				g.prog.Globals = append(g.prog.Globals, *gbl)
 				g.globals[decl.Name] = gbl
 				continue
@@ -449,8 +458,8 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			g.prog.StructDefs[sd.Name] = sd
 			return
 		}
-		if child.Kind == KindFunDecl || child.Kind == KindEnumDef {
-			// Local function prototype — no codegen needed.
+		if child.Kind == KindFunDecl || child.Kind == KindEnumDef || child.Kind == KindExternNote {
+			g.noteDecl(child) // no codegen needed
 			return
 		}
 		if child.Kind == KindVarDecl && child.IsConst {
@@ -634,7 +643,7 @@ func (g *irGen) stmt(n *Node) {
 		} else {
 			g.emitReturn(Quad{Op: IRReturn})
 		}
-	case KindVarDecl, KindStructDef, KindFunDecl, KindEnumDef:
+	case KindVarDecl, KindStructDef, KindFunDecl, KindEnumDef, KindExternNote:
 		// C99 declarations in statement position (e.g. inside switch cases).
 		// Wrap in a synthetic compound and delegate to genItems.
 		synth := &Node{Kind: KindCompound, Children: []*Node{n}}
