@@ -123,6 +123,18 @@ compiler asks there and does not know the systems itself.
   compares pack(2) with clang 18. The alternative was a second offset for
   the load and the store, which left gaston unable to read its own static
   initializer.
+- **libffi on a Mac (#180).** libffi 3.8.3 lays a small structure out on
+  the stack as the compiler that builds it does, and tells Apple's
+  convention from GCC's Darwin port by the compiler's name. gaston says
+  it is GCC 13 (decision 4) and follows Apple's convention. The build of
+  `cmd/buildsys -macos` applies
+  `third-party/programs/workloads/buildsys-libffi-darwin.patch`, with
+  which `configure` asks the compiler what it does. A user who builds
+  libffi 3.8.3 with gaston applies the same patch. A predefined macro of
+  gaston's would still leave libffi going by a name. Pretending to be
+  clang is what decision 4 refuses. Documentation alone would leave a
+  real user's libffi wrong. The patch is ready to offer upstream and
+  stays in the repository.
 
 ## What is not there
 
