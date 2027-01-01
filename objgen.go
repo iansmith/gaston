@@ -183,9 +183,9 @@ var pointerArraySections = []struct {
 func genObjectTo(irp *IRProgram, w io.Writer) (*machoNotes, error) {
 	// What an unwinder of macOS needs of each function, by the name of
 	// its symbol (machounwind.go).
-	var frames map[string]machoFrame
+	var frames map[string]funcFrame
 	if targetSystem.format == formatMachO {
-		frames = map[string]machoFrame{}
+		frames = map[string]funcFrame{}
 	}
 	if len(irp.FileAsm)+len(irp.Asms) == 0 {
 		if err := genCObject(irp, nil, frames, w); err != nil || frames == nil {
@@ -214,7 +214,7 @@ func genObjectTo(irp *IRProgram, w io.Writer) (*machoNotes, error) {
 // genCObject writes the object of the C code. The text of asm statements that
 // are not instructions only goes to unit, and room for it is left. frames
 // gets the frame of each function, if it is not nil.
-func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w io.Writer) error {
+func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]funcFrame, w io.Writer) error {
 	refs := newSymbolRefs(irp) // pic.go
 	// ── partition globals ──────────────────────────────────────────────────
 	// Only locally-defined (non-extern) globals get storage.
@@ -444,6 +444,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]machoFrame, w i
 		unit:          unit,
 		asms:          irp.Asms,
 		frames:        frames,
+		debug:         irp.Debug != nil,
 	}
 
 	for _, fn := range defaultFuncs {

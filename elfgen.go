@@ -411,15 +411,16 @@ type elfGen struct {
 	asms       []*asmText      // of the statements that go to it
 	outerFrames map[*IRFunc]*frame // of functions around nested ones (nestedgen.go)
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
-	// What an unwinder needs of each function, by its label (machounwind.go);
+	// What an unwinder needs of each function, by its label (funcframe.go);
 	// framed is the frame of the one being made, which emitPrologue says.
-	frames map[string]machoFrame
-	framed machoFrame
+	frames map[string]funcFrame
+	framed funcFrame
+	debug  bool       // -g: cb.funcs gets each function
 	lines  []codeLine // of the function being generated, with -g (debugline.go)
 	nextLine int // the first of its funcDebug.lines that has no place yet
 	// Where an asm statement of the function being made saved registers
 	// that it names, for the entry of the unwinder (#182).
-	asmSaves       []machoSave
+	asmSaves       []savedReg
 	asmPhase       int // 0 none, 1 saving, 2 in the statement, 3 restoring, 4 maybe another path
 	asmRestored    int
 	asmRestoreNeed int // restore sequences still to run: 1, or 1 and each stub of an asm goto
@@ -860,8 +861,8 @@ func (g *elfGen) genFunc(fn *IRFunc) (err error) {
 	if g.frames != nil {
 		g.frames[label] = g.framed
 	}
-	if fn.Debug != nil {
-		g.cb.funcs = append(g.cb.funcs, codeFunc{fn: fn, start: g.cb.labels[label], end: len(g.cb.instrs), lines: slices.Clone(g.lines)})
+	if g.debug {
+		g.cb.funcs = append(g.cb.funcs, codeFunc{fn: fn, start: g.cb.labels[label], end: len(g.cb.instrs), lines: slices.Clone(g.lines), frame: g.framed})
 	}
 	return nil
 }
@@ -873,7 +874,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 	g.pendingParams = g.pendingParams[:0]
 
 	g.cb.defineLabel(funcLabel(fn.Name))
-	g.framed = machoFrame{}
+	g.framed = funcFrame{}
 	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
 	g.startLines(fn)

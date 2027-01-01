@@ -5,6 +5,7 @@ import (
 	"debug/dwarf"
 	"debug/elf"
 	"debug/macho"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -404,6 +405,74 @@ func TestDebugGDBSteps(t *testing.T) {
 	got = gdbSays(t, prog, "break both", "run", "next", "next", "next", "next", "next", "next", "next", "next")
 	if lines := stopLines(`(?m)^(\d+)\t`, got); !slices.Equal(lines, []int{19, 20, 24, 26, 27, 26, 27, 28, 29}) {
 		t.Errorf("in both, gdb stops at %v:\n%s", lines, got)
+	}
+}
+
+// TestDebugGDBFrames: at every instruction of functions with each kind of frame
+// gdb finds the caller, its stack pointer and the registers that are kept for
+// it.
+func TestDebugGDBFrames(t *testing.T) {
+	gdb := gdbOrSkip(t)
+	dir := t.TempDir()
+	prog := filepath.Join(dir, "prog")
+	mustRun(t, ".", driverBin(t), "-g", "-o", prog, "testdata/debug/frames.c")
+	functions := []string{"plain", "large", "moving", "aligned", "saves", "saves_aligned", "elsewhere", "divided"}
+	r := runIn(t, ".", gdb, "-batch", "-nx", "-iex", "set debuginfod enabled off", "-ex", "set args "+strings.Join(functions, " "),
+		"-x", "testdata/debug/frames.py", prog)
+	if strings.Contains(r.stderr, "Python scripting is not supported") {
+		t.Skip("gdb has no Python")
+	}
+	for _, f := range functions {
+		if m := regexp.MustCompile(`(?m)^`+f+`: (\d+) instructions, 0 wrong$`).FindStringSubmatch(r.stdout); m == nil || len(m[1]) < 2 {
+			t.Errorf("gdb does not get through %s:\n%s%s", f, r.stdout, r.stderr)
+		}
+	}
+	llvmReads(t, prog, []string{"llvm-dwarfdump", "--debug-frame"})
+}
+
+// TestDebugFrameTable: each function has an entry, also one that gaston adds,
+// and there is none without -g.
+func TestDebugFrameTable(t *testing.T) {
+	dir := t.TempDir()
+	obj := filepath.Join(dir, "a.o")
+	mustRun(t, ".", driverBin(t), "-g", "-c", "testdata/debug/frames.c", "-o", obj)
+	f, err := elf.Open(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	s := f.Section(".debug_frame")
+	if s == nil {
+		t.Fatal("no .debug_frame")
+	}
+	data, err := s.Data() // with the relocations not applied
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := 0
+	for at := 0; at < len(data); entries++ {
+		length := binary.LittleEndian.Uint32(data[at:])
+		if length%8 != 4 {
+			t.Errorf("the entry at %#x has %d bytes", at, length)
+		}
+		at += 4 + int(length)
+	}
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	functions := 0
+	for _, s := range syms {
+		if elf.ST_TYPE(s.Info) == elf.STT_FUNC && s.Section != elf.SHN_UNDEF {
+			functions++
+		}
+	}
+	if entries != functions+1 || functions < 10 {
+		t.Errorf("%d entries for %d functions", entries, functions)
+	}
+	mustRun(t, ".", driverBin(t), "-c", "testdata/debug/frames.c", "-o", obj)
+	if hasSection(t, obj, ".debug_frame") {
+		t.Error("without -g: .debug_frame")
 	}
 }
 

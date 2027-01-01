@@ -427,7 +427,7 @@ type machoNotes struct {
 	hints   []machoHint
 	// frames are the frames of the functions of the C code, by the names
 	// of the object writer, for the unwinder (machounwind.go).
-	frames map[string]machoFrame
+	frames map[string]funcFrame
 }
 
 // machoPlace is a place in a section, which has the name that the object
