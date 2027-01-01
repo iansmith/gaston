@@ -41,6 +41,9 @@ func (l *lexer) noteTag(name string, keyword int) {
 			block.tagKinds = make(map[string]*tag)
 		}
 		block.tagKinds[name] = &tag{keyword, defines, defines || fixed}
+		if keyword == UNION {
+			l.sourceTypes.noteUnion(name)
+		}
 		l.declaresTag(keyword, name, l.tokPos)
 	case info.keyword != keyword:
 		l.Error(fmt.Sprintf("'%s' defined as wrong kind of tag", name))

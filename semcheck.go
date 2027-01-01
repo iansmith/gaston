@@ -1810,10 +1810,18 @@ func substTypeof(ct, t *CType) *CType {
 		return nil
 	}
 	if ct.Kind == TypeTypeof {
-		return qualified(t, ct.quals())
+		found := qualified(t, ct.quals())
+		if ct.named != nil {
+			return found.byName(ct.named.name)
+		}
+		return found
 	}
 	c := *ct
 	c.Pointee = substTypeof(ct.Pointee, t)
+	if c.named != nil {
+		c.named = nil
+		return c.byName(ct.named.name)
+	}
 	return &c
 }
 

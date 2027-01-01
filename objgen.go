@@ -549,7 +549,7 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 	}
 	var debugList []*debugSec
 	if irp.Debug != nil {
-		for _, out := range debugSections(irp.Debug, codes) {
+		for _, out := range debugSections(irp, codes) {
 			debugList = append(debugList, &debugSec{debugOut: out})
 		}
 	}
@@ -1274,10 +1274,27 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 		customRelaList = append(customRelaList, customRelaBytes{ces, bs})
 	}
 
+	sectionSyms := map[uint16]int{}
+	for i, s := range syms {
+		if elf.SymType(s.info&0xf) == elf.STT_SECTION {
+			sectionSyms[s.shndx] = i
+		}
+	}
 	for _, d := range debugList {
 		var recs []relaRec
 		for _, r := range d.relas {
 			switch {
+			case r.to.symbol != "":
+				i, ok := globalSymIdx[r.to.symbol]
+				if !ok {
+					return fmt.Errorf("genObjectFile: no symbol for %q, of which the debug information has the address", r.to.symbol)
+				}
+				addend := int64(0)
+				if s := syms[i]; targetSystem.format == formatMachO && s.shndx != uint16(elf.SHN_COMMON) && !cb.threadLocal[r.to.symbol] {
+					// As clang has it: by the place, not by the name.
+					i, addend = sectionSyms[s.shndx], int64(s.value)
+				}
+				recs = append(recs, mkRela(r.off, i, rAArch64Abs64, addend))
 			case r.to.sec != dwarfNone:
 				recs = append(recs, mkRela(r.off, debugSyms[r.to.sec], uint32(elf.R_AARCH64_ABS32), int64(r.to.off)))
 			case r.to.code == 0:

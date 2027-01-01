@@ -63,6 +63,10 @@ type CType struct {
 	// then, and so are the copies of it, which are listed here to be completed
 	// with it (see enumforward.go).
 	variants *[]*CType
+	// The typedef name that the program has for the type, nil if none. Only the
+	// debug information reads it (debugtypes.go): a copy of the type that is
+	// then changed may still have it.
+	named *typedefName
 }
 
 // leafCType builds a CType for a non-pointer (leaf) type.
@@ -374,6 +378,7 @@ type Node struct {
 	Target        *armTarget              // KindFunDecl: the architecture it is for, nil for the command's (armfeature.go)
 	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
 	Vectors       map[string]bool         // KindProgram only: the tags of the vector types in use (vector.go)
+	Debug         *sourceTypes            // KindProgram only: what only the debug information says of types (debugtypes.go)
 	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
 	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
 	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
@@ -382,6 +387,7 @@ type Node struct {
 	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers
 	ElemPointee   *CType    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType
 	CT            *CType    // full type when Type == TypeIntArray (see typeOf); may be nil on declarations
+	named         *typedefName // of the type, for typeOf where CT is nil
 	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
 	BitWidth      int       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
 	Cond          condValue // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)

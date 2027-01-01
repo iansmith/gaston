@@ -107,6 +107,7 @@ type lexer struct {
 	under             underspecified
 	inTypeName        bool // the declarator of a type name is being looked at: see strictproto.go
 	unproto           int  // how often it had "()"
+	sourceTypes       sourceTypes // debugtypes.go
 	forwardEnums      []*CType  // the enums that were referred to before their definition (enumforward.go)
 	old               oldState  // old-style function definitions, see oldc.go
 }
@@ -193,6 +194,7 @@ func (l *lexer) lookupTypedefCType(name string) *CType {
 // its type under its tag, if it has one.
 func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 	if l.closeEnum(head, constants) {
+		l.sourceTypes.noteEnum(head.typ, constants, l.tokPos.file == l.mainFile)
 		return &structSpec{typ: head.typ, enum: constants, fixed: true}
 	}
 	tag, packed := head.typ.Enum, head.attrs.packed
@@ -213,6 +215,7 @@ func (l *lexer) enumSpec(head *structSpec, constants []*Node) *structSpec {
 	}
 	ct.Kind = enumKind(constants, packed)
 	l.noteEnumBits(ct, constants)
+	l.sourceTypes.noteEnum(ct, constants, l.tokPos.file == l.mainFile)
 	if ct.variants != nil {
 		l.completeForward(ct)
 	}

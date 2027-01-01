@@ -923,7 +923,7 @@ func (l *lexer) declare(g *declGroup, d *Declarator) *declGroup {
 		}
 		l.typedefDeclaredAt(d.Name, d.pos, old != nil && sameType(old, ct))
 		l.typedefDeclared(d.Name, ct)
-		l.registerTypedef(d.Name, ct)
+		l.registerTypedef(d.Name, ct.byName(d.Name))
 		l.frame.typedefs = append(l.frame.typedefs, d.Name)
 		return g
 	}

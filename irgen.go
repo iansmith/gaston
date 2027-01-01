@@ -140,7 +140,7 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 	if decl.Align > align {
 		align = decl.Align
 	}
-	return &IRGlobal{
+	gbl := &IRGlobal{
 		Name:        name,
 		Type:        ct.Kind,
 		IsArr:       ct.Kind == TypeIntArray,
@@ -157,6 +157,10 @@ func (g *irGen) newGlobal(decl *Node, name string) *IRGlobal {
 		Align:       align,
 		Size:        size,
 	}
+	if g.prog.Debug != nil && !g.ownSource && decl.Kind == KindVarDecl {
+		gbl.Debug = &debugVar{made: decl.Name, ct: ct, decl: lineOf(decl.Pos)}
+	}
+	return gbl
 }
 
 // genIR traverses a type-checked AST and returns the IR program.
@@ -344,8 +348,11 @@ func (g *irGen) genFunc(n *Node) {
 			g.fn.IsVariadic = true
 			continue
 		}
+		if d := g.fn.Debug; d != nil {
+			d.params = append(d.params, g.frameVar(p, typeOf(p)))
+		}
 		if sizeVarOf(typeOf(p), g.prog.StructDefs) != "" { // a pointer to a copy: vmir.go
-			p = &Node{Name: p.Name, Type: TypePtr, Pointee: typeOf(p)}
+			p = &Node{Name: p.Name, Pos: p.Pos, Type: TypePtr, Pointee: typeOf(p)}
 		}
 		if size, _ := scalarSize(p.Type); p.Type == TypeStruct || size == 16 {
 			// Too large for a parameter slot: storage is a local that the
@@ -378,7 +385,10 @@ func (g *irGen) genFunc(n *Node) {
 	body := n.Children[len(n.Children)-1]
 	g.vlas, g.labelVLAs, g.gotos = nil, map[string][]IRAddr{}, nil
 	g.cleanup = cleanupState{atLabel: map[string][]liveCleanup{}}
-	g.genCompound(body)
+	g.genItems(body)
+	if d := g.fn.Debug; d != nil {
+		d.open = nil
+	}
 
 	// Implicit void return at end of function, if something reaches it.
 	if g.ends(body, true) {
@@ -395,7 +405,15 @@ func (g *irGen) genFunc(n *Node) {
 	g.prog.Funcs = append(g.prog.Funcs, g.fn)
 }
 
+// genCompound generates a block.
 func (g *irGen) genCompound(n *Node) {
+	g.fn.Debug.openBlock(len(g.fn.Quads))
+	g.genItems(n)
+	g.fn.Debug.closeBlock(len(g.fn.Quads))
+}
+
+// genItems generates what is in a block.
+func (g *irGen) genItems(n *Node) {
 	// A statement that nothing reaches is left out, and one that only a
 	// label in it leads into is compiled from there on (deadcode.go).
 	entry, dead := g.takeDead(n)
@@ -452,6 +470,10 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 				}
 				g.locals[child.Name] = localInfo{isArray: child.Type == TypeIntArray, isStatic: true}
 				g.addGlobal(child, mangledName)
+				if v, d := g.globals[mangledName].Debug, g.fn.Debug; v != nil && d != nil {
+					v.local = true
+					d.declare(v)
+				}
 				if child.Kept {
 					// For the object file of macOS: the linker keeps it.
 					if g.prog.SymAttrs == nil {
@@ -462,6 +484,7 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 				return
 			}
 			ct := typeOf(child)
+			g.declareLocal(child, ct)
 			if size := sizeVarOf(ct, g.prog.StructDefs); size != "" {
 				g.allocVLA(child.Name, g.addrOf(size), max(child.Align, alignofCT(ct, g.prog.StructDefs)))
 				if child.Zeroed {
@@ -486,6 +509,7 @@ func (g *irGen) genBlockItem(child *Node, initialized bool) {
 			default:
 				g.storeLVal(lval{ct: ct, direct: addr}, g.genExprAs(child.Children[0], ct.Kind))
 			}
+			g.enterBody(child)
 			g.declareCleanup(child)
 		} else {
 			g.genStmt(child)
@@ -614,7 +638,7 @@ func (g *irGen) stmt(n *Node) {
 		// C99 declarations in statement position (e.g. inside switch cases).
 		// Wrap in a synthetic compound and delegate to genCompound.
 		synth := &Node{Kind: KindCompound, Children: []*Node{n}}
-		g.genCompound(synth)
+		g.genItems(synth)
 	}
 }
 
@@ -716,6 +740,8 @@ func (g *irGen) genFor(n *Node) {
 	// declarations are in scope until the end of the loop.
 	depth := g.scopeDepth()
 	entry, dead := g.takeDead(n)
+	g.fn.Debug.openBlock(len(g.fn.Quads))
+	defer func() { g.fn.Debug.closeBlock(len(g.fn.Quads)) }()
 	switch init := n.Children[0]; {
 	case init == nil:
 	case init.Kind != KindCompound && !dead:
@@ -724,7 +750,7 @@ func (g *irGen) genFor(n *Node) {
 		if dead {
 			g.dead = deadEntry{stmt: init} // declared, not initialized
 		}
-		g.genCompound(init)
+		g.genItems(init)
 	}
 	dead = dead || g.forInitNeverReturns(n)
 
@@ -1483,6 +1509,8 @@ func (g *irGen) genStmtExpr(n *Node) IRAddr {
 }
 
 func (g *irGen) genStmtExprBody(n *Node) IRAddr {
+	g.fn.Debug.openBlock(len(g.fn.Quads))
+	defer func() { g.fn.Debug.closeBlock(len(g.fn.Quads)) }()
 	children := n.Children
 
 	// Find the index of the last non-VarDecl child (the final statement).
@@ -1497,14 +1525,14 @@ func (g *irGen) genStmtExprBody(n *Node) IRAddr {
 	if lastStmtIdx < 0 {
 		// Body is all var decls (or empty) — no value.
 		synth := &Node{Kind: KindCompound, Children: children}
-		g.genCompound(synth)
+		g.genItems(synth)
 		return IRAddr{Kind: AddrConst, IVal: 0}
 	}
 
 	// Process everything up to (but not including) the last statement via genCompound.
 	// This registers var decls and emits intermediate statements.
 	synth := &Node{Kind: KindCompound, Children: children[:lastStmtIdx]}
-	g.genCompound(synth)
+	g.genItems(synth)
 
 	// Emit the last statement and capture its value.
 	last := children[lastStmtIdx]

@@ -294,6 +294,7 @@ type IRGlobal struct {
 	Size        int      // size in bytes
 	InitData   []byte // byte-buffer constant initializer (struct/array init list; nil = zero-filled)
 	InitRelocs []InitReloc // pointer relocations within InitData (string literals, etc.)
+	Debug      *debugVar   // with -g, of a variable of the program (debugtypes.go)
 }
 
 // InitReloc records that the address of Label should be stored at ByteOff
