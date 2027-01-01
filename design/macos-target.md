@@ -123,6 +123,36 @@ compiler asks there and does not know the systems itself.
   they are.
 - **Linux output is checked separately.** The object files, messages
   and exit statuses in the `cmd/hostcheck` corpus stayed byte-identical.
+- **Microsoft bit-fields (`ms_struct`) follow clang for this target (#181).**
+  gcc for AArch64 ignores the pragma and the attribute, and so does gaston
+  for Linux. clang 18 for `arm64-apple-macos13` has them: a bit-field joins
+  the previous unit only if both declared types have the same size; a field
+  of width zero after a bit-field aligns from the current bit when the unit
+  has that same size, and from the end of the unit otherwise; `#pragma pack`
+  limits the placement of a unit and not a field of width zero.
+  `__attribute__((gcc_struct))` is unknown to clang 18 and is ignored with
+  that warning. The test target `arm64-apple-macos-elf` follows macOS, so
+  the layout tests can compare with clang on Linux. The alternative was to
+  keep ignoring the request, as gcc does on AArch64; clang is the reference
+  for macOS, and tinycc's `95_bitfields_ms` asks for this layout.
+  `#pragma ms_struct` stays an unknown pragma for Linux, so it is silent
+  unless `-Wall` asks. clang 18 and Apple clang 17 agree on the record
+  layout of a packed structure with a zero-width field, and on the bytes of
+  a constant initializer of it. Under `#pragma pack(1)` that field can align
+  the next unit to a byte that still lies inside the previous unit: in
+  tinycc's packed TEST 6 the unit of `x` and `y` begins at 5 and ends at 9,
+  and both clangs report the next unit at 8. Apple clang writes the
+  initializer at 8, then loads and stores at 9, and reads 0 from the
+  initializer it wrote. clang 18 stores at 12. `conformance -macos` compares
+  that store dump with Apple `cc`. gaston places the overlapping unit at the
+  previous unit's end, so the layout, the initializer, the load and the
+  store are one offset. `sizeof` of that structure is still 16, as Apple's;
+  `offsetof` of `d` is 13, where Apple has 12, because `d` follows the unit
+  gaston placed. The same shape under `#pragma pack(2)` still matches clang
+  18: tinycc and the Mac store dump use pack(1), and the layout test
+  compares pack(2) with clang 18. The alternative was a second offset for
+  the load and the store, which left gaston unable to read its own static
+  initializer.
 - **libffi on a Mac (#180).** libffi 3.8.3 lays a small structure out on
   the stack as the compiler that builds it does, and tells Apple's
   convention from GCC's Darwin port by the compiler's name. gaston says

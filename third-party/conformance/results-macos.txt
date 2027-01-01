@@ -2057,7 +2057,7 @@ tinycc/92_enum_bitfield PASS
 tinycc/93_integer_promotion PASS
 tinycc/94_generic PASS
 tinycc/95_bitfields PASS
-tinycc/95_bitfields_ms SKIP-FEATURE
+tinycc/95_bitfields_ms PASS
 tinycc/96_nodata_wanted SKIP-REF
 tinycc/97_utf8_string_literal PASS
 tinycc/98_al_ax_extend SKIP-REF

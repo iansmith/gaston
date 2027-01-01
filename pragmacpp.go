@@ -205,6 +205,7 @@ func (p *preprocessor) unknownPragma(toks []ppTok, line int) bool {
 	}
 	switch {
 	case knownPragmas[first]:
+	case first == "ms_struct" && targetSystem.msBitfields:
 	case first == "GCC" && slices.Contains(knownGCCPragmas, second):
 	case first == "STDC" && second == decimalPragma:
 		p.decimalConstants(toks[2:], line)

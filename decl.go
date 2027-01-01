@@ -104,6 +104,17 @@ func (a *declAttrs) addType(b declAttrs) {
 	}
 }
 
+// msStruct reports whether the attributes of a struct or union ask for the
+// Microsoft layout of bit-fields.
+func (a declAttrs) msStruct() bool {
+	for _, s := range a.said {
+		if s.name == "ms_struct" {
+			return true
+		}
+	}
+	return false
+}
+
 // structSpec is a struct, union or enum specifier.
 type structSpec struct {
 	typ    *CType
@@ -1548,7 +1559,8 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 		l.Error("mode '" + attrModeOf(attrs.mode).name + "' applied to inappropriate type")
 	}
 	def := &Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
-		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed}
+		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed,
+		MSStruct: l.msClosed || attrs.msStruct()}
 	for _, m := range members {
 		l.pending = append(l.pending, m.Children...)
 		m.Children = nil

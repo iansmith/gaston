@@ -70,8 +70,14 @@ its size stays where the last one ended if it still ends in the type
 so a field may cross a container boundary. gcc can use a naturally positioned
 8-, 16-, 32- or 64-bit field directly even with an aligned typedef.
 On macOS a field with an alignment of its own beyond the limit of
-`#pragma pack` begins at the next bit (`packalign`). `types.c` asserts one case of each, so the clang of a Mac
-is asked as well.
+`#pragma pack` begins at the next bit (`packalign`). `#pragma ms_struct` and
+`__attribute__((ms_struct))` ask for the Microsoft layout of bit-fields, which
+clang has for this target (`msstruct`). `TestMacOSMSStructLayout` compares
+`sizeof`, `_Alignof` and the bits of many such structures with clang for
+`arm64-apple-macos13-elf`. Packed TEST 6 of tinycc is held to gaston's
+layout, which places the unit after the zero-width field at the previous
+unit's end. `TestMacOSMSStructOnMac` asks the clang of a Mac for the record
+layout of the packed cases, and for the store dump of that TEST 6.
 
 They are skipped where there is no clang (`apt-get install clang`). The
 workflow "AMD64" installs it and sets `GASTON_REQUIRE_CLANG`, with which they
@@ -760,7 +766,7 @@ than the tracked one, and the tracked results are the artifacts of such a job.
 | `types.c` | Assertions about the types that macOS has differently from Linux: `char`, `wchar_t`, `long double`, `int64_t`, and structures with bit-fields. One file is right for both targets. gaston checks it for both; gcc checks the Linux half (`GASTON_CHECK_GCC=1`), and clang the macOS half on a Mac. |
 | `clang-macros.txt` | What Apple's clang predefines for `arm64-apple-macos13`, printed on a Mac. `TestMacOSMacrosAsClang` requires that each macro gaston predefines for macOS has the value in this list, but for the exceptions that `mac_test.go` names with their reasons. |
 | `extend_*.c`, `valist_*.c`, `odd_*.c` | Programs in two files, one compiled by gaston and one by clang, for `TestMacOSCallInterop`: who extends a narrow argument; a `va_list` that one starts and the other reads; an argument of 16-byte alignment after an odd number of registers. |
-| `nameless*`, `overalign*`, `packalign*` | The same for the layout of structures, each with a header for its two files: bit-fields without a name, bit-fields of a type that is aligned beyond its size, and bit-fields with an alignment of their own under `#pragma pack`. |
+| `nameless*`, `overalign*`, `packalign*`, `msstruct*` | The same for the layout of structures, each with a header for its two files: bit-fields without a name, bit-fields of a type that is aligned beyond its size, bit-fields with an alignment of their own under `#pragma pack`, and the Microsoft layout of bit-fields. |
 | `object.c` | One of each thing that an object file of macOS says otherwise than one of Linux, for `TestMacOSObjectFile`. |
 | (in `macweak_test.go`) | A weak definition that would begin its section, including a thread-local descriptor: the object file, gaston's linker, and on a Mac `cc` as well (#185). |
 | `hello.c`, `libc_*.c` | Programs that call the C library of macOS; on a Mac only. |
@@ -816,7 +822,6 @@ These come with the tickets that make something for them to test.
 - A flat namespace (`-flat_namespace`), in which a symbol is bound to
   whichever library has the name when the program runs.
 - Objective-C: its files, `-ObjC` and `-fobjc-*`.
-- The `ms_struct` layout of bit-fields, which clang has for arm64 (#181).
 - Compact unwind for a C function whose frame is the record alone: the
   word cannot describe the prologue and the epilogue, so the function
   has an entry of `__eh_frame` (#186). Tables stay larger than clang's

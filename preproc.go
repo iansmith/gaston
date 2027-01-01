@@ -2482,6 +2482,7 @@ type preprocessor struct {
 	defines      map[string]*macroDef
 	pushed       map[string][]*macroDef // #pragma push_macro; nil: was not defined
 	pack         packState              // #pragma pack
+	msStruct     bool                   // #pragma ms_struct on, for macOS
 	vis          visState               // #pragma GCC visibility
 	target       targetState            // #pragma GCC target
 	macrosOf     armTarget              // the one that the predefined macros are of
@@ -4092,6 +4093,9 @@ func (p *preprocessor) pragma(toks []ppTok, line int) (out []ppTok) {
 
 	case "pack":
 		return p.pragmaPack(toks[0], toks[1:], line)
+
+	case "ms_struct":
+		return p.pragmaMSStruct(toks[0], toks[1:], line)
 
 	case "weak", "redefine_extname":
 		return p.pragmaSymbol(toks[0], toks[1:], line)

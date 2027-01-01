@@ -348,6 +348,7 @@ type Node struct {
 	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
 	Transparent   bool      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
 	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
+	MSStruct      bool      // KindStructDef: the Microsoft layout of bit-fields (layout.go)
 	Asm           *asmStmt  // KindAsm
 	BitsTie       bool      // an output of a KindAsmTies that gets the bits of its input
 	FileAsm       []*asmText // KindProgram: the asm at file scope

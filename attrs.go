@@ -49,8 +49,9 @@ const (
 	// besides (declAttr.mac): where it stands it is one that changes nothing,
 	// as for Linux, and so is taken without a word on a type, a member or an
 	// enumerator, where the headers of macOS have it too.
-	attrWeakImport // weak_import, and availability from a later macOS than the program is for
-	attrKept       // retain, and used: the linker keeps the symbol
+	attrWeakImport  // weak_import, and availability from a later macOS than the program is for
+	attrKept        // retain, and used: the linker keeps the symbol
+	attrMSBitfields // ms_struct: the Microsoft layout of bit-fields
 )
 
 // attrKinds lists the attributes gaston acts on, with "mode", which
@@ -196,6 +197,13 @@ func attrArgCount(arg string) int {
 // anything else about the attribute and wherever the attribute is. An
 // attribute that is in no table has no known number.
 func (l *lexer) argCount(name, arg string) bool {
+	if name == "ms_struct" && targetSystem.msBitfields {
+		if attrArgCount(arg) != 0 {
+			l.Error("'ms_struct' attribute takes no arguments")
+			return false
+		}
+		return true
+	}
 	if macosAttr(name) {
 		return true // its arguments are clang's to read
 	}
@@ -680,6 +688,8 @@ func (l *lexer) attribute(name string, argPos lexPos, arg string, hasArg bool) (
 		switch {
 		case unsupportedAttrs[name]:
 			l.Error("attribute '" + name + "' is not supported, and the program means something else without it")
+		case name == "gcc_struct" && targetSystem.msBitfields:
+			l.warn("unknown attribute 'gcc_struct' ignored")
 		case !ignoredAttrs[name] && !macosAttr(name):
 			l.warn("'" + name + "' attribute directive ignored")
 		}
@@ -1469,12 +1479,13 @@ func (l *lexer) finishProgram(decls []*Node) *Node {
 
 // macosAttr reports whether name is an attribute that gaston takes for macOS
 // and that is none for another target: availability, which says from which
-// version of a system a function is there, and weak_import. The headers of
-// macOS ask for the first with __has_attribute, and those that do not get it
-// leave macros of theirs undefined (API_DEPRECATED_END), so gaston says that
-// it has them, as the GCC of a Mac does. What they change is in macosKind.
+// version of a system a function is there, weak_import, and ms_struct. The
+// headers of macOS ask for the first with __has_attribute, and those that do
+// not get it leave macros of theirs undefined (API_DEPRECATED_END), so gaston
+// says that it has them, as the GCC of a Mac does. What they change is in
+// macosKind.
 func macosAttr(name string) bool {
-	return targetSystem.macos && (name == "availability" || name == "weak_import")
+	return targetSystem.macos && (name == "availability" || name == "weak_import" || name == "ms_struct")
 }
 
 // macosKind is what an attribute says for macOS and for no other target, or
@@ -1487,6 +1498,8 @@ func macosKind(name, arg string) attrKind {
 		return attrWeakImport
 	case name == "retain":
 		return attrKept
+	case name == "ms_struct" && targetSystem.msBitfields:
+		return attrMSBitfields
 	}
 	return 0
 }
