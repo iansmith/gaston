@@ -415,9 +415,10 @@ type elfGen struct {
 	framed machoFrame
 	// Where an asm statement of the function being made saved registers
 	// that it names, for the entry of the unwinder (#182).
-	asmSaves    []machoSave
-	asmPhase    int // 0 none, 1 saving, 2 in the statement, 3 restoring, 4 maybe another path
-	asmRestored int
+	asmSaves       []machoSave
+	asmPhase       int // 0 none, 1 saving, 2 in the statement, 3 restoring, 4 maybe another path
+	asmRestored    int
+	asmRestoreNeed int // restore sequences still to run: 1, or 1 and each stub of an asm goto
 }
 
 // newLabel returns a unique internal label for comparison temporaries.
@@ -865,7 +866,7 @@ func (g *elfGen) genFuncBody(fn *IRFunc) {
 
 	g.cb.defineLabel(funcLabel(fn.Name))
 	g.framed = machoFrame{}
-	g.asmSaves, g.asmPhase, g.asmRestored = nil, 0, 0
+	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
 
 	for i, q := range fn.Quads {

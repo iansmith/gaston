@@ -340,12 +340,11 @@ func (g *elfGen) unwindBefore(q Quad) {
 			g.asmPhase = 2
 		}
 	case 4:
-		// The statement is over: its registers are in the entry as
-		// restored. A save of the next statement starts a new
-		// description. A label or a jump may still belong to an asm
-		// goto, whose other path restores the same registers.
+		// The statement is over: every restore sequence has run, and
+		// the registers are in the entry as restored. A save of the
+		// next statement starts a new description.
 		if q.Op != IRLabel && q.Op != IRJump {
-			g.asmSaves, g.asmPhase, g.asmRestored = nil, 0, 0
+			g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 		}
 	}
 }
@@ -360,14 +359,22 @@ func (g *elfGen) unwindAfter(q Quad) {
 		return
 	}
 	if q.Op == IRAsm && g.asmPhase == 2 {
+		// An asm goto restores on the fall-through and again on each
+		// stub. The entry keeps saying the registers are saved until
+		// the last of those sequences: DWARF cannot split the paths.
 		g.asmPhase = 3
+		g.asmRestoreNeed = 1 + len(q.asmStubs())
 		return
 	}
 	if g.asmPhase == 3 && g.asmRestores(q) {
 		g.asmRestored++
 		if g.asmRestored >= len(g.asmSaves) {
-			g.unwindOp([]byte{cfaRestoreState})
-			g.asmPhase, g.asmRestored = 4, 0
+			g.asmRestoreNeed--
+			g.asmRestored = 0
+			if g.asmRestoreNeed <= 0 {
+				g.unwindOp([]byte{cfaRestoreState})
+				g.asmPhase, g.asmRestoreNeed = 4, 0
+			}
 		}
 	}
 }

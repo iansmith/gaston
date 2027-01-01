@@ -80,8 +80,8 @@ compiler asks there and does not know the systems itself.
   terminated the program. Each function now has a compact unwind entry.
   The compact frame encoding expects the caller's stack pointer at X29 + 16.
   gaston saves X29 and X30 at the bottom of the frame, below the locals,
-  so a function whose frame is more than the record refers to a DWARF
-  description in `__TEXT,__eh_frame`.
+  so every function of the C refers to a DWARF description in
+  `__TEXT,__eh_frame`.
   A variable-length array or `alloca` leaves X29 stable. An over-aligned
   frame recovers the caller's stack pointer from its saved slot.
   The linker builds `__TEXT,__unwind_info` from `__LD,__compact_unwind`.
@@ -96,9 +96,10 @@ compiler asks there and does not know the systems itself.
   instructions, and the tests of #186 ask for every function of
   `unwind_through.c`. An `asm` statement that names a callee-saved
   register has it saved around the statement, and the entry says so
-  from the save to the restore (#182). The saves stay around the
-  statement rather than in the prologue, so a path that never runs the
-  statement does not save them.
+  from the save until every restore of that statement, including the
+  stub of an `asm goto` (#182). The saves stay around the statement
+  rather than in the prologue, so a path that never runs the statement
+  does not save them.
 - **The default processor is `apple-m1`**: every Mac with arm64 has what it
   has, and clang says so in the macros.
 - **Linux output is checked separately.** The object files, messages

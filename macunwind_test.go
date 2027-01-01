@@ -609,7 +609,7 @@ func TestMacOSUnwindObject(t *testing.T) {
 	}{
 		// One frame of each shape (the file says which).
 		{"testdata/mac/unwind_through.c", 9, 0},
-		{"testdata/mac/unwind_asm.c", 2, 0},
+		{"testdata/mac/unwind_asm.c", 3, 0},
 		{"testdata/mac/object.c", 4, 0},
 		{"testdata/mac/nested.c", 0, 0},
 		{"testdata/mac/attr_main.c", 0, 0},
@@ -1572,8 +1572,8 @@ func TestMacOSUnwindAsmSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(inside, "x19 at ") || !strings.Contains(inside, "d8 at ") {
-		t.Errorf("inside the statement __eh_frame says %q, want X19 and D8 saved", inside)
+	if !strings.Contains(inside, "x19 at CFA-8") || !strings.Contains(inside, "d8 at CFA-32") {
+		t.Errorf("inside the statement __eh_frame says %q, want X19 at CFA-8 and D8 at CFA-32", inside)
 	}
 	after := epilogue(fn)
 	if after == 0 {
@@ -1616,6 +1616,33 @@ func TestMacOSUnwindAsmSaved(t *testing.T) {
 	}
 	if strings.Contains(saidAfter, "x19 at ") || strings.Contains(saidAfter, "x20 at ") {
 		t.Errorf("after the statements __eh_frame says %q, want X19 and X20 in their registers", saidAfter)
+	}
+
+	fde, fn = fnCode("_unwind_asm_goto")
+	var restores []uint64
+	for at := 0; at+4 <= len(fn); at += 4 {
+		w := binary.LittleEndian.Uint32(fn[at:])
+		if w&0xffc003ff == 0xf94003f3 { // ldr x19, [sp, #...]
+			restores = append(restores, uint64(at))
+		}
+	}
+	if len(restores) != 2 {
+		t.Fatalf("unwind_asm_goto has %d restores of X19, want the fall-through and the stub", len(restores))
+	}
+	stub := restores[1]
+	atStub, err := frameRule(fde, stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(atStub, "x19 at ") {
+		t.Errorf("at the stub restore __eh_frame says %q, want X19 saved", atStub)
+	}
+	afterStub, err := frameRule(fde, stub+4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(afterStub, "x19 at ") {
+		t.Errorf("after the stub restore __eh_frame says %q, want X19 in its register", afterStub)
 	}
 }
 
@@ -1661,8 +1688,8 @@ func TestMacOSUnwindLLDB(t *testing.T) {
 						}
 					}
 				}
-				if !slices.Equal(names, callers) && !containsAll(r.stdout, callers) {
-					t.Errorf("lldb %s named %q, want third, second, first and main:\n%s", when, names, r.stdout)
+				if !slices.Equal(names, callers) {
+					t.Errorf("lldb %s named %q, want third, second, first and main in that order:\n%s", when, names, r.stdout)
 				}
 			}
 			check("at the first instruction", "breakpoint set -n fourth", "run")
@@ -1700,15 +1727,6 @@ if last is None:
 target.BreakpointCreateByAddress(last)
 process.Continue()
 `
-
-func containsAll(text string, names []string) bool {
-	for _, n := range names {
-		if !strings.Contains(text, n) {
-			return false
-		}
-	}
-	return true
-}
 
 // TestMacOSUnwindAsmException: C++ keeps values in callee-saved registers
 // and calls C of gaston whose asm changes X19 to X28 and then calls C++
