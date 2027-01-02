@@ -217,8 +217,8 @@ func write(dir, name, text string) {
 }
 
 var (
-	// A version has the commit in it.
-	versionText = regexp.MustCompile(`devel-[0-9a-f]{12}`)
+	// A version has the commit in it (pseudo-version from a tag, or devel-<sha>).
+	versionText = regexp.MustCompile(`(?:devel-[0-9a-f]{12}|v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{12})(?:\+dirty)?`)
 	// The trace of a panic has the names, lines and addresses of the compiler's
 	// own code, which change when that is moved. What the panic says stays, and
 	// the exit status.

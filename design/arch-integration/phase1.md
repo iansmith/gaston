@@ -70,3 +70,45 @@ go run ./cmd/checkall -j 4 -total 12 -buildsys -randprog 21400-21599
 ```
 
 Run the output checks separately from the package builds to reduce contention. The historical decision to wait for all checks before merging still applies.
+
+## Simplify, review and final verification on January 2, 2027
+
+PR #196 (`arch/phase1` -> `master`) passed all 17 initial CI checks on `2faaefda`, went through simplify, a merge-diff audit of `2faaefda`, two full code-review rounds across all seven areas, and a targeted third pass on Area 3 (assembler & `objgen.go`).
+
+### Review fixes committed (with regression tests)
+- `8bb84477` (simplify & merge-diff audit): fixed macOS `__va_start` / FP `va_arg` pointer-`va_list` address calculation (`IRAddrOf` in `varargs.go`/`irgen.go`), deferred `-f[un]signed-char` until after `chooseTarget()` and honored `GASTON_TARGET` in `selectedTarget()`, wired `encodedSize()` into `ehRecords`, cleared stale `dynLinker.flag` across archive pulls, aligned `t.end()` in `linkText.addObjects`, added `DW_OP_bregx` for `reg >= 32` in `dwBreg`, checked `dataReloc` `ok` for debug sections in `objgen.go`, moved target-independent debug line/variable tracking from `arm64debug.go` to `debugline.go`, updated probe harness (`-g` asm, `-Wl,-S`, prefix maps), and removed dead fields/wrappers/hot-path allocations.
+- `08def3ed` (code review round 1): enforced `targetFeatures.atomics()` `lockFree` check on sized `__atomic_*_{1,2,4,8}` and flag atomics, aligned `buildFrame` param-slot placement with `irgen.go` when `slot != 8`, restored `arm_sve.h` missing-header entry on macOS, initialized `asmFrame.offset` from `cfaOffset` in `.cfi_startproc`, guarded `SHT_NOBITS` `@operator` slicing and wrote resolved `near` PC-relative data fixups to `sec.out.data`, cleared `among` when combined with `'r'`/`'g'`, rejected `relocAbsPart` and sub-word `relocAbs` in `dataReloc` for PIC outputs, guarded `linkText.align` against `align <= 1`, tracked rejected `attrOwn` sites and cloned `ownUse` in `copy(...)`, added frame-base bias to `placeVars`, checked `dataReloc` `ok` in `asmdebug.go`, and fixed `abicheck` `textMode` mtime preservation, `GASTON_TARGET` unsetting, `-keep` retention, refused-relocation status/digest recording, and `gate.sh` docs/quoting.
+- `4d775d63` & `decf2c31` (code review round 2 & targeted Area 3 pass): replaced global `assembler.apart` with per-symbol `apart` on `asmExpr`/`asmValue` (preserving `f+4@plt` and unrelated label differences like `ext@plt + (b - a)` while preventing same-section `f@plt - .` folding and rejecting `. - f@plt`), used Kuhn augmenting-path matching for overlapping `among` inline-asm constraints and cleared `among` on any-register target letters like `'X'`, restored all driver globals (including `useLongDouble64`) in `TestPlainCharOptionForTarget`, and synced four `arm64reloc.go` spacing lines in `phase1-mutants.jsonl`.
+- Final polish commit: extended `versionText` in `cmd/abicheck/main.go` to normalize Go VCS pseudo-versions (`vX.Y.Z-...[+dirty]`) emitted since the `v1.3.1` tag.
+
+### Verification results (on `decf2c31` + `cmd/abicheck/main.go` `versionText` fix)
+- **Go tests & vet**: `go vet ./...` clean; all `./cmd/...` and `./internal/...` packages pass; root suite **955 passed, 62 skipped, 0 failed** (`TestTargetBoundary` and `TestBoundaryFinds` pass).
+- **Output parity vs `master` (`3501ac54`)** from a single scratch checkout with fixed `testdata/` mtimes and `LC_ALL=C TZ=UTC`, built with the same checker binaries:
+  - `hostcheck`: **9,590 / 9,590** identical (both default and `--target=aarch64-linux-gnu`).
+  - `progtest -objects`: **2,696 / 2,696** identical (both default and `--target=aarch64-linux-gnu`).
+  - `abicheck`: **39,058 / 39,058** identical between default and `--target=aarch64-linux-gnu`, and **39,058 / 39,058** identical against `master` (`3501ac54`) once `versionText` normalizes Go VCS pseudo-versions (prior to that regex update, all 33 differing lines were `-v`/`--version`/`-Wl,--version`/`-Wl,--verbose` version-string messages only, with identical exit codes and binaries). No warning line difference remained in `testdata/warn_overflow_conv.c`.
+- **Planted faults (`phase1-mutants.jsonl`, all 66 rows in a scratch copy)**: **65 / 65** faults caught; `CONTROL-moved` survived with **0 / 39,058** diffs.
+- **Random programs (`21400–21599`, `-j 4` alone)**: **177 SAME, 23 REF-TIMEOUT, 0 mismatches** (exit 0, 1m38s; the 23 reference timeouts are slow/non-terminating csmith programs, not contention).
+- **Full `checkall` (non-`buildsys` stages at `-j 4 -total 8`)**: all **14 / 14** stages passed — `generate`, `vet`, `archive` (842 objects matching tracked archive), `test` (11 packages), `crash` (**125,520 compilations, 0 crashes**), `muslbuild` (2,613/2,613, 0 symbol findings), `conformance` / `conformance-musl` / `conformance-compile` (0 worse), `libctest-pure` / `libctest-hybrid` / `libctest-dynamic` (0 worse; `build/musl-shared-ref` rebuilt for this worktree path), `progtest` (0 worse), and `constructs` (0 wrong, 0 undecided).
+- **Package builds (`cmd/buildsys -j 2 -shards 2`, run alone)**: **4 better, 0 worse** vs `third-party/programs/buildsys.txt` (the 4 better are `coreutils` and `coreutils-noasm` `tests/tail/inotify-race.sh` & `inotify-race2.sh`: `SKIP -> PASS`). Exit status 1 came solely from **163 configure answer diffs** against `buildsys-config.txt`, all 163 caused by extra tools/headers installed on this host (`flex`, `bison`, `g++`/`c++`, `pkg-config`, `texi2dvi`, `makeinfo`, `llvm-profdata`, and `ncurses`/`term.h` in `python`), with **0** compiler-behavior differences.
+- **CI (PR #196)**: **17 / 17** checks passed on `decf2c31` (AMD64 output/same/tests matrix + native macOS `on a Mac`, `packages on a Mac`, `programs on a Mac`, `conformance on a Mac` linked by gaston & apple, and `random programs on a Mac`). Re-verified on the final docs/`abicheck` commit before merge.
+
+### Routine decisions recorded
+1. **Leave `codeForm` (`dynreloc.go`) accepting `relocAbsPart` against undefined weak symbols in `-pie`?**
+   - *Answer:* Yes, left unchanged.
+   - *Reason:* Matches `origin/master:dynlink.go:1060` (`isMovwUabs`) and preserves ARM64 `abicheck` parity.
+2. **Fix pre-existing `origin/master` issues surfaced in the Area 3 audit (`SHT_NOBITS` deferred constant, `.section` omitted `@type` whitespace, chained `.weakref`, `skipAsmQuoted` multi-char escapes, `.rept` overflow, `objgen.go` `dataRelocs` alias, `asmstmt.go` bound vector class)?**
+   - *Answer:* No, deferred outside `arch/phase1`.
+   - *Reason:* `arch/phase1` is an output-preserving refactoring; changing pre-existing `master` behavior is out of scope and risks altering ARM64 output vs `master`.
+3. **Allow `f+4@plt` alongside per-symbol `apart` in `asmexpr.go`?**
+   - *Answer:* Yes; mark `v.apart = true` only when `v.op == "s"` rather than rejecting `@op` on non-symbol operands in `binary()`.
+   - *Reason:* Preserves `TestAsmDataOperators/behind_the_number` (`f+4@plt`) while still preventing same-section `f@plt - .` folding and rejecting pure numbers (`5@plt`) and `. - f@plt`.
+4. **Keep `arm64link.go` as a separate 54-line file?**
+   - *Answer:* Yes.
+   - *Reason:* Cleanly groups AArch64 TLS (`tcbSize`, `tpOffset`, `patchTPRel`) and PLT tables without bloating `arm64targetlink.go`.
+5. **Update `versionText` in `cmd/abicheck/main.go` and 4 spacing lines in `phase1-mutants.jsonl`?**
+   - *Answer:* Yes.
+   - *Reason:* Tag `v1.3.1` on `master` causes Go `ReadBuildInfo` to emit pseudo-versions (`v1.3.1-0.<ts>-<sha>[+dirty]`) missed by `devel-[0-9a-f]{12}`; the four mutant `find` lines only differed in whitespace after consolidating `arm64reloc.go` const blocks.
+6. **Split `checkall` into `randprog`, non-`buildsys` stages (`-j 4 -total 8`), and `buildsys` alone, and rebuild `build/musl-shared-ref` in the worktree?**
+   - *Answer:* Yes.
+   - *Reason:* Respects the 8-core host without mixing package builds with output comparisons, and updates `build/musl-shared-ref/sysroot/lib/musl-gcc.specs` from `/home/ubuntu/gaston` to `/home/ubuntu/gaston-phase1`.
