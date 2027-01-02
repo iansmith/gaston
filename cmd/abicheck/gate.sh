@@ -4,7 +4,7 @@
 # section 4, is what this is for.
 #
 #   gate.sh COMMIT
-#   gate.sh --args '--target=aarch64-linux-musl' COMMIT    every gaston command
+#   gate.sh --args '--target=aarch64-linux-gnu' COMMIT     every gaston command
 #           gets these arguments first, and has to give the same bytes
 #   gate.sh --allow-paths 'why' COMMIT      a change of a file that the rule
 #           below protects is no failure; the result says so in capitals
@@ -73,7 +73,7 @@ done
 [ "$mode" = check ] || [ "$checks" = "$ALL_CHECKS" -a -z "$args$allow${expect[*]}" ] || die "--freeze takes no other option"
 [ -z "${HEAVY:-}" ] || die "call this without 'heavy': it would hold a slot while it waits for the tree"
 export PATH=$PATH:/usr/local/go/bin LC_ALL=C
-unset GOFLAGS GOOS GOARCH GASTON_SYSROOT GASTON_RUNTIME ${!GIT_@}
+unset GOFLAGS GOOS GOARCH GASTON_SYSROOT GASTON_RUNTIME GASTON_TARGET ${!GIT_@}
 command -v go >/dev/null || die "no go"
 sha=$(git -C "$TREE" rev-parse --verify --quiet "$commit^{commit}") || die "$commit is no commit"
 
@@ -139,11 +139,16 @@ run_check() {
 # the checkers and muslbuild start the compiler by the name they gave it.
 make_shim() {
 	mkdir "$tmp/shim"
+	printf '%s\n' "$args" >"$tmp/shim/args"
 	cat >"$tmp/shim/go" <<-SHIM
 		#!/bin/bash
 		if [ \$# = 4 ] && [ "\$1 \$2 \$4" = "build -o ." ]; then
 			$(command -v go) build -o "\$3.real" . || exit
-			printf '#!/bin/sh\nexec "%s.real" %s "\$@"\n' "\$3" '$args' >"\$3"
+			{
+				printf '#!/bin/sh\nexec "%s.real" ' "\$3"
+				cat "$tmp/shim/args" | tr '\n' ' '
+				printf '"\$@"\n'
+			} >"\$3"
 			chmod +x "\$3"
 			echo built >>"$tmp/shim/used"
 			exit

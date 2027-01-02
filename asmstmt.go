@@ -833,15 +833,16 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 	}
 	for _, alt := range strings.Split(text, ",") {
 		a := asmAlt{tie: -1}
+		anyReg := false
 		for i := 0; i < len(alt); i++ {
 			switch ch := alt[i]; {
 			case strings.IndexByte("=+&%?!^ ", ch) >= 0: // not about the place
 			case ch == '*': // about the choice of registers
 				i++
 			case ch == 'r':
-				a.reg = true
+				a.reg, anyReg = true, true
 			case ch == 'g':
-				a.reg, a.mem, a.imms = true, true, a.imms+"i"
+				a.reg, a.mem, a.imms, anyReg = true, true, a.imms+"i", true
 			case strings.IndexByte("moV", ch) >= 0:
 				a.mem = true
 			case ch == 'i' || ch == 'n':
@@ -865,6 +866,9 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 			default:
 				tgt.asm.operands().constraintLetter(&a, ch)
 			}
+		}
+		if anyReg {
+			a.among = nil
 		}
 		alts = append(alts, a)
 	}

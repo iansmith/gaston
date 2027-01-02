@@ -22,6 +22,8 @@ func (g *probeGen) noteFuncs(res *codeResult) {
 			steps: frameSteps{{at: 2, code: cfiDefCFA(probeSP, 16)}}}
 		if fn.Debug != nil {
 			made.lines = []codeLine{{at: made.start, linePos: fn.Debug.decl}, {at: made.start + 3, linePos: fn.Debug.decl, body: true}}
+			fr := buildFrame(fn)
+			fn.Debug.placeVars(fn, fr, nil, made.end, -fr.frameSize)
 		}
 		res.funcs = append(res.funcs, made)
 	}
@@ -100,6 +102,14 @@ func TestProbeDebug(t *testing.T) {
 					t.Errorf("%s: the frame base is %x", name, base)
 				}
 				found += " " + name
+			case dwarf.TagFormalParameter:
+				loc, _ := e.Val(dwarf.AttrLocation).([]byte)
+				if name == "a" || name == "b" {
+					// Top-of-frame target: parameters sit below FP (negative SLEB128 after DW_OP_fbreg).
+					if len(loc) < 2 || loc[0] != dwOpFbreg || loc[len(loc)-1]&0x40 == 0 {
+						t.Errorf("param %s: location = %x, want negative DW_OP_fbreg offset", name, loc)
+					}
+				}
 			case dwarf.TagVariable:
 				if loc, _ := e.Val(dwarf.AttrLocation).([]byte); name == "counter" && (len(loc) != 9 || f.ByteOrder.Uint64(loc[1:]) != at[name].Value) {
 					t.Errorf("counter: the place is %x, and the symbol at %#x", loc, at[name].Value)

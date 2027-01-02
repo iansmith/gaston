@@ -522,3 +522,275 @@ func TestDwBregExtended(t *testing.T) {
 		t.Errorf("dwBreg(64, 8) = %x, want %x", got, want)
 	}
 }
+
+type restrictedAtomics struct{ targetFeatures }
+
+func (restrictedAtomics) atomics() (cas, lockFree int) { return 4, 4 }
+
+type restrictedAtomicsFront struct{ frontArch }
+
+func (f restrictedAtomicsFront) features() targetFeatures {
+	return restrictedAtomics{f.frontArch.features()}
+}
+
+// TestAtomicSizedAndFlagLockFree verifies sized __atomic_*_{1,2,4,8} and
+// flag atomics respect targetFeatures.atomics() lockFree mask.
+func TestAtomicSizedAndFlagLockFree(t *testing.T) {
+	withTarget(func(t *target) { t.front = restrictedAtomicsFront{t.front} }, func() {
+		for _, src := range []string{
+			"unsigned long f(unsigned long *p) { return __atomic_load_8(p, 5); }\n",
+			"void f(unsigned long *p) { __atomic_store_8(p, 1, 5); }\n",
+			"int f(char *p) { return __atomic_test_and_set(p, 5); }\n",
+			"void f(char *p) { __atomic_clear(p, 5); }\n",
+		} {
+			if err := semcheckError(src); err == nil || !strings.Contains(err.Error(), "libatomic") {
+				t.Errorf("%q: err = %v, want libatomic error", src, err)
+			}
+		}
+	})
+}
+
+func semcheckError(src string) error {
+	pp := newPreprocessor(nil, nil)
+	out, err := pp.Preprocess(src, "t.c")
+	if err != nil {
+		return err
+	}
+	lex := newLexer(out, "t.c")
+	yyParse(lex)
+	if lex.errors > 0 {
+		return errors.New(lex.firstError)
+	}
+	return semCheck(lex.result, false)
+}
+
+// TestBuildFrameParamSlots verifies buildFrame matches irgen's parameter-slot
+// placement even when tgt.stack.slot != 8.
+func TestBuildFrameParamSlots(t *testing.T) {
+	irp := irOf(t, "long f(long a, __int128 b) { return a + (long)b; }\n")
+	fn := irp.Funcs[0]
+	withTarget(func(t *target) { t.stack.slot = 16 }, func() {
+		fr := buildFrame(fn)
+		if _, hasKind := fr.kind["b"]; hasKind {
+			t.Errorf("slot=16: 16-byte param 'b' should not have stale scalar kind")
+		}
+		if !fr.isArrBase["b"] {
+			t.Errorf("slot=16: 16-byte param 'b' missing from isArrBase")
+		}
+		if fr.offsets["b"] == fr.offsets["a"] {
+			t.Errorf("slot=16: params 'a' and 'b' share offset %d", fr.offsets["a"])
+		}
+	})
+	withTarget(func(t *target) { t.stack.slot = 4 }, func() {
+		fr := buildFrame(fn)
+		if _, ok := fr.offsets["a"]; !ok {
+			t.Errorf("slot=4: 8-byte param 'a' missing from frame offsets")
+		}
+	})
+}
+
+// TestMacOSUnsupportedSVEHeader verifies #include <arm_sve.h> still reports
+// the SVE unsupported-header error on macOS.
+func TestMacOSUnsupportedSVEHeader(t *testing.T) {
+	dir := tree(t, map[string]string{"t.c": "#include <arm_sve.h>\n"})
+	r := runIn(t, dir, driverBin(t), "--target=arm64-apple-macos", "-E", "t.c")
+	if r.status == 0 || !strings.Contains(r.stderr, "SVE intrinsics are not supported") {
+		t.Errorf("macOS #include <arm_sve.h>: status=%d stderr=%q, want SVE unsupported diagnostic", r.status, r.stderr)
+	}
+}
+
+// TestCFIStartProcOffset verifies .cfi_startproc initializes fr.offset from
+// tgt.asm.cfi().cfaOffset when not 'simple'.
+func TestCFIStartProcOffset(t *testing.T) {
+	withProbe(func() {
+		src, bad := newAsmSource("t.s", ".text\n.globl f\nf:\n.cfi_startproc\n.insn 0\n.cfi_adjust_cfa_offset 8\n.insn 0\n.cfi_endproc\n", formatELF)
+		if bad != nil {
+			t.Fatal(bad)
+		}
+		obj, msg := assembleObject(src, false)
+		if obj == nil {
+			t.Fatal(msg)
+		}
+		f, err := elf.NewFile(bytes.NewReader(obj))
+		if err != nil {
+			t.Fatal(err)
+		}
+		eh, err := f.Section(".eh_frame").Data()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// probeCFI has cfaOffset=8, so .cfi_adjust_cfa_offset 8 must emit DW_CFA_def_cfa_offset 16.
+		if !bytes.Contains(eh, []byte{cfaDefOffset, 16}) {
+			t.Errorf(".eh_frame = %x, want DW_CFA_def_cfa_offset 16 (0x0e 0x10)", eh)
+		}
+	})
+}
+
+type opDataAsm struct{ asmArch }
+
+func (opDataAsm) dataReloc(size int, pcrel bool) (uint32, bool) {
+	if size == 4 && pcrel {
+		return rProbePC32, true
+	}
+	return probeAsm{}.dataReloc(size, pcrel)
+}
+
+type opNearLink struct{ linkArch }
+
+func (opNearLink) classify(rtype uint32) relocInfo {
+	if rtype == rProbePC32 {
+		return relocInfo{class: relocPC, size: 4, align: 1, plain: true, near: true}
+	}
+	return probeLink{}.classify(rtype)
+}
+
+// TestAsmBSSOperatorAndNearDataReloc verifies @operator in .bss does not panic
+// and PC-relative data fixups resolved near write their bytes into the section.
+func TestAsmBSSOperatorAndNearDataReloc(t *testing.T) {
+	withProbe(func() {
+		withTarget(func(t *target) {
+			t.syntax.operator = func(op string, size int, _ bool) (uint32, bool) {
+				if op == "plt" && size == 4 {
+					return rProbePLT32, true
+				}
+				return 0, false
+			}
+			t.asm = opDataAsm{t.asm}
+			t.link = opNearLink{t.link}
+		}, func() {
+			src, bad := newAsmSource("bss.s", ".bss\n.long f@plt\n", formatELF)
+			if bad != nil {
+				t.Fatal(bad)
+			}
+			obj, msg := assembleObject(src, false)
+			if obj == nil {
+				t.Fatalf(".bss .long f@plt failed: %s", msg)
+			}
+
+			src2, bad := newAsmSource("near.s", ".text\n.local alias\n.weakref alias, target\ntarget:\n.insn 0xaa\n.long alias - .\n", formatELF)
+			if bad != nil {
+				t.Fatal(bad)
+			}
+			obj2, msg := assembleObject(src2, false)
+			if obj2 == nil {
+				t.Fatalf("near weakref .long failed: %s", msg)
+			}
+			f, err := elf.NewFile(bytes.NewReader(obj2))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text, err := f.Section(".text").Data()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(text) != 5 || int32(binary.LittleEndian.Uint32(text[1:5])) != -1 {
+				t.Errorf(".text = %x, want aa ff ff ff ff", text)
+			}
+		})
+	})
+}
+
+type narrowRegOperands struct{ asmOperandRules }
+
+func (o narrowRegOperands) constraintLetter(a *asmAlt, ch byte) {
+	if ch == 'a' {
+		a.reg, a.among = true, []int{0}
+		return
+	}
+	o.asmOperandRules.constraintLetter(a, ch)
+}
+
+type narrowRegAsm struct{ asmArch }
+
+func (a narrowRegAsm) operands() asmOperandRules { return narrowRegOperands{a.asmArch.operands()} }
+
+// TestAsmConstraintAnyRegClearsAmong verifies 'r' or 'g' combined with a
+// narrow register-class constraint allows any general register.
+func TestAsmConstraintAnyRegClearsAmong(t *testing.T) {
+	withTarget(func(t *target) { t.asm = narrowRegAsm{t.asm} }, func() {
+		for _, text := range []string{"ar", "ra", "ag", "ga"} {
+			alts, err := parseConstraint(text, false, func(string) int { return -1 })
+			if err != "" || len(alts) != 1 || !alts[0].reg || alts[0].among != nil {
+				t.Errorf("%q: alts=%+v err=%q, want reg=true among=nil", text, alts, err)
+			}
+		}
+	})
+}
+
+// TestDynDataRelocRejectsAbsPartPIC verifies relocAbsPart in data is rejected
+// in -pie and -shared outputs.
+func TestDynDataRelocRejectsAbsPartPIC(t *testing.T) {
+	withProbe(func() {
+		b := &probeBench{t, t.TempDir()}
+		s := b.write("p.s", ".text\n.globl _start\n_start:\n.insn 0\n.data\nlocal_sym:\n.quad 1\n.long local_sym\n")
+		for _, flag := range []string{"-pie", "-shared"} {
+			err := b.probe("-musl", "-nostdlib", flag, "-o", b.path("out_"+flag), s)
+			if err == nil || !strings.Contains(err.Error(), "PIC") {
+				t.Errorf("%s with relocAbsPart: err = %v, want PIC error", flag, err)
+			}
+		}
+	})
+}
+
+// TestLinkTextZeroAlignRoutine verifies addRoutines tolerates res.align == 0.
+func TestLinkTextZeroAlignRoutine(t *testing.T) {
+	lt := linkText{base: 4}
+	err := lt.addRoutines([]linkRoutine{{
+		name: "zero_align",
+		code: func() (*codeResult, error) {
+			return &codeResult{text: []byte{0x1f, 0x20, 0x03, 0xd5}}, nil
+		},
+	}})
+	if err != nil || len(lt.bytes) != 4 {
+		t.Fatalf("addRoutines(align=0): err=%v len=%d", err, len(lt.bytes))
+	}
+}
+
+type probeBankFront struct{ frontArch }
+
+func (f probeBankFront) attribute(name, _ string) (attrSites, string) {
+	if name == "probe_bank" {
+		return attrOnFunc, ""
+	}
+	return f.frontArch.attribute(name, "")
+}
+
+// TestOwnAttrMixedAndCopy verifies target-owned attributes report errors on
+// mixed declarators and invalid copy(...) targets.
+func TestOwnAttrMixedAndCopy(t *testing.T) {
+	withProbe(func() {
+		withTarget(func(t *target) { t.front = probeBankFront{t.front} }, func() {
+			for _, src := range []string{
+				"__attribute__((probe_bank(1))) int f(void), x;\n",
+				"__attribute__((probe_bank(1))) int f(void); struct s { int m __attribute__((copy(f))); };\n",
+				"__attribute__((probe_bank(1))) int f(void); typedef int T __attribute__((copy(f)));\n",
+				"__attribute__((probe_bank(1))) int f(void); void g(void) { __attribute__((copy(f))) void nested(void) {} }\n",
+			} {
+				if err := semcheckError(src); err == nil || !strings.Contains(err.Error(), "not supported here") {
+					t.Errorf("%q: err = %v, want 'not supported here'", src, err)
+				}
+			}
+		})
+	})
+}
+
+type noDataRelocAsm struct{ asmArch }
+
+func (noDataRelocAsm) dataReloc(int, bool) (uint32, bool) { return 0, false }
+
+// TestAsmDebugMissingDataReloc verifies asm -g reports an error when the target
+// provides no data relocation for debug sections.
+func TestAsmDebugMissingDataReloc(t *testing.T) {
+	withProbe(func() {
+		withTarget(func(t *target) { t.asm = noDataRelocAsm{t.asm} }, func() {
+			src, bad := newAsmSource("d.s", ".text\n.globl f\nf:\n.insn 0\n", formatELF)
+			if bad != nil {
+				t.Fatal(bad)
+			}
+			out, msg := assembleObject(src, true)
+			if out != nil || !strings.Contains(msg, "relocation for debug information") {
+				t.Errorf("got out=%v msg=%q, want debug relocation error", out != nil, msg)
+			}
+		})
+	})
+}

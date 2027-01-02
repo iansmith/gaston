@@ -108,6 +108,7 @@ func (l *lexer) applyCopy(n *Node, a declAttr) {
 		l.warn("'copy' attribute ignored on a redeclaration of the referenced symbol")
 	default:
 		for _, b := range l.copied[a.str] {
+			b = l.cloneOwn(b, l.srcPos)
 			b.decl, b.copy = a.decl, true
 			l.applyAttr(n, b)
 		}
@@ -124,6 +125,7 @@ func (l *lexer) withCopies(attrs []declAttr) []declAttr {
 			continue
 		}
 		for _, b := range l.copied[a.str] {
+			b = l.cloneOwn(b, l.srcPos)
 			b.decl, b.copy = a.decl, true
 			out = append(out, b)
 		}

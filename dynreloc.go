@@ -358,7 +358,8 @@ func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 		}
 		return nil
 	}
-	if s != nil && (l.preempted(s) && (l.d.kind == kindShared || info.class == relocDTPOff) || info.class == relocAbs && l.relative(s)) {
+	abs := info.class == relocAbs || info.class == relocAbsPart
+	if s != nil && (l.preempted(s) && (l.d.kind == kindShared || info.class == relocDTPOff || abs && l.d.pic()) || abs && l.relative(s)) {
 		return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, l.notPIC(rela.rtype, s))
 	}
 	if s != nil && l.preempted(s) && s.lib != nil {

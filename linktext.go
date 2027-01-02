@@ -97,6 +97,9 @@ func (t *linkText) end() uint64 { return t.base + uint64(len(t.bytes)) }
 
 // align fills the code up to an address that is a multiple of n, a power of two.
 func (t *linkText) align(n uint64) {
+	if n <= 1 {
+		return
+	}
 	at := t.end()
 	t.bytes = append(t.bytes, tgt.asm.nops(at, int(-at&(n-1)))...)
 }

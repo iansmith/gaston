@@ -47,14 +47,15 @@ func buildFrame(fn *IRFunc) *frame {
 	offset := rules.record
 
 	// Parameters get one slot, except structs and 16-byte scalars, whose
-	// storage is in fn.Locals.
+	// storage is in fn.Locals (matching irgen.go).
 	for i, name := range fn.Params {
-		if size, _ := scalarSize(fn.ParamType[i]); fn.ParamType[i] == TypeStruct || size > rules.slot {
+		size, _ := scalarSize(fn.ParamType[i])
+		if fn.ParamType[i] == TypeStruct || size == 16 {
 			continue
 		}
 		f.kind[name] = fn.ParamType[i]
 		f.offsets[name] = offset
-		offset += rules.slot
+		offset += alignUp(max(size, rules.slot), rules.slot)
 	}
 
 	// An over-aligned frame starts at an unknown distance below the

@@ -18,7 +18,7 @@ var arm64MissingHeaders = map[string]string{"arm_sve.h": "SVE intrinsics are not
 
 func (arm64Front) headers() (texts, missing map[string]string) {
 	if targetSystem.macos {
-		return arm64CompilerHeaders, nil
+		return arm64CompilerHeaders, arm64MissingHeaders
 	}
 	return arm64Headers, arm64MissingHeaders
 }

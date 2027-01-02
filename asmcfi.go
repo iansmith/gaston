@@ -267,6 +267,8 @@ var asmCFIDirectives = map[string]asmDirective{
 				return asmErrorf(at, "'simple' is expected")
 			}
 			fr.simple = true
+		} else {
+			fr.offset = tgt.asm.cfi().cfaOffset
 		}
 		a.cfi.open = fr
 		return s.end()

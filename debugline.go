@@ -282,8 +282,10 @@ func (d *funcDebug) lineOfEnd(f *codeFunc, at int) {
 }
 
 // placeVars records where the variables of fn are in fr, given the byte offset
-// of each quad and the end of the function.
-func (d *funcDebug) placeVars(fn *IRFunc, fr *frame, quadAt []int, end int) {
+// of each quad, the end of the function, and base (the byte offset of the frame
+// base relative to the start of fr: 0 on bottom-of-frame targets like arm64,
+// -fr.frameSize on top-of-frame targets).
+func (d *funcDebug) placeVars(fn *IRFunc, fr *frame, quadAt []int, end, base int) {
 	if d == nil {
 		return
 	}
@@ -293,7 +295,11 @@ func (d *funcDebug) placeVars(fn *IRFunc, fr *frame, quadAt []int, end int) {
 		}
 		return end
 	}
-	place := func(v *debugVar) { v.off, v.placed = fr.offsets[v.made] }
+	place := func(v *debugVar) {
+		if off, ok := fr.offsets[v.made]; ok {
+			v.off, v.placed = off+base, true
+		}
+	}
 	for _, p := range d.params {
 		place(p)
 	}
@@ -306,8 +312,10 @@ func (d *funcDebug) placeVars(fn *IRFunc, fr *frame, quadAt []int, end int) {
 	d.sizes = map[string]int{}
 	for i := range fn.Locals {
 		if name := fn.Locals[i].Name; strings.HasPrefix(name, sizeVarPrefix) {
-			d.sizes[name] = fr.offsets[name]
+			d.sizes[name] = fr.offsets[name] + base
 		}
 	}
-	d.chain, d.chained = fr.offsets[nestChain]
+	if off, ok := fr.offsets[nestChain]; ok {
+		d.chain, d.chained = off+base, true
+	}
 }

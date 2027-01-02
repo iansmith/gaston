@@ -416,7 +416,7 @@ func (g *elfGen) emitFunction(fn *IRFunc, label string, align int, far bool) (bo
 	g.cb.funcEnds[label] = len(g.cb.instrs)
 	if g.record {
 		g.made.end = g.here()
-		g.fn.Debug.placeVars(g.fn, g.fr, g.quadAt, g.made.end)
+		g.fn.Debug.placeVars(g.fn, g.fr, g.quadAt, g.made.end, 0)
 		g.cb.funcs = append(g.cb.funcs, g.made)
 	}
 	return false, nil

@@ -1078,19 +1078,23 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 		}
 		v = asmValue{add: v.add, n: v.n + int64(at-loc.address()) - n}
 	}
+	var dst []byte
+	if sec.out.data != nil {
+		dst = sec.out.data[at : at+uint64(f.size)]
+	}
 	if f.operator != "" {
 		typ, ok := tgt.syntax.operator(f.operator, f.size, pcrel)
 		if !ok || v.add == nil {
 			return asmErrorf(0, "there is no relocation for the value of '%s' with '@%s' in %d bytes", f.expr, f.operator, f.size)
 		}
 		// One that the assembler applies itself has its effect here.
-		return a.relocate(sec, at, sec.out.data[at:at+uint64(f.size)], asmFix{rtype: typ, val: v})
+		return a.relocate(sec, at, dst, asmFix{rtype: typ, val: v})
 	}
 	typ, ok := tgt.asm.dataReloc(f.size, pcrel)
 	if !ok {
 		return asmErrorf(0, "there is no relocation for the value of '%s' in %d bytes", f.expr, f.size)
 	}
-	return a.relocateData(sec, at, typ, v)
+	return a.relocate(sec, at, dst, asmFix{rtype: typ, val: v})
 }
 
 // relocateData is relocate for a relocation that no instruction has asked for.

@@ -182,6 +182,17 @@ type ownUse struct {
 	pos  srcPos
 	on   attrSites
 	kept bool
+	lost bool
+}
+
+// cloneOwn gives a copied attrOwn attribute its own independent ownUse at pos.
+func (l *lexer) cloneOwn(a declAttr, pos srcPos) declAttr {
+	if a.kind == attrOwn && a.own != nil {
+		u := &ownUse{ownAttr: a.own.ownAttr, pos: pos, on: a.own.on}
+		l.ownUses = append(l.ownUses, u)
+		a.own = u
+	}
+	return a
 }
 
 // keep adds the attribute of the target u to list, those of a place, if it has a
@@ -198,7 +209,7 @@ func (u *ownUse) keep(list []ownAttr, place attrSites) []ownAttr {
 
 func (l *lexer) lostAttrs() {
 	for _, u := range l.ownUses {
-		if !u.kept {
+		if !u.kept || u.lost {
 			l.at(u.pos, func() {
 				l.Error("attribute '" + u.name + "' is not supported here, and the program means something else without it")
 			})
@@ -1389,6 +1400,9 @@ func (l *lexer) applyAttr(n *Node, a declAttr) {
 		return
 	}
 	if a.kind == attrOwn && (!l.declaresFunction(n) || len(l.frames) > 0 && !n.IsExtern) {
+		if a.own != nil {
+			a.own.lost = true
+		}
 		return // lostAttrs reports it
 	}
 	// An inline function is not weak, says gcc, and nothing more of it,

@@ -67,6 +67,7 @@ type checker struct {
 	dir       string // of this run
 	gaston    string
 	installed string // the directory of it, and of the sysroot
+	keep      bool
 	limit     time.Duration
 	slots     chan struct{}
 
@@ -119,13 +120,13 @@ func main() {
 		check(err)
 		check(os.Mkdir(dir, 0o755)) // not one that has files
 	}
-	for _, name := range []string{"GASTON_SYSROOT", "GASTON_RUNTIME"} {
+	for _, name := range []string{"GASTON_SYSROOT", "GASTON_RUNTIME", "GASTON_TARGET"} {
 		os.Unsetenv(name)
 	}
 	os.Setenv("LC_ALL", "C")
 
 	// As installed: the sysroot and the default runtime beside the compiler.
-	c := &checker{root: root, dir: dir, gaston: filepath.Join(dir, "gaston"), limit: *limit, slots: make(chan struct{}, max(*jobs, 1))}
+	c := &checker{root: root, dir: dir, gaston: filepath.Join(dir, "gaston"), keep: *keep != "", limit: *limit, slots: make(chan struct{}, max(*jobs, 1))}
 	start := time.Now()
 	if *installed == "" {
 		c.installed = dir

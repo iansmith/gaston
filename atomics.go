@@ -201,9 +201,12 @@ func atomicObject(n *Node, b *atomicBuiltin, t targetFeatures, defs map[string]*
 	}
 	switch {
 	case b.flag:
+		if !lockFree(t, 1) {
+			return nil, needsLibatomic(t, 1)
+		}
 		return leafCType(TypeUnsignedChar), ""
-	case b.size == 16 && !b.sync:
-		return nil, needsLibatomic(t, 16)
+	case b.size != 0 && !b.sync && !lockFree(t, b.size):
+		return nil, needsLibatomic(t, b.size)
 	case b.size != 0:
 		return leafCType(atomicUnsigned(b.size)), ""
 	}

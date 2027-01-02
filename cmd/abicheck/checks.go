@@ -118,7 +118,9 @@ func (w *work) compileAll(files []string, options ...string) {
 	w.each(len(files), func(i int) {
 		dir := w.sub(fmt.Sprint(strings.Join(options, ""), i))
 		w.do(dir, strings.Join(options, " ")+" "+w.rel(files[i]), slices.Concat(options, []string{"-c", "-o", "out.o", files[i]}))
-		os.RemoveAll(dir)
+		if !w.keep {
+			os.RemoveAll(dir)
+		}
 	})
 }
 
@@ -161,9 +163,13 @@ func textMode(w *work) {
 	w.each(len(files), func(i int) {
 		// The outputs go beside the source.
 		dir := w.sub(fmt.Sprint(i))
+		info, err := os.Stat(files[i])
+		check(err)
 		text, err := os.ReadFile(files[i])
 		check(err)
+		dst := filepath.Join(dir, "x.c")
 		write(dir, "x.c", string(text))
+		check(os.Chtimes(dst, info.ModTime(), info.ModTime()))
 		w.do(dir, w.rel(files[i]), []string{"-asm", "-I", filepath.Dir(files[i]), "x.c"}, "x.s")
 		if i == 0 {
 			names, err := os.ReadDir(dir)
@@ -172,7 +178,9 @@ func textMode(w *work) {
 				w.line("%s writes %s %s", w.rel(files[i]), n.Name(), w.fileDigest(filepath.Join(dir, n.Name())))
 			}
 		}
-		os.RemoveAll(dir)
+		if !w.keep {
+			os.RemoveAll(dir)
+		}
 	})
 }
 
@@ -191,7 +199,9 @@ func programs(w *work) {
 		f, kind := files[i/len(kinds)], kinds[i%len(kinds)]
 		dir := w.sub(fmt.Sprint(i))
 		w.do(dir, kind+" "+w.rel(f), args(kind, "-w -o prog", f))
-		os.RemoveAll(dir)
+		if !w.keep {
+			os.RemoveAll(dir)
+		}
 	})
 }
 
@@ -223,7 +233,9 @@ func (w *work) links(dir string, commands []string) {
 			more = []string{out + ".map"}
 		}
 		w.do(dir, commands[i], a, more...)
-		os.Remove(filepath.Join(dir, out))
+		if !w.keep {
+			os.Remove(filepath.Join(dir, out))
+		}
 	})
 }
 
@@ -487,8 +499,8 @@ func relocations(w *work) {
 		}
 		for _, f := range relocForms {
 			// Most cannot stand there: one try is enough to know.
-			if status, _ := w.gastonProbe(strings.NewReplacer("OP", op, "SYM", "x").Replace(f)); status != 0 {
-				w.line("%s refused", strings.ReplaceAll(f, "OP", op))
+			if status, msg := w.gastonProbe(strings.NewReplacer("OP", op, "SYM", "x").Replace(f)); status != 0 {
+				w.line("%s refused status=%d %s", strings.ReplaceAll(f, "OP", op), status, digest([]byte(msg)))
 				continue
 			}
 			for _, s := range syms {
@@ -507,7 +519,9 @@ func relocations(w *work) {
 		it := items[i]
 		text := strings.ReplaceAll(it.code, "SYM", it.sym)
 		sub := w.sub(fmt.Sprint(i))
-		defer os.RemoveAll(sub)
+		if !w.keep {
+			defer os.RemoveAll(sub)
+		}
 		// Local names are of the same file.
 		source := input("relocs.s") + "\tnop\n\t" + strings.ReplaceAll(text, "; ", "\n\t") + "\n\t.text\n\tret\n"
 		write(sub, "x.s", source)
