@@ -74,7 +74,7 @@ var standardAttributes = map[string]int{
 // Without a scope, __has_attribute is about __attribute__((name)): 1 for an
 // attribute that gaston acts on (attrKinds) and for one that it drops because
 // a program means the same without it (ignoredAttrs), and 0 for the ones that
-// are an error because it does not (unsupportedAttrs) and for a name that is
+// are an error because it does not (refusedAttr) and for a name that is
 // no attribute. gcc's __has_cpp_attribute answers the same in C.
 // __has_c_attribute is about "[[name]]", where only the standard's attributes
 // have no scope.
@@ -88,8 +88,7 @@ func hasAttribute(op, scope, name string) int {
 	if n := len(name); n > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
 		name = name[2 : n-2]
 	}
-	_, acts := attrKinds[name]
-	gnu := acts || name == "mode" || name == "vector_size" || ignoredAttrs[name] || macosAttr(name)
+	gnu := attrKindOf(name) != 0 || name == "mode" || name == "vector_size" || ignoredAttrs[name] || macosAttr(name)
 	switch {
 	case scope == "gnu" || scope == "__gnu__":
 		if gnu && !(cStd.strict && cStd.version < c2x) {

@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -1118,7 +1118,7 @@
+ 	// The call through a descriptor. An executable does not need it: its
+ 	// libraries are there from the start, so the offset is a constant that the
+ 	// loader puts into the GOT. The offset is then loaded into X0.
+-	initial := l.d.executable()
++	initial := false
+ 	slot := l.threadEntry(s, !initial)
+ 	switch rtype {
+ 	case rAArch64TLSDescAdrPage21:

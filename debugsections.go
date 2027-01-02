@@ -79,44 +79,30 @@ func (d *debugSection) read(obj *objFile) (err error) {
 		d.relas = append(d.relas, relas...)
 	}
 	for _, r := range d.relas {
-		width, _, ok := debugReloc(r.rtype)
+		info, ok := debugReloc(r.rtype)
 		switch n := uint64(len(d.data)); {
 		case r.symIdx >= uint32(len(obj.syms)):
 			return fmt.Errorf("a relocation in .rela%s against symbol %d of %d", d.name, r.symIdx, len(obj.syms))
 		case !ok:
-			return fmt.Errorf("unsupported relocation type %s in .rela%s", relocName(r.rtype), d.name)
-		case r.offset > n || n-r.offset < width:
+			return fmt.Errorf("unsupported relocation type %s in .rela%s", tgt.link.relocName(r.rtype), d.name)
+		case r.offset > n || n-r.offset < info.size:
 			return fmt.Errorf("a relocation at offset %d of %s, which has %d bytes", r.offset, d.name, n)
 		}
 	}
 	return nil
 }
 
-// rAArch64TLSDTPRel64 (R_AARCH64_TLS_DTPREL64) is how far a thread-local
-// variable is from the start of the storage of its file.
-const rAArch64TLSDTPRel64 = 1029
+// relocNone is the type that every machine has for no relocation.
+const relocNone = 0
 
-// debugReloc says how many bytes a relocation of a debug section sets, and
-// whether to a distance from itself. ok is false for a type that no compiler
-// has in one.
-func debugReloc(rtype uint32) (width uint64, relative, ok bool) {
-	switch rtype {
-	case uint32(elf.R_AARCH64_NONE):
-		return 0, false, true
-	case rAArch64Abs64:
-		return 8, false, true
-	case uint32(elf.R_AARCH64_ABS32):
-		return 4, false, true
-	case uint32(elf.R_AARCH64_ABS16):
-		return 2, false, true
-	case rAArch64TLSDTPRel64:
-		return 8, false, true
-	case uint32(elf.R_AARCH64_PREL64):
-		return 8, true, true
-	case rAArch64Prel32:
-		return 4, true, true
+// debugReloc says what a relocation of a debug section sets. ok is false for a
+// type that no compiler has in one.
+func debugReloc(rtype uint32) (info relocInfo, ok bool) {
+	if rtype == relocNone {
+		return info, true
 	}
-	return 0, false, false
+	info = tgt.link.debugReloc(rtype)
+	return info, info.class != relocUnknown
 }
 
 // joinDebug joins the debug sections of the objects and applies their
@@ -179,20 +165,20 @@ func (obj *objFile) readDebug() error {
 func (d *debugSection) relocate(obj *objFile, addr func(obj *objFile, i int) (uint64, bool), tlsStart uint64) (first error) {
 	for _, rela := range d.relas {
 		sym := obj.syms[rela.symIdx]
+		info, _ := debugReloc(rela.rtype)
 		value := uint64(rela.addend)
 		if to := sym.debug; to != nil {
 			value += to.off + sym.value
 		} else if va, ok := addr(obj, int(rela.symIdx)); ok || rela.symIdx == 0 {
 			value += va
-			if rela.rtype == rAArch64TLSDTPRel64 {
+			if info.class == relocDTPOff {
 				value -= tlsStart
 			}
 		} else {
 			value = 0
 		}
-		width, relative, _ := debugReloc(rela.rtype)
-		at := d.off + rela.offset
-		if relative {
+		width, at := info.size, d.off+rela.offset
+		if info.class == relocPC {
 			value -= at // a section that is not loaded begins at 0
 		}
 		if v := int64(value); width > 0 && width < 8 && (v < -1<<(8*width-1) || v >= 1<<(8*width)) {

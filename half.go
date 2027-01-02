@@ -3,12 +3,13 @@ package main
 import (
 	"math"
 	"math/big"
-	"strconv"
+	"slices"
 	"strings"
 )
 
 // half.go: the floating types of 16 bits: __fp16 and _Float16, both IEEE
-// binary16, and __bf16, the upper half of a float.
+// binary16, and __bf16, the upper half of a float. Which of them there are is
+// one of the facts of the target.
 //
 // A value of one is held as a double, as a float is, and has the format of its
 // type in memory, in registers of calls and in vectors only. An operation is
@@ -18,6 +19,9 @@ import (
 
 // isHalf reports whether t is one of the types.
 func isHalf(t TypeKind) bool { return t == TypeFP16 || t == TypeFloat16 || t == TypeBF16 }
+
+// halfNames has the names that they have without a declaration.
+var halfNames = map[TypeKind]string{TypeFP16: "__fp16", TypeFloat16: "_Float16", TypeBF16: "__bf16"}
 
 // halfFormat returns the number of significant bits, the least exponent e of a
 // normal number 2^e, and the greatest one.
@@ -71,29 +75,6 @@ func halfBits(v float64, t TypeKind) uint16 {
 	return s | uint16((b>>42&0x1ffff)-(1023-15)<<10)
 }
 
-// halfToDouble makes the double of the value whose representation is in
-// register v, and halfFromDouble rounds the double in v to the type t; it
-// clears the rest of the register.
-func (g *elfGen) halfToDouble(v int, t TypeKind) {
-	if t == TypeBF16 {
-		g.simdText("shl v%.2s, v%.2s, #16; fcvt d%, s%", v)
-		return
-	}
-	g.simdText("fcvt d%, h%", v)
-}
-
-func (g *elfGen) halfFromDouble(v int, t TypeKind) {
-	if t == TypeBF16 {
-		// To a float with an odd last digit for a value cut off, whose digits
-		// are then rounded as an integer, except those of a NaN: add 0x7fff,
-		// and 1 more if the last digit that stays is odd.
-		g.simdText("fcvtxn s%, d%; fcmeq v30.2s, v%.2s, v%.2s; shl v31.2s, v%.2s, #15; ushr v31.2s, v31.2s, #31; "+
-			"movi v29.2s, #0x7f, msl #8; add v31.2s, v31.2s, v29.2s; and v31.8b, v31.8b, v30.8b; add v%.2s, v%.2s, v31.2s; ushr v%.2s, v%.2s, #16", v)
-		return
-	}
-	g.simdText("fcvt h%, d%", v)
-}
-
 // quadSticky returns a binary128 value with at most 49 digits that rounds as x
 // does to a type of 16 bits: the digits beyond them only count as "not zero".
 func (g *irGen) quadSticky(x IRAddr) IRAddr {
@@ -103,37 +84,35 @@ func (g *irGen) quadSticky(x IRAddr) IRAddr {
 	return g.quadBits("|", high, g.gen128Arith("<<", TypeUint128, some, constAddr(64)))
 }
 
-// encLDRHfp and encSTRHfp: LDR and STR Ht, [Xn, #byteOff].
-func encLDRHfp(rt, rn, byteOff int) uint32 {
-	return 0x7D400000 | uoff(byteOff, 2)<<10 | reg(rn)<<5 | reg(rt)
-}
-
-func encSTRHfp(rt, rn, byteOff int) uint32 {
-	return 0x7D000000 | uoff(byteOff, 2)<<10 | reg(rn)<<5 | reg(rt)
-}
-
-// halfSuffix returns the type that the suffix at the head of src gives a
-// floating constant, if it is one of these types.
-func halfSuffix(src string) (kind TypeKind, length int) {
+// typeSuffix returns the type that the suffix at the head of src gives a
+// floating constant, if it is one of these types or the suffix is the target's.
+func typeSuffix(src string) (kind TypeKind, length int) {
 	src = strings.ToLower(src[:numberLength(src)])
-	switch src {
-	case "f16":
+	switch {
+	case src == "f16" && slices.Contains(tgt.facts.halfTypes, TypeFloat16):
 		return TypeFloat16, 3
-	case "bf16":
+	case src == "bf16" && slices.Contains(tgt.facts.halfTypes, TypeBF16):
 		return TypeBF16, 4
+	}
+	if kind, own := tgt.facts.suffixes[src]; own {
+		return kind, len(src)
 	}
 	return TypeVoid, 0
 }
 
-// simdText emits instructions with v for each "%".
-func (g *elfGen) simdText(text string, v int) {
-	for _, line := range strings.Split(strings.ReplaceAll(text, "%", strconv.Itoa(v)), "; ") {
-		g.cb.emit(simdWord(line))
+// halfMacros describe _Float16 and __bf16 as the macros of float do that type.
+func halfMacros() string {
+	out := ""
+	if slices.Contains(tgt.facts.halfTypes, TypeFloat16) {
+		out += float16Macros
 	}
+	if slices.Contains(tgt.facts.halfTypes, TypeBF16) {
+		out += bfloat16Macros
+	}
+	return out
 }
 
-// halfMacros describe _Float16 and __bf16 as the macros of float do that type.
-const halfMacros = `
+const float16Macros = `
 #define __FLT16_MANT_DIG__ 11
 #define __FLT16_DIG__ 3
 #define __FLT16_MIN_EXP__ (-13)
@@ -150,6 +129,9 @@ const halfMacros = `
 #define __FLT16_HAS_INFINITY__ 1
 #define __FLT16_HAS_QUIET_NAN__ 1
 #define __FLT16_IS_IEC_60559__ 1
+`
+
+const bfloat16Macros = `
 #define __BFLT16_MANT_DIG__ 8
 #define __BFLT16_DIG__ 2
 #define __BFLT16_MIN_EXP__ (-125)

@@ -1,0 +1,11 @@
+--- a/identity.go
++++ b/identity.go
+@@ -49,7 +49,7 @@
+ 	if musl {
+ 		return "aarch64-linux-musl"
+ 	}
+-	return "aarch64-linux-gnu"
++	return "aarch64-unknown-linux-gnu"
+ }
+ 
+ // banner is what --version prints. Its last line is also how Meson, which knows

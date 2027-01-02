@@ -12,16 +12,18 @@ import (
 // asmExpr is a node: a number if op is 0, a symbol if it is "s", else an operator
 // on x and, if it has two operands, y.
 type asmExpr struct {
-	op   string
-	n    int64
-	sym  *asmSym
-	x, y *asmExpr
+	op    string
+	n     int64
+	sym   *asmSym
+	apart bool // symbol has an @operator and must not cancel via distance
+	x, y  *asmExpr
 }
 
 // asmValue is add - sub + n. A symbol in it has a place, or none in this file.
 type asmValue struct {
 	add, sub *asmSym
 	n        int64
+	apart    bool // add has an @operator and must not cancel with a subtracted symbol
 }
 
 func (v asmValue) isNumber() bool { return v.add == nil && v.sub == nil }
@@ -66,8 +68,33 @@ func (s *asmScanner) expression() (*asmExpr, *asmError) {
 	return e, err
 }
 
+// operated reads an expression in which one symbol may have an operator behind
+// it, as in f@plt + 4, and returns the operator in lower case. It is one of the
+// whole value.
+func (s *asmScanner) operated() (*asmExpr, string, *asmError) {
+	s.skip()
+	at, name := s.pos, ""
+	before := s.operator
+	s.operator = &name
+	e, err := s.expression()
+	s.operator = before
+	if err == nil && name != "" && e.op == "" {
+		err = asmErrorf(at, "'@%s' of a number", name)
+	}
+	return e, name, err
+}
+
 func (s *asmScanner) binary(prec int) (*asmExpr, *asmError) {
 	v, err := s.unary()
+	if err == nil && s.operator != nil && *s.operator == "" && s.peek() == '@' {
+		s.pos++
+		if *s.operator = s.word(); *s.operator == "" {
+			return nil, s.unexpected()
+		}
+		if v.op == "s" {
+			v.apart = true
+		}
+	}
 	for err == nil {
 		s.skip()
 		rest := s.src[s.pos:]
@@ -277,15 +304,22 @@ func (e *asmExpr) eval() (asmValue, asmEvalState) {
 	case e.op == "":
 		return asmValue{n: e.n}, asmEvalDone
 	case e.op == "s":
-		return e.sym.value()
+		v, state := e.sym.value()
+		if e.apart {
+			v.apart = true
+		}
+		return v, state
 	}
 	x, state := e.x.eval()
 	if state != asmEvalDone {
 		return x, state
 	}
 	if e.y == nil {
-		if e.op == "unary-" && x.sub == nil && x.add != nil {
+		if e.op == "unary-" && x.sub == nil && x.add != nil && !x.apart {
 			return asmValue{sub: x.add, n: -x.n}, asmEvalDone
+		}
+		if x.apart {
+			return x, asmEvalError
 		}
 		if !x.isNumber() {
 			return x, x.mixed()
@@ -307,6 +341,9 @@ func (e *asmExpr) eval() (asmValue, asmEvalState) {
 	switch e.op {
 	case "+", "-":
 		if e.op == "-" {
+			if y.apart {
+				return y, asmEvalError
+			}
 			y = asmValue{add: y.sub, sub: y.add, n: -y.n}
 		}
 		return x.plus(y)
@@ -393,10 +430,14 @@ func (v asmValue) mixed() asmEvalState {
 
 // plus adds two values, where symbols that are a known distance apart cancel.
 func (v asmValue) plus(w asmValue) (asmValue, asmEvalState) {
-	r := asmValue{n: v.n + w.n}
+	r := asmValue{n: v.n + w.n, apart: v.apart || w.apart}
 	adds, subs := []*asmSym{v.add, w.add}, []*asmSym{v.sub, w.sub}
+	aparts := [2]bool{v.apart, w.apart}
 	later := false
 	for i, a := range adds {
+		if aparts[i] {
+			continue
+		}
 		for j, b := range subs {
 			if adds[i] == nil || b == nil || subs[j] == nil {
 				continue

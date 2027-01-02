@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -90,7 +90,7 @@
+ 	rAArch64JumpSlot      = 1026
+ 	rAArch64Relative      = 1027
+ 	rAArch64TLSTPRel64    = 1030
+-	rAArch64TLSDesc       = 1031
++	rAArch64TLSDesc       = 1028
+ 	rAArch64Ld64GotPage15 = 313 // R_AARCH64_LD64_GOTPAGE_LO15, of gcc -fpic
+ )
+ 

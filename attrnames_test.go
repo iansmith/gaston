@@ -60,11 +60,11 @@ func TestAttributeNames(t *testing.T) {
 	}
 
 	for n := range ignoredAttrs {
-		if _, implemented := attrKinds[n]; implemented || unsupportedAttrs[n] {
+		if _, implemented := attrKinds[n]; implemented || refusedAttr(n) {
 			t.Errorf("%s is in two sets", n)
 		}
 	}
-	for n := range unsupportedAttrs {
+	for n := range allRefusedAttrs() {
 		if _, implemented := attrKinds[n]; implemented {
 			t.Errorf("%s is in two sets", n)
 		}
@@ -100,7 +100,7 @@ func TestAttributeNames(t *testing.T) {
 	}
 
 	// Not supported: an error each.
-	for n := range unsupportedAttrs {
+	for n := range allRefusedAttrs() {
 		if _, l := parseAttrs("int v __attribute__((" + withAttrArgs(n) + "));"); l.errors != 1 || !strings.Contains(l.firstError, "'"+n+"' is not supported") {
 			t.Errorf("%s: %d errors (%s)", n, l.errors, l.firstError)
 		}
@@ -115,7 +115,7 @@ func TestAttributeNames(t *testing.T) {
 	for n := range attrKinds {
 		known = append(known, n)
 	}
-	known = append(known, sortedNames(ignoredAttrs, unsupportedAttrs)...)
+	known = append(known, sortedNames(ignoredAttrs, allRefusedAttrs())...)
 	if names, _ := ignoredNames(t, "gcc", declare(known), "-fmax-errors=0"); len(names) != 0 {
 		t.Errorf("gcc does not know %v", names)
 	}

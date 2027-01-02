@@ -61,7 +61,7 @@ func addressOf(word, typ uint32, pick func(r *asmRelocOp) uint32) func(asmArgs) 
 			a.operator(a.ops[1], pick)
 		} else if a.target(1, typ); typ == rAArch64AdrPrelPgHi21 && a.ops[1].expr == nil {
 			// A number is the distance.
-			a.fix.typ = 0
+			a.fix.rtype = 0
 			d := a.ops[1].imm
 			if d&0xFFF != 0 || d < -1<<32 || d >= 1<<32 {
 				return encFail("distance %d", d)

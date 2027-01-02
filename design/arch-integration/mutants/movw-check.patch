@@ -1,0 +1,11 @@
+--- a/linkreloc.go
++++ b/linkreloc.go
+@@ -128,7 +128,7 @@
+ 		// a pair is for the instruction that sets the highest bits, and has
+ 		// nothing above its group to lose. Group 3 needs no such check.
+ 		group := (rtype - rAArch64MovwUabsG0) / 2
+-		checked := (rtype-rAArch64MovwUabsG0)%2 == 0 && group < 3
++		checked := (rtype-rAArch64MovwUabsG0)%2 == 0 && group < 2
+ 		if checked && target>>(16*(group+1)) != 0 {
+ 			return 0, fmt.Errorf("the address %#x does not fit in the %d bits of %s", target, 16*(group+1), relocName(rtype))
+ 		}

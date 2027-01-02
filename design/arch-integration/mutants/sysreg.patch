@@ -1,0 +1,11 @@
+--- a/asmsysregs.go
++++ b/asmsysregs.go
+@@ -92,7 +92,7 @@
+ dczid_el0 5807 rndr 5920 rndrrs 5921 gcspr_el0 5929 nzcv 5a10 daif 5a11 svcr 5a12 dit 5a15 ssbs 5a16 tco 5a17 fpcr 5a20 fpsr 5a21 dspsr_el0 5a28
+ dlr_el0 5a29 pmicntr_el0 5ca0 pmicfiltr_el0 5cb0 pmcr_el0 5ce0 pmcntenset_el0 5ce1 pmcntenclr_el0 5ce2 pmovsclr_el0 5ce3 pmswinc_el0 5ce4
+ pmselr_el0 5ce5 pmceid0_el0 5ce6 pmceid1_el0 5ce7 pmccntr_el0 5ce8 pmxevtyper_el0 5ce9 pmxevcntr_el0 5cea pmzr_el0 5cec pmuserenr_el0 5cf0
+-pmovsset_el0 5cf3 por_el0 5d14 tpidr_el0 5e82 tpidrro_el0 5e83 tpidr2_el0 5e85 scxtnum_el0 5e87 amcr_el0 5e90 amcfgr_el0 5e91 amcgcr_el0 5e92
++pmovsset_el0 5cf3 por_el0 5d14 tpidr_el0 5e82 tpidrro_el0 5e83 tpidr2_el0 5e84 scxtnum_el0 5e87 amcr_el0 5e90 amcfgr_el0 5e91 amcgcr_el0 5e92
+ amuserenr_el0 5e93 amcntenclr0_el0 5e94 amcntenset0_el0 5e95 amcg1idr_el0 5e96 amcntenclr1_el0 5e98 amcntenset1_el0 5e99 amevcntr00_el0 5ea0
+ amevcntr01_el0 5ea1 amevcntr02_el0 5ea2 amevcntr03_el0 5ea3 amevtyper00_el0 5eb0 amevtyper01_el0 5eb1 amevtyper02_el0 5eb2 amevtyper03_el0 5eb3
+ amevcntr10_el0 5ee0 amevcntr11_el0 5ee1 amevcntr12_el0 5ee2 amevcntr13_el0 5ee3 amevcntr14_el0 5ee4 amevcntr15_el0 5ee5 amevcntr16_el0 5ee6

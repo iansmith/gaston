@@ -1,0 +1,66 @@
+{"name": "lo12-mask", "file": "linkreloc.go", "find": "uint32(target&0xfff)>>scale<<10", "replace": "uint32(target&0x7ff)>>scale<<10"}
+{"name": "ldst128-scale", "file": "linkreloc.go", "find": "\t\treturn lo12(4)", "replace": "\t\treturn lo12(3)"}
+{"name": "adr-field", "file": "linkreloc.go", "find": "uint32(d)&3<<29 | uint32(d>>2)&0x7ffff<<5", "replace": "uint32(d)&3<<29 | uint32(d>>2)&0x3ffff<<5"}
+{"name": "adrp-range", "file": "linkreloc.go", "find": "pages >= 1<<20) && rtype", "replace": "pages >= 1<<21) && rtype"}
+{"name": "movw-check", "file": "linkreloc.go", "find": "%2 == 0 && group < 3", "replace": "%2 == 0 && group < 2"}
+{"name": "adr-classify", "file": "arm64targetlink.go", "find": "case rAArch64LdPrelLo19, rAArch64AdrPrelLo21:", "replace": "case rAArch64AdrPrelLo21:\n\t\treturn relocInfo{}\n\tcase rAArch64LdPrelLo19:"}
+{"name": "tlsdesc-relax-reg", "file": "linkreloc.go", "find": "uint32(target&0xffff)<<5 | insn>>5&31, nil", "replace": "uint32(target&0xffff)<<5 | insn&31, nil"}
+{"name": "tlsdesc-not-relaxed", "file": "dynreloc.go", "find": "initial := l.d.executable()", "replace": "initial := false"}
+{"name": "weak-condbr", "file": "arm64targetlink.go", "find": "rtype, place, place+4)", "replace": "rtype, place, place+8)"}
+{"name": "got-abs", "file": "dynreloc.go", "find": "here && !s.abs && can(formDirect)", "replace": "here && can(formDirect)"}
+{"name": "tpoffset-align", "file": "arm64link.go", "find": "return tcbSize + (vaddr-tcbSize)&(align-1)", "replace": "return tcbSize + 0*(vaddr+align)"}
+{"name": "globdat", "file": "dynlink.go", "find": "l.relocate(tgt.link.dyn().globDat, s", "replace": "l.relocate(tgt.link.dyn().jumpSlot, s"}
+{"name": "jumpslot", "file": "dynout.go", "find": "<<32|uint64(tgt.link.dyn().jumpSlot)", "replace": "<<32|uint64(tgt.link.dyn().globDat)"}
+{"name": "copy-number", "file": "arm64reloc.go", "find": "rAArch64Copy        = 1024", "replace": "rAArch64Copy        = 1029"}
+{"name": "relative-number", "file": "arm64reloc.go", "find": "rAArch64Relative    = 1027", "replace": "rAArch64Relative    = 1032"}
+{"name": "tprel-number", "file": "arm64reloc.go", "find": "rAArch64TLSTPRel64  = 1030", "replace": "rAArch64TLSTPRel64  = 1029"}
+{"name": "tlsdesc-number", "file": "arm64reloc.go", "find": "rAArch64TLSDesc     = 1031", "replace": "rAArch64TLSDesc     = 1028"}
+{"name": "rela-order", "file": "dynout.go", "find": "cmp.Or(cmp.Compare(a.info>>32, b.info>>32), cmp.Compare(a.at, b.at))", "replace": "cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.info>>32, b.info>>32))"}
+{"name": "static-tls-flag", "file": "dynlink.go", "find": "if !desc && l.d.kind == kindShared {", "replace": "if desc && l.d.kind == kindShared {"}
+{"name": "protected-preempted", "file": "dynlink.go", "find": "|| s.vis != elf.STV_DEFAULT {", "replace": "|| s.vis == elf.STV_HIDDEN {"}
+{"name": "copy-align", "file": "dynlink.go", "find": "align: max(s.lib.align, 1)", "replace": "align: min(max(s.lib.align, 1), 8)"}
+{"name": "copy-alias-weak", "file": "dynlink.go", "find": "a.weak = sym.bind == elf.STB_WEAK", "replace": "a.weak = sym.bind == elf.STB_GLOBAL"}
+{"name": "gotpage15", "file": "arm64targetlink.go", "find": "d := target - place&^0xfff", "replace": "d := target - place"}
+{"name": "plt-entry-4", "file": "dynlink.go", "find": "uint64(s.plt-1)*tgt.link.plt().entry", "replace": "uint64(s.plt-1)*tgt.link.plt().entry+4"}
+{"name": "plt-header-slot", "file": "arm64targetlink.go", "find": "pltHeaderCode[:], 1, got+16", "replace": "pltHeaderCode[:], 1, got+8"}
+{"name": "plt-lazy", "file": "dynout.go", "find": "plt.lazy(l.codeBase, i)", "replace": "plt.lazy(l.codeBase, i)+plt.header"}
+{"name": "erratum-page", "file": "erratum.go", "find": "if place&0xfff < 0xff8 ||", "replace": "if place&0xfff < 0xffc ||"}
+{"name": "erratum-data", "file": "erratum.go", "find": "return strings.HasPrefix(last.name, \"$d\")", "replace": "return last.name == \"$d\""}
+{"name": "adr-far", "file": "arm64code.go", "find": "encMOVK(regX17, int(d>>16), 16)", "replace": "encMOVK(regX17, int(d>>16&0x7fff), 16)"}
+{"name": "CONTROL-moved", "file": "arm64.go", "find": "package main\n", "replace": "package main\n\n// A comment\n// moves the code,\n// and nothing else.\n"}
+{"name": "loader-name", "file": "dynopt.go", "find": "d.interp = tgt.link.loader()", "replace": "d.interp = \"/lib/ld-musl-aarch64_be.so.1\""}
+{"name": "loader-file", "file": "dynopt.go", "find": "d.interp = strings.TrimSpace(string(data))", "replace": "d.interp = string(data)"}
+{"name": "lse-barrier", "file": "lseatomics.go", "find": "cb.emit(encDMBISH())\n\t\t\t\t}\n\t\t\t\tcb.emit(encRET())", "replace": "cb.emit(encNOP())\n\t\t\t\t}\n\t\t\t\tcb.emit(encRET())"}
+{"name": "quad-rt", "file": "quadrt.go", "find": "mrs x7, fpcr", "replace": "mrs x7, fpsr"}
+{"name": "relink-visibility", "file": "relink.go", "find": "return min(a, b)", "replace": "return max(a, b)"}
+{"name": "pic-protected", "file": "pic.go", "find": "\t\t\tif isFunc {\n\t\t\t\treturn true\n\t\t\t}", "replace": "\t\t\tif !isFunc {\n\t\t\t\treturn true\n\t\t\t}"}
+{"name": "pie-defined", "file": "pic.go", "find": "return picMode == picPIE && r.defined[name]", "replace": "return picMode == picPIE && r.defined[name] && !isFunc"}
+{"name": "tls-model-option", "file": "pic.go", "find": "return max(model, tlsModelOption)", "replace": "return model"}
+{"name": "noplt-register", "file": "arm64pic.go", "find": "\tcb.emitGOTAddr(regX16, addrOfFunc, name)\n\tcb.emit(encBLR(regX16))", "replace": "\tcb.emitGOTAddr(regX17, addrOfFunc, name)\n\tcb.emit(encBLR(regX17))"}
+{"name": "tls-gd-call", "file": "arm64pic.go", "find": ", {3, rAArch64TLSDescCall}}", "replace": "}"}
+{"name": "tls-ie-add", "file": "arm64pic.go", "find": "encADDreg(regX9, regX9, regX17)", "replace": "encADDreg(regX9, regX17, regX9)"}
+{"name": "relro-section", "file": "pic.go", "find": "if g.SectionName == \"\" || g.SectionName == stdRodata {", "replace": "if g.SectionName == stdRodata {"}
+{"name": "text-frame", "file": "arm64.go", "find": "g.insn(\"MOVD R30, 8(RSP)\")", "replace": "g.insn(\"MOVD R30, 16(RSP)\")"}
+{"name": "text-fcvt", "file": "arm64.go", "find": "g.insn(\"FCVTZUD F0, R0\")", "replace": "g.insn(\"FCVTZSD F0, R0\")"}
+{"name": "text-new-panic", "file": "arm64.go", "find": "\t\tcase IRMod:\n", "replace": "\t\tcase IRMod:\n\t\t\tif fn.Name == \"main\" {\n\t\t\t\tpanic(\"no remainder\")\n\t\t\t}\n"}
+{"name": "text-panic-says", "file": "arm64.go", "find": "opcode %v not supported (in %s)", "replace": "opcode %v not supported (%s)"}
+{"name": "smulh", "file": "asmtable.go", "find": "return encSMULH(a.r(0)", "replace": "return encUMULH(a.r(0)"}
+{"name": "uzp-trn", "file": "asmtablesimd.go", "find": "\"zip1\", \"\", \"uzp2\", \"trn2\", \"zip2\"", "replace": "\"zip1\", \"\", \"trn2\", \"uzp2\", \"zip2\""}
+{"name": "stlxrb", "file": "asmtablebase.go", "find": "\"w,w,mem\", memPlain(0x0800FC00 | w)", "replace": "\"w,w,mem\", memPlain(0x08007C00 | w)"}
+{"name": "sysreg", "file": "asmsysregs.go", "find": "tpidr2_el0 5e85", "replace": "tpidr2_el0 5e84"}
+{"name": "constraint-j", "file": "arm64operands.go", "find": "return v <= 0 && add(-v)", "replace": "return v < 0 && add(-v)"}
+{"name": "modifier-a", "file": "arm64operands.go", "find": "\"lxwca\", modifier", "replace": "\"lxwc\", modifier"}
+{"name": "cfi-column", "file": "asmcfi.go", "find": "a.emit([]byte{byte(column)})", "replace": "a.emit([]byte{byte(column) &^ 1})"}
+{"name": "cfi-cfa", "file": "asmcfi.go", "find": "uleb(cfaDefCFA, tgt.asm.cfi().cfaReg,", "replace": "uleb(cfaDefCFA, 29,"}
+{"name": "nop-fill", "file": "arm64targetasm.go", "find": "for i := int(-from & 3); i+4 <= n", "replace": "for i := int(from & 3); i+4 <= n"}
+{"name": "tprel-lo12-128", "file": "asmreloc.go", "find": "552, 554, 556, 558, 570", "replace": "552, 554, 556, 558, 571"}
+{"name": "reloc-name", "file": "arm64targetasm.go", "find": "return 0, name == \"R_AARCH64_NONE\"", "replace": "return 0, false"}
+{"name": "xword", "file": "arm64asmdirective.go", "find": "\".xword\": integers(8)", "replace": "\".xword\": integers(4)"}
+{"name": "macro-sha3", "file": "armfeature.go", "find": "{\"__ARM_FEATURE_SHA3\", \"1\", \"sha3\"}", "replace": "{\"__ARM_FEATURE_SHA3\", \"1\", \"sha2\"}"}
+{"name": "profile", "file": "armfeature.go", "find": "profile = \"82\"", "replace": "profile = \"65\""}
+{"name": "machine", "file": "target.go", "find": "return t.name + \"-linux-gnu\"", "replace": "return t.name + \"-unknown-linux-gnu\""}
+{"name": "va-list", "file": "arm64front.go", "find": "\"__vr_offs\"", "replace": "\"__vr_off\""}
+{"name": "c10-pair", "file": "abi.go", "find": "a.ngrn = (a.ngrn + 1) &^ 1", "replace": "a.ngrn = (a.ngrn + 0) &^ 1"}
+{"name": "neon-sqdmulh", "file": "neontable.go", "find": "vqdmulh_laneq | DQS | s16 s32 | T T Q lQ | sqdmulh", "replace": "vqdmulh_laneq | DQS | s16 s32 | T T Q lQ | sqrdmulh"}
+{"name": "headers", "file": "arm64headers.go", "find": "\t\"arm_fp16.h\": armFP16Header,", "replace": "\t\"arm_fp16.h\": armACLEHeader,"}
+{"name": "char-sign", "file": "arm64front.go", "find": "const plainCharSigned = false", "replace": "const plainCharSigned = true"}

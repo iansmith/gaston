@@ -1,0 +1,11 @@
+--- a/abi.go
++++ b/abi.go
+@@ -189,7 +189,7 @@
+ 	if t.fp {
+ 		next = &a.nsrn
+ 	} else if t.align == 16 {
+-		a.ngrn = (a.ngrn + 1) &^ 1 // C.10
++		a.ngrn = (a.ngrn + 0) &^ 1 // C.10
+ 	}
+ 	if *next+t.n <= 8 && !t.noReg {
+ 		loc.reg = *next

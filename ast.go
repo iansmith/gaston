@@ -43,22 +43,22 @@ const (
 //   - Kind == TypePtr, Pointee = next level for double/triple pointer chains
 //   - Kind == TypeVoid for void*
 type CType struct {
-	Kind         TypeKind  // pointee kind
-	Tag          string    // struct/union name (non-empty when Kind == TypeStruct)
-	Pointee      *CType    // non-nil when Kind == TypePtr (double/triple pointer chain); element type when Kind == TypeIntArray
-	Len          int       // number of elements when Kind == TypeIntArray (-1 = unknown bound)
-	SizeVar      string    // variable length array: the local variable that holds its size in bytes; Len is -1
-	IsFuncType   bool      // true for function-type typedefs (typedef int f(params)), not pointer-to-function
-	Fn           *FuncType // the signature, when IsFuncType (see functype.go)
-	TypeofExpr   *Node     // the operand, when Kind == TypeTypeof; resolved by semcheck
-	Align        int       // alignment given to a typedef by __attribute__((aligned)), which may be less than the natural one; 0 if none
-	Enum         string    // the enumeration, when the type is one: its tag or a made-up name
-	Const        bool      // const-qualified; never set on an array, whose elements are const instead
-	Volatile     bool      // the same for volatile
-	Restrict     bool      // and restrict
-	Atomic       bool      // and _Atomic, which makes another type of it (atomictype.go)
-	said         []declAttr // attributes of a typedef that change nothing: hasattr.go
-	Alt          bool      // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
+	Kind       TypeKind   // pointee kind
+	Tag        string     // struct/union name (non-empty when Kind == TypeStruct)
+	Pointee    *CType     // non-nil when Kind == TypePtr (double/triple pointer chain); element type when Kind == TypeIntArray
+	Len        int        // number of elements when Kind == TypeIntArray (-1 = unknown bound)
+	SizeVar    string     // variable length array: the local variable that holds its size in bytes; Len is -1
+	IsFuncType bool       // true for function-type typedefs (typedef int f(params)), not pointer-to-function
+	Fn         *FuncType  // the signature, when IsFuncType (see functype.go)
+	TypeofExpr *Node      // the operand, when Kind == TypeTypeof; resolved by semcheck
+	Align      int        // alignment given to a typedef by __attribute__((aligned)), which may be less than the natural one; 0 if none
+	Enum       string     // the enumeration, when the type is one: its tag or a made-up name
+	Const      bool       // const-qualified; never set on an array, whose elements are const instead
+	Volatile   bool       // the same for volatile
+	Restrict   bool       // and restrict
+	Atomic     bool       // and _Atomic, which makes another type of it (atomictype.go)
+	said       []declAttr // attributes of a typedef that change nothing: hasattr.go
+	Alt        bool       // the other type with this representation: long long (Kind is TypeLong or TypeUnsignedLong), or long double as TypeDouble
 	// An enum that is referred to before it is defined (GNU C) is void until
 	// then, and so are the copies of it, which are listed here to be completed
 	// with it (see enumforward.go).
@@ -127,7 +127,7 @@ func ctypeIsVoidPtr(ct *CType) bool {
 func isUnsignedType(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return !targetSystem.charSigned
+		return !tgt.facts.charSigned
 	case TypeBool, TypeUnsignedChar, TypeUnsignedShort, TypeUnsignedInt, TypeUnsignedLong, TypeUint128:
 		return true
 	}
@@ -334,81 +334,82 @@ func ctNode(kind NodeKind, ct *CType, name string) *Node {
 //	KindCall:       Name, Children = args
 //	KindNum:        Val
 type Node struct {
-	Kind          NodeKind
-	Type          TypeKind // resolved type (filled by semcheck)
-	Pointee       *CType   // non-nil when Type == TypePtr: describes the pointee type
-	Name          string   // identifier
-	Val           int      // numeric literal or array size
-	FVal          quad     // floating-point literal value (KindFNum), one that Type has
-	Op            string   // binary operator string: "+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="
-	StructTag     string   // for TypeStruct: the struct type name; for TypePtr-to-struct nodes: propagated from Pointee.Tag
-	Children      []*Node
-	Pos           srcPos
-	IsConst       bool      // true for the KindVarDecl of an enumeration constant
-	IsExtern      bool      // true for extern declarations (var or fun)
-	BlockLinked   bool      // KindVarDecl: declared "extern" in a block and moved to file scope, where its name is not in scope; a use: the name refers to such a declaration (blockscope.go)
-	NoPrior       bool      // such a KindVarDecl whose block sees no declaration with linkage, because one without hides the file scope: its linkage is external (C11 6.2.2p4)
-	IsUnion       bool      // true for KindStructDef that is a union (all fields at offset 0)
-	IsPacked      bool      // true for KindStructDef with __attribute__((packed))
-	Transparent   bool      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
-	Pack          int       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
-	MSStruct      bool      // KindStructDef: the Microsoft layout of bit-fields (layout.go)
-	Asm           *asmStmt  // KindAsm
-	BitsTie       bool      // an output of a KindAsmTies that gets the bits of its input
-	FileAsm       []*asmText // KindProgram: the asm at file scope
-	Fn            *FuncType // KindFunDecl: the signature
-	Nest          *nestInfo // KindFunDecl: of a function nested in another or with one in it (nested.go)
-	InlineOnly    bool      // KindFunDecl: a definition that provides no external one, see funcLinkage
-	IsInline      bool      // KindFunDecl: this declaration says inline
-	OnDemand      bool      // KindFunDecl: a definition that is compiled only if something refers to it (ondemand.go)
-	ReadOnly      bool      // the type of the declaration or lvalue is const-qualified
-	IsStatic      bool      // true for static storage class (local: persistent, global: internal linkage)
-	IsWeak        bool      // true for __attribute__((weak)) functions/globals
-	IsThread      bool      // KindVarDecl: __thread or _Thread_local
-	Constexpr     bool      // KindVarDecl, KindCompoundLit: declared constexpr, see constexpr23.go
-	Folded        *Node     // an lvalue that reads a constexpr object: its value
-	Rounded       bool      // KindFNum: a long double constant that no double is equal to
-	IsRegister    bool      // KindVarDecl, KindParam: declared "register", so without an address
-	AliasTarget   string    // non-empty for __attribute__((alias("target"))): the target symbol name
-	AsmLabel      string    // KindVarDecl of a static local: the name that an asm label gives its symbol
-	NoProto       bool      // for KindFunDecl: declared as f(), parameter types unknown
-	Parens        bool      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
-	SectionName   string    // non-empty for __attribute__((section("name"))): the target ELF section
-	Kept          bool      // a static variable of a function that is used or retain: see lexer.applyMacOS
-	Target        *armTarget              // KindFunDecl: the architecture it is for, nil for the command's (armfeature.go)
-	SymAttrs      map[string]*SymbolAttrs // KindProgram only: attributes by symbol name
-	Vectors       map[string]bool         // KindProgram only: the tags of the vector types in use (vector.go)
-	Notes         *blockNotes             // KindCompound and KindStmtExpr, with -g: what only the debug information says of the block (debugtypes.go)
-	Debug         *sourceTypes            // KindProgram only: what only the debug information says of types (debugtypes.go)
-	Nodiscard     map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
-	FuncEnds      map[*Node]funcEnd       // KindProgram only: of the function definitions (noreturnwarn.go)
-	ForwardEnums  []*CType                // KindProgram only: the enums referred to before their definition (enumforward.go)
-	AsmLabels     map[string]string       // KindProgram only: symbol names given by asm labels, by source name
-	Align         int       // non-zero for _Alignas(N): required alignment in bytes
-	ElemType      TypeKind  // for TypeIntArray: element type; TypePtr when array-of-pointers
-	ElemPointee   *CType    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType
-	CT            *CType    // full type when Type == TypeIntArray (see typeOf); may be nil on declarations
-	named         *typedefName // of the type, for typeOf where CT is nil
-	Dim2          int       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
-	BitWidth      int       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
-	Cond          condValue // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)
-	Callee        *FuncType // for call nodes: the callee's signature (nil when unknown); set by semcheck
-	AtomicCall    *atomicBuiltin // for call nodes: the atomic builtin that the call is; set by semcheck (atomics.go)
-	TypeofExpr    *Node     // non-nil when the declared type involves typeof(expr): the operand
-	AutoType      bool      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
-	Extension     bool      // the operand of __extension__, or a declaration after it: no pedantic diagnostics
-	Infers        bool      // AutoType, declared with auto: see underspec.go
-	Zeroed        bool      // a variable length array with the initializer {}, see vlainit.go
-	Unqual        bool      // the operand of typeof_unqual, see typeofunqual.go
-	Quiet         bool      // a comma operator whose left operand sets a size in the type name of a sizeof: evaluated, but as that operand without GCC's warnings for what is computed (evalwarn.go); or the bound of a variable length array whose warnings the parser has given
-	ArrayParam    bool      // a parameter that is declared as an array and is a pointer: GCC warns of its sizeof (evalwarn.go)
-	OldDef        bool      // for KindFunDecl: a definition whose declarator has an identifier list or "()"
-	Init          *initPlan // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
-	Cleanup       *Node     // KindVarDecl: the call that __attribute__((cleanup)) asks for when the variable's scope ends; until semcheck a KindVar that names the function (cleanup.go)
-	NamesFunc     bool      // KindVar: the name of a function, not of an object
-	CalledAs      string    // KindCall of a builtin: the library function that the program called, "" if it wrote the builtin
-	RunTimeStructs []*Node  // KindFunDecl: the structures and unions that the body defines, if one of them has a size that only the running program knows (vmcheck.go)
-	Unbound       bool      // KindVarDecl, KindCompoundLit: an array written without a bound, which its initializer tells: Val is 0 until planInit has seen it
+	Kind           NodeKind
+	Type           TypeKind // resolved type (filled by semcheck)
+	Pointee        *CType   // non-nil when Type == TypePtr: describes the pointee type
+	Name           string   // identifier
+	Val            int      // numeric literal or array size
+	FVal           quad     // floating-point literal value (KindFNum), one that Type has
+	Op             string   // binary operator string: "+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="
+	StructTag      string   // for TypeStruct: the struct type name; for TypePtr-to-struct nodes: propagated from Pointee.Tag
+	Children       []*Node
+	Pos            srcPos
+	IsConst        bool                      // true for the KindVarDecl of an enumeration constant
+	IsExtern       bool                      // true for extern declarations (var or fun)
+	BlockLinked    bool                      // KindVarDecl: declared "extern" in a block and moved to file scope, where its name is not in scope; a use: the name refers to such a declaration (blockscope.go)
+	NoPrior        bool                      // such a KindVarDecl whose block sees no declaration with linkage, because one without hides the file scope: its linkage is external (C11 6.2.2p4)
+	IsUnion        bool                      // true for KindStructDef that is a union (all fields at offset 0)
+	IsPacked       bool                      // true for KindStructDef with __attribute__((packed))
+	Own            []ownAttr                 // KindStructDef: see StructDef
+	Transparent    bool                      // KindStructDef: a union with __attribute__((transparent_union)) in effect (transparentunion.go)
+	Pack           int                       // KindStructDef: the limit of #pragma pack at its closing brace, 0 for none
+	MSStruct       bool                      // KindStructDef: the Microsoft layout of bit-fields, which #pragma ms_struct or the attribute asks for
+	Asm            *asmStmt                  // KindAsm
+	BitsTie        bool                      // an output of a KindAsmTies that gets the bits of its input
+	FileAsm        []*asmText                // KindProgram: the asm at file scope
+	Fn             *FuncType                 // KindFunDecl: the signature
+	Nest           *nestInfo                 // KindFunDecl: of a function nested in another or with one in it (nested.go)
+	InlineOnly     bool                      // KindFunDecl: a definition that provides no external one, see funcLinkage
+	IsInline       bool                      // KindFunDecl: this declaration says inline
+	OnDemand       bool                      // KindFunDecl: a definition that is compiled only if something refers to it (ondemand.go)
+	ReadOnly       bool                      // the type of the declaration or lvalue is const-qualified
+	IsStatic       bool                      // true for static storage class (local: persistent, global: internal linkage)
+	IsWeak         bool                      // true for __attribute__((weak)) functions/globals
+	IsThread       bool                      // KindVarDecl: __thread or _Thread_local
+	Constexpr      bool                      // KindVarDecl, KindCompoundLit: declared constexpr, see constexpr23.go
+	Folded         *Node                     // an lvalue that reads a constexpr object: its value
+	Rounded        bool                      // KindFNum: a long double constant that no double is equal to
+	IsRegister     bool                      // KindVarDecl, KindParam: declared "register", so without an address
+	AliasTarget    string                    // non-empty for __attribute__((alias("target"))): the target symbol name
+	AsmLabel       string                    // KindVarDecl of a static local: the name that an asm label gives its symbol
+	NoProto        bool                      // for KindFunDecl: declared as f(), parameter types unknown
+	Parens         bool                      // KindVar, KindCall: the name is in parentheses, so a call does not declare it
+	SectionName    string                    // non-empty for __attribute__((section("name"))): the target ELF section
+	Kept           bool                      // a static variable of a function that is used or retain: see lexer.applyMacOS
+	Target         targetFeatures            // KindFunDecl: the architecture it is for, nil for the command's (armfeature.go)
+	SymAttrs       map[string]*SymbolAttrs   // KindProgram only: attributes by symbol name
+	Vectors        map[string]bool           // KindProgram only: the tags of the vector types in use (vector.go)
+	Notes          *blockNotes               // KindCompound and KindStmtExpr, with -g: what only the debug information says of the block (debugtypes.go)
+	Debug          *sourceTypes              // KindProgram only: what only the debug information says of types (debugtypes.go)
+	Nodiscard      map[string]*nodiscardType // KindProgram only: the types with that attribute (unusedresult.go)
+	FuncEnds       map[*Node]funcEnd         // KindProgram only: of the function definitions (noreturnwarn.go)
+	ForwardEnums   []*CType                  // KindProgram only: the enums referred to before their definition (enumforward.go)
+	AsmLabels      map[string]string         // KindProgram only: symbol names given by asm labels, by source name
+	Align          int                       // non-zero for _Alignas(N): required alignment in bytes
+	ElemType       TypeKind                  // for TypeIntArray: element type; TypePtr when array-of-pointers
+	ElemPointee    *CType                    // for TypeIntArray with ElemType==TypePtr: the pointer's pointee CType
+	CT             *CType                    // full type when Type == TypeIntArray (see typeOf); may be nil on declarations
+	named          *typedefName              // of the type, for typeOf where CT is nil
+	Dim2           int                       // inner dimension for 2D arrays (e.g. for int a[M][N]: Dim2=N)
+	BitWidth       int                       // width of a bit-field member, and of an expression whose type is that of a bit-field (0: not a bit-field)
+	Cond           condValue                 // for the condition of ?:, &&, ||, if, while and for: its constant value (set by semcheck)
+	Callee         *FuncType                 // for call nodes: the callee's signature (nil when unknown); set by semcheck
+	AtomicCall     *atomicBuiltin            // for call nodes: the atomic builtin that the call is; set by semcheck (atomics.go)
+	TypeofExpr     *Node                     // non-nil when the declared type involves typeof(expr): the operand
+	AutoType       bool                      // KindVarDecl declared with __auto_type: TypeofExpr is a copy of its initializer
+	Extension      bool                      // the operand of __extension__, or a declaration after it: no pedantic diagnostics
+	Infers         bool                      // AutoType, declared with auto: see underspec.go
+	Zeroed         bool                      // a variable length array with the initializer {}, see vlainit.go
+	Unqual         bool                      // the operand of typeof_unqual, see typeofunqual.go
+	Quiet          bool                      // a comma operator whose left operand sets a size in the type name of a sizeof: evaluated, but as that operand without GCC's warnings for what is computed (evalwarn.go); or the bound of a variable length array whose warnings the parser has given
+	ArrayParam     bool                      // a parameter that is declared as an array and is a pointer: GCC warns of its sizeof (evalwarn.go)
+	OldDef         bool                      // for KindFunDecl: a definition whose declarator has an identifier list or "()"
+	Init           *initPlan                 // for KindVarDecl and KindCompoundLit: the resolved initializer (set by semcheck)
+	Cleanup        *Node                     // KindVarDecl: the call that __attribute__((cleanup)) asks for when the variable's scope ends; until semcheck a KindVar that names the function (cleanup.go)
+	NamesFunc      bool                      // KindVar: the name of a function, not of an object
+	CalledAs       string                    // KindCall of a builtin: the library function that the program called, "" if it wrote the builtin
+	RunTimeStructs []*Node                   // KindFunDecl: the structures and unions that the body defines, if one of them has a size that only the running program knows (vmcheck.go)
+	Unbound        bool                      // KindVarDecl, KindCompoundLit: an array written without a bound, which its initializer tells: Val is 0 until planInit has seen it
 }
 
 // StructField is one field in a struct definition (or union).
@@ -440,15 +441,16 @@ type StructField struct {
 type StructDef struct {
 	Name      string
 	Fields    []StructField
-	fixedSize int    // total size in bytes, including tail padding: see constSize
-	SizeVar   string // the local variable that holds the size, if only the running program knows it (vmlayout.go)
-	Align     int    // alignment in bytes, always a constant
-	IsUnion   bool   // true when this is a union (all fields at offset 0)
-	IsPacked  bool   // true when declared with __attribute__((packed)): no alignment padding
+	fixedSize int     // total size in bytes, including tail padding: see constSize
+	SizeVar   string  // the local variable that holds the size, if only the running program knows it (vmlayout.go)
+	Align     int     // alignment in bytes, always a constant
+	IsUnion   bool    // true when this is a union (all fields at offset 0)
+	IsPacked  bool    // true when declared with __attribute__((packed)): no alignment padding
 	sizes     []*Node // declares the variables that SizeVar and OffsetVars name, in the order of evaluation
-	Variable  bool   // a member has a variably modified type, and so has the struct
+	Variable  bool    // a member has a variably modified type, and so has the struct
 
-	Transparent bool // a union that is passed as its first member is (transparentunion.go)
+	Own         []ownAttr // the attributes that only the target knows (frontArch.attribute)
+	Transparent bool      // a union that is passed as its first member is (transparentunion.go)
 }
 
 // FindField returns the field with the given name, or nil if not found.

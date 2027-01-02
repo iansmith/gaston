@@ -223,8 +223,7 @@ var macosOwn embed.FS
 // of a system and are the ones that every target has.
 var macosHeaders = func() map[string]string {
 	headers := map[string]string{}
-	for _, name := range []string{"float.h", "iso646.h", "stdalign.h", "stdbool.h", "stdnoreturn.h", "stdatomic.h", "tgmath.h",
-		"arm_neon.h", "arm_acle.h", "arm_fp16.h", "arm_bf16.h"} {
+	for _, name := range []string{"float.h", "iso646.h", "stdalign.h", "stdbool.h", "stdnoreturn.h", "stdatomic.h", "tgmath.h"} {
 		text, ok := builtinHeaders[name]
 		if !ok {
 			panic("no built-in header " + name)

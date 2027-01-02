@@ -159,15 +159,15 @@ type debugVar struct {
 	other  bool
 	alias  bool
 
-	// Of one in the frame: where it is, from X29 on, and whether its address
-	// is there instead. placed is false if it has no place.
+	// Of one in the frame: where it is, from the frame base on, and whether its
+	// address is there instead. placed is false if it has no place.
 	off       int
 	byAddress bool
 	placed    bool
 }
 
 // debugBlock is a block of a function with what it declares. The numbers are
-// those of quads, and of instructions once the code is generated.
+// those of quads, and of bytes once the code is generated.
 type debugBlock struct {
 	enums      []*CType // for their constants
 	tags       []string // of the structs and unions that it defines
@@ -269,38 +269,6 @@ func (b *debugBlock) each(f func(*debugBlock)) {
 	for _, in := range b.blocks {
 		in.each(f)
 	}
-}
-
-// placeVars says where the variables of the function are whose code has just
-// been generated.
-func (g *elfGen) placeVars() {
-	d := g.fn.Debug
-	if d == nil {
-		return
-	}
-	at := func(quad int) int {
-		if quad < len(g.quadAt) {
-			return g.quadAt[quad]
-		}
-		return len(g.cb.instrs)
-	}
-	place := func(v *debugVar) { v.off, v.placed = g.fr.offsets[v.made] }
-	for _, p := range d.params {
-		place(p)
-	}
-	d.body.each(func(b *debugBlock) {
-		b.start, b.end = at(b.from), at(b.to)
-		for _, v := range b.vars {
-			place(v) // one with static storage has no place here
-		}
-	})
-	d.sizes = map[string]int{}
-	for i := range g.fn.Locals {
-		if name := g.fn.Locals[i].Name; strings.HasPrefix(name, sizeVarPrefix) {
-			d.sizes[name] = g.fr.offsets[name]
-		}
-	}
-	d.chain, d.chained = g.fr.offsets[nestChain]
 }
 
 // ── types ───────────────────────────────────────────────────────────────────
@@ -696,7 +664,7 @@ func (d *funcDebug) size(name string) []byte {
 	return nil
 }
 
-// dwFrameVar is the expression for the place off bytes from X29.
+// dwFrameVar is the expression for the place off bytes from the frame base.
 func dwFrameVar(off int) []byte { return append([]byte{dwOpFbreg}, asmLEB(int64(off), true, 0)...) }
 
 // structure makes the entry for a struct or union, a vector or a complex type.

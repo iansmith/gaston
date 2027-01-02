@@ -183,7 +183,7 @@ func main() {
 		os.Exit(1)
 	}
 	fcommon = opts.common
-	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile, stack: opts.linkStack, noStackWarning: opts.noStackWarning, a53: opts.linkA53Fix(), keepSyms: opts.keepSyms(), noDebug: opts.noDebug()}
+	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, verbose: opts.verbose || opts.linkVerbose, mapFile: opts.mapFile, stack: opts.linkStack, noStackWarning: opts.noStackWarning, repair: opts.repair(), keepSyms: opts.keepSyms(), noDebug: opts.noDebug()}
 	// wrote says what was made, with -v.
 	wrote := func(verb, file string) {
 		if opts.verbose {
@@ -512,7 +512,7 @@ func main() {
 			}
 
 			if opts.asmMode {
-				if err := checkPlan9(irp); err != nil {
+				if err := tgt.code.checkText(irp); err != nil {
 					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 					os.Exit(1)
 				}
@@ -522,8 +522,12 @@ func main() {
 					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
 					os.Exit(1)
 				}
-				genARM64(irp, asmOut)
+				err = tgt.code.genText(irp, asmOut)
 				asmOut.Close()
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)
+					os.Exit(1)
+				}
 				wrote("wrote", asmFile)
 				if err := genRuntime(filepath.Join(dir, base)); err != nil {
 					fmt.Fprintf(os.Stderr, "gaston: %v\n", err)

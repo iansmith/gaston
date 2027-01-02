@@ -1,0 +1,11 @@
+--- a/armfeature.go
++++ b/armfeature.go
+@@ -321,7 +321,7 @@
+ 	{"__ARM_FEATURE_AES", "1", "aes"},
+ 	{"__ARM_FEATURE_SHA2", "1", "sha2"},
+ 	{"__ARM_FEATURE_CRYPTO", "1", "aes sha2"},
+-	{"__ARM_FEATURE_SHA3", "1", "sha3"},
++	{"__ARM_FEATURE_SHA3", "1", "sha2"},
+ 	{"__ARM_FEATURE_SHA512", "1", "sha3"},
+ 	{"__ARM_FEATURE_SM3", "1", "sm4"},
+ 	{"__ARM_FEATURE_SM4", "1", "sm4"},

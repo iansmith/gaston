@@ -1,0 +1,11 @@
+--- a/asmstmt.go
++++ b/asmstmt.go
+@@ -270,7 +270,7 @@
+ func (p asmPlace) text(modifier byte) (string, bool) {
+ 	narrow := modifier == 'w'
+ 	switch {
+-	case p.kind == asmJump && (modifier == 0 || strings.IndexByte("lxwca", modifier) >= 0):
++	case p.kind == asmJump && (modifier == 0 || strings.IndexByte("lxwc", modifier) >= 0):
+ 		return p.sym, true
+ 	case p.kind == asmJump || modifier == 'l':
+ 		return "", false

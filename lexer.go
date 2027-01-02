@@ -64,7 +64,7 @@ type lexer struct {
 	ms, msClosed      bool              // #pragma ms_struct now and at the last '}' (pragmamss.go)
 
 	vis, visBefore    int               // #pragma GCC visibility now and before the token read last (pragmavis.go)
-	target, targetBefore *armTarget     // #pragma GCC target, likewise (armfeature.go)
+	target, targetBefore targetFeatures // #pragma GCC target, likewise (armfeature.go)
 	closedEnum        bool              // the last '}' closed the list of an enum
 	attrOnEnum        bool              // the last __attribute__ stood where it is that of an enumerated type
 	attrInDeclarator  bool              // inDeclarator before the attributes that the last tokens are
@@ -85,6 +85,7 @@ type lexer struct {
 	tagSaid           map[string][]declAttr // of each struct, union and enum,
 	memberSaid        map[string]map[string][]declAttr // of the members of each struct,
 	memberAttrs       map[*Node][]declAttr // of those of the struct that is being read, and
+	ownUses           []*ownUse
 	typeAttrs         []declAttr // those that the parser has got as an ATTR_TYPE
 	asked             attrAsked
 	lastEnum          string // the name of the last enum that was defined
@@ -136,12 +137,12 @@ func newLexerWith(src, file string, sym *symTable) *lexer {
 	// The names that GCC too knows without a declaration.
 	l.typedefs["__uint128_t"] = leafCType(TypeUint128)
 	l.typedefs["__int128_t"] = leafCType(TypeInt128)
-	l.typedefs["__fp16"] = leafCType(TypeFP16)
-	l.typedefs["_Float16"] = leafCType(TypeFloat16)
-	l.typedefs["__bf16"] = leafCType(TypeBF16)
-	l.typedefs["__builtin_va_list"] = structCType("__va_list")
+	for _, t := range tgt.facts.halfTypes {
+		l.typedefs[halfNames[t]] = leafCType(t)
+	}
+	l.typedefs["__builtin_va_list"], _ = tgt.front.vaList()
 	l.typedefs["nullptr_t"] = nullptrType().byName("nullptr_t", false)
-	l.declareNeonTypes()
+	tgt.front.builtins().declare(l)
 	return l
 }
 
@@ -430,7 +431,7 @@ func (l *lexer) floatLiteral(lval *yySymType, start, end int) int {
 			l.pos++
 		}
 	}
-	if kind, n := halfSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
+	if kind, n := typeSuffix(l.src[end:]); n > 0 && l.pos <= end+1 {
 		l.pos = end + n
 		v, _, _ := parseQuad(l.src[start:end])
 		lval.kind, lval.flag, lval.fval = kind, false, roundFP(v, kind)
@@ -639,7 +640,7 @@ scan:
 	// Identifiers and keywords.
 	if identCharLen(l.src, l.pos) > 0 {
 		word := l.scanIdentifier() // with universal character names (ucn.go)
-		if _, ok := literalPrefixes[word]; ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
+		if _, ok := prefixElem(word); ok && l.pos < len(l.src) && encodingPrefix(word, l.src[l.pos]) {
 			switch l.src[l.pos] {
 			case '"':
 				return l.scanString(lval, word)

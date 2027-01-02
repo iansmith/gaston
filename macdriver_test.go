@@ -23,7 +23,7 @@ import (
 
 // macAnyVersion is the target without a version, as a build names it: the
 // options of the command say the version then.
-const macAnyVersion = "--target=" + macosTargetName
+var macAnyVersion = "--target=" + macosTargetName
 
 // macBuildCommandIn is macCommandIn for the target without a version.
 func macBuildCommandIn(t *testing.T, dir string) func(args ...string) ran {

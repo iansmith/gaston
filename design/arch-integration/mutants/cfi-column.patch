@@ -1,0 +1,11 @@
+--- a/asmcfi.go
++++ b/asmcfi.go
+@@ -446,7 +446,7 @@
+ 				a.emit(append([]byte(augmentation), 0))
+ 				leb(4)
+ 				a.emit(asmLEB(cfiDataAlign, true, 0))
+-				a.emit([]byte{byte(fr.column)})
++				a.emit([]byte{byte(fr.column) &^ 1})
+ 				if eh {
+ 					n := 1
+ 					if fr.personality != nil {

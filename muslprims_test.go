@@ -49,17 +49,23 @@ func primListing(t *testing.T, symbols []string) string {
 	table := slices.Concat(muslPrims, ldsoPrims)
 	var prims []muslPrim
 	for _, sym := range symbols {
-		i := slices.IndexFunc(table, func(p muslPrim) bool { return slices.Contains(p.symbols(), sym) })
+		i := slices.IndexFunc(table, func(p muslPrim) bool { return slices.Contains(p.routine().symbols(), sym) })
 		if i < 0 {
 			t.Errorf("no routine defines %s", sym)
 		} else if !slices.ContainsFunc(prims, func(p muslPrim) bool { return p.name == table[i].name }) {
 			prims = append(prims, table[i])
 		}
 	}
-	cb := emitMuslPrims(prims)
+	cb := newCodeBuilder(nil)
+	for _, p := range prims {
+		for _, name := range append([]string{p.name}, p.aliases...) {
+			cb.defineLabel(name)
+		}
+		p.emit(cb)
+	}
 	globals := map[string]int{}
 	for _, p := range prims {
-		for _, name := range p.symbols() {
+		for _, name := range p.routine().symbols() {
 			globals[name] = cb.labels[name]
 		}
 	}
@@ -183,7 +189,7 @@ func TestMuslPrimsMatchSource(t *testing.T) {
 func TestMuslPrimSymbolsUnique(t *testing.T) {
 	seen := map[string]string{}
 	for _, p := range muslPrims {
-		for _, sym := range p.symbols() {
+		for _, sym := range p.routine().symbols() {
 			if other, dup := seen[sym]; dup {
 				t.Errorf("%s defined by %s and %s", sym, other, p.name)
 			}

@@ -20,7 +20,8 @@ type assembler struct {
 	symbols  map[string]*asmSym
 	order    []*asmSym
 	numeric  map[int64]*asmNumeric
-	aliases  map[string]string // of .req: register names
+	aliases  map[string]string       // names that the text gave to registers
+	own      map[string]asmDirective // the directives that only the target has
 	macros   map[string]*asmMacro
 	sections []*asmSection
 	sec      *asmSection
@@ -42,7 +43,6 @@ type assembler struct {
 	unit       bool // the text of a C file (asmunit.go)
 	statements int  // 1 in an asm statement of it
 
-	directives map[string]asmDirective
 	local      string    // what the name of a label begins with that only its file sees
 	mac        *asmMac   // what the text has for macOS, nil for Linux (asmmacho.go)
 	seq        int       // of the labels and instructions so far
@@ -54,11 +54,8 @@ type asmSectionAt struct {
 	sub int
 }
 
-// format is the dialect of the text: that of the target for the text of a
-// program, and ELF's for the compiler's own (quadasm.go), whatever the target.
 func newAssembler(format objectFormat) *assembler {
-	a := &assembler{symbols: map[string]*asmSym{}, numeric: map[int64]*asmNumeric{}, aliases: map[string]string{}, macros: map[string]*asmMacro{},
-		directives: asmDirectives, local: asmLocalPrefix(format)}
+	a := &assembler{symbols: map[string]*asmSym{}, numeric: map[int64]*asmNumeric{}, aliases: map[string]string{}, macros: map[string]*asmMacro{}, local: asmLocalPrefix(format), own: tgt.asm.directives()}
 	for _, name := range []string{".text", ".data", ".bss"} {
 		sec := a.newSection(name)
 		sec.typ, sec.flags = asmSectionKind(name)
@@ -157,6 +154,7 @@ const (
 	asmTailSkip
 	asmTailULEB
 	asmTailSLEB
+	asmTailInsn // an instruction with more than one size
 )
 
 type asmTail struct {
@@ -168,6 +166,7 @@ type asmTail struct {
 	fill  []byte // the pattern, nil for that of the section
 	size  uint64
 	value int64
+	insn  *asmFixup // has the size that was chosen last
 }
 
 // asmLoc is a place in a section.
@@ -182,10 +181,10 @@ func (f *asmFrag) fixed() bool { return f.known || f.placed }
 func (l asmLoc) address() uint64 { return l.frag.base + l.off }
 
 type asmSub struct {
+	pooled []asmPoolEntry // previous literal pools on macOS
 	n      int
 	frags  []*asmFrag
-	pools  [3][]asmPoolEntry // of 4, 8 and 16 bytes
-	pooled []asmPoolEntry    // for macOS: the entries that the pools before here have
+	pools  []*asmPool // the smallest values first
 }
 
 type asmSection struct {
@@ -371,6 +370,8 @@ func (t *asmTail) measure(f *asmFrag) (bool, *asmError) {
 			return false, asmErrorf(0, "%d bytes to skip", t.value)
 		}
 		t.size = uint64(t.value)
+	case asmTailInsn:
+		t.size = uint64(t.insn.size)
 	default:
 		t.size = max(t.size, uint64(len(asmLEB(t.value, t.kind == asmTailSLEB, 0)))) // never shorter again
 	}
@@ -384,19 +385,10 @@ func (t *asmTail) bytes(f *asmFrag) []byte {
 		return asmLEB(t.value, t.kind == asmTailSLEB, int(t.size))
 	case asmTailAlign:
 		if t.fill == nil && f.sec.flags&elf.SHF_EXECINSTR != 0 {
-			return asmNops(f.base+f.size, int(t.size))
+			return tgt.asm.nops(f.base+f.size, int(t.size))
 		}
 	}
 	return repeatPattern(int(t.size), t.fill)
-}
-
-// asmNops is n bytes from an address on: zeros up to a multiple of 4, then NOPs.
-func asmNops(from uint64, n int) []byte {
-	out := make([]byte, n)
-	for i := int(-from & 3); i+4 <= n; i += 4 {
-		binary.LittleEndian.PutUint32(out[i:], encNOP())
-	}
-	return out
 }
 
 // asmLEB is v in LEB128, in at least size bytes.
@@ -427,12 +419,12 @@ func (a *assembler) align(n, limit uint64, fill []byte) {
 	}
 	if fill == nil && s.flags&elf.SHF_EXECINSTR != 0 {
 		loc := a.loc()
-		if known := loc.frag.fixed(); known && loc.address()%4 == 0 || !known && s.state == 'x' {
+		if known := loc.frag.fixed(); known && loc.address()%tgt.codeAlign == 0 || !known && s.state == 'x' {
 			a.markIfGrows(n, limit)
 		} else if known && loc.address()%n != 0 && (limit == 0 || alignUp64(loc.address(), n)-loc.address() <= limit) {
 			// Zeros, then NOPs.
 			a.mark('d')
-			pad := min(-loc.address()&3, alignUp64(loc.address(), n)-loc.address())
+			pad := min(-loc.address()&(tgt.codeAlign-1), alignUp64(loc.address(), n)-loc.address())
 			a.fill(pad, nil)
 			if a.loc().address()%n != 0 {
 				a.mark('x')
@@ -731,71 +723,77 @@ func (s *asmSym) isLocalName() bool {
 type asmFixup struct {
 	loc   asmLoc
 	pos   asmPos
-	inst  *asmInst // an instruction, or
+	insn  asmInsn  // an instruction, or
+	at    int      // where that is in its statement
 	expr  *asmExpr // the value of
-	size  int      // bytes, or
+	size  int      // bytes, those of the instruction too, or
 	rtype uint32   // a relocation of this type on what follows, or
 	link  *asmLink // one of the C code
 	seq   int      // for macOS: of an instruction among the labels and instructions
 	got   bool     // for macOS: the value is the address of the symbol's entry in the table of addresses (@GOT)
+	// operator is that of the value of expr, as "plt" in f@plt.
+	operator string
 }
 
-// alignCode makes the current place one for an instruction, and the section
-// one of instructions. A file of assembly for macOS is the exception: LLVM
-// aligns there only what an alignment directive aligns, and an instruction
-// after one byte of data is at an odd address. known says that the address
-// of the place is.
-func (a *assembler) alignCode(known bool) {
+// beginCode says that instructions come next.
+func (a *assembler) beginCode() {
+	// Data before them may have left the place unaligned.
 	if a.mac != nil && a.mac.file {
+		a.mark('x')
+		a.sec.code = true
 		return
 	}
-	if a.sec.state == 'd' && (!known || a.loc().address()%4 != 0) {
-		a.align(4, 0, []byte{0})
-	}
-	a.sec.align = max(a.sec.align, 4)
-}
-
-// instruction places an instruction.
-func (a *assembler) instruction(inst asmInst) *asmError {
-	if err := a.beforeInstruction(inst); err != nil {
-		return err
-	}
-	word, pending := uint32(0), inst.pending()
-	if !pending {
-		var fix *asmReloc
-		var err *asmError
-		if word, fix, err = encodeAsm(inst); err != nil {
-			return err
+	if a.sec.state == 'd' {
+		if loc := a.loc(); !loc.frag.fixed() || loc.address()%tgt.codeAlign != 0 {
+			a.align(tgt.codeAlign, 0, []byte{0})
 		}
-		pending = fix != nil
-	} else if asmTable()[inst.name] == nil {
-		return asmErrorf(inst.pos, "unknown instruction '%s'", inst.name)
 	}
-	a.putInstruction(inst, word, pending)
-	return nil
-}
-
-// beforeInstruction makes the place ready for an instruction.
-func (a *assembler) beforeInstruction(inst asmInst) *asmError {
-	// Data before it may have left the place unaligned.
-	a.alignCode(a.loc().frag.fixed())
 	a.mark('x')
 	a.sec.code = true
-	if a.sec.typ == elf.SHT_NOBITS {
-		return asmErrorf(inst.pos, "an instruction in section '%s'", a.sec.name)
-	}
-	return nil
+	a.sec.align = max(a.sec.align, tgt.codeAlign)
 }
 
-// putInstruction puts the word of an instruction here. pending says that the
-// word is completed at the end, when its labels have their places.
-func (a *assembler) putInstruction(inst asmInst, word uint32, pending bool) {
-	if pending {
-		a.seq++
-		a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: a.at, inst: &inst, seq: a.seq})
+// instruction places the instruction that is at the place at of the statement.
+func (a *assembler) instruction(at int, insn asmInsn) *asmError {
+	a.beginCode()
+	if a.sec.typ == elf.SHT_NOBITS {
+		return asmErrorf(at, "an instruction in section '%s'", a.sec.name)
+	}
+	pending, err := insn.pending()
+	if err != nil {
+		return err
+	}
+	sizes := insn.sizes()
+	longest := sizes[len(sizes)-1]
+	if !pending {
+		for _, size := range sizes {
+			code, fixes, err := insn.encode(size)
+			if err != nil && size < longest {
+				continue
+			} else if err != nil {
+				return err
+			}
+			if len(fixes) == 0 {
+				a.noteLine()
+				a.emit(code)
+				return nil
+			}
+			break
+		}
 	}
 	a.noteLine()
-	a.emit(binary.LittleEndian.AppendUint32(nil, word))
+	a.seq++
+	f := &asmFixup{loc: a.loc(), pos: a.at, insn: insn, at: at, size: longest, seq: a.seq}
+	a.fixups = append(a.fixups, f)
+	if len(sizes) == 1 || a.statements > 0 {
+		// The function around an asm statement has to know how long that is.
+		a.emit(make([]byte, longest))
+		return nil
+	}
+	f.size = sizes[0]
+	f.loc.frag.tail = &asmTail{kind: asmTailInsn, pos: a.at, insn: f, size: uint64(f.size)}
+	a.sec.sub.frags = append(a.sec.sub.frags, &asmFrag{sec: a.sec})
+	return nil
 }
 
 // data puts the value of an expression into size bytes.
@@ -807,6 +805,13 @@ func (a *assembler) data(at int, e *asmExpr, size int) {
 		return
 	}
 	a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: asmPos{a.at.src, a.at.off + at}, expr: e, size: size})
+	a.emit(make([]byte, size))
+}
+
+// dataOperated puts a value with an operator, which is a relocation in any case.
+func (a *assembler) dataOperated(at int, e *asmExpr, operator string, size int) {
+	a.mark('d')
+	a.fixups = append(a.fixups, &asmFixup{loc: a.loc(), pos: asmPos{a.at.src, a.at.off + at}, expr: e, size: size, operator: operator})
 	a.emit(make([]byte, size))
 }
 
@@ -917,7 +922,9 @@ func (a *assembler) orderFrags() {
 }
 
 // layout settles the addresses. The sizes depend on addresses and these on the
-// sizes before them, so it goes on until nothing changes.
+// sizes before them, so it goes on until nothing changes. An instruction with
+// more than one size begins with the shortest, and gets a longer one when the
+// others have settled and it does not reach. It never gets shorter again.
 func (a *assembler) layout() {
 	for _, sec := range a.sections {
 		for _, sub := range sec.subs {
@@ -955,6 +962,10 @@ func (a *assembler) layout() {
 			}
 			sec.size = at
 		}
+		if !changed && a.lengthen() {
+			round = 0
+			continue
+		}
 		if !changed || round > 200 {
 			a.diags = append(a.diags, bad...)
 			if changed {
@@ -963,6 +974,49 @@ func (a *assembler) layout() {
 			return
 		}
 	}
+}
+
+// lengthen gives the instructions that do not reach with the size that they have
+// the next one that does, and reports whether there were any.
+func (a *assembler) lengthen() bool {
+	longer := false
+	for _, sec := range a.sections {
+		for _, sub := range sec.subs {
+			for _, f := range sub.frags {
+				if f.tail == nil || f.tail.kind != asmTailInsn {
+					continue
+				}
+				insn := f.tail.insn
+				for _, size := range insn.insn.sizes() {
+					if size <= insn.size {
+						continue
+					}
+					if insn.reaches() {
+						break
+					}
+					insn.size, longer = size, true
+				}
+			}
+		}
+	}
+	return longer
+}
+
+// reaches reports whether the assembler can complete the instruction with the
+// size that it has: a relocation that stays in the object needs the longest. An
+// operand without a value is an error in every size, which complete reports.
+func (f *asmFixup) reaches() bool {
+	if f.insn.resolve() != nil {
+		return true
+	}
+	code, fixes, err := f.insn.encode(f.size)
+	if err != nil {
+		return false
+	}
+	return !slices.ContainsFunc(fixes, func(r asmFix) bool {
+		place, sym, n, near := r.near(tgt.link.classify(r.rtype), f.loc.frag.sec, f.loc.address()+uint64(r.off))
+		return !near || r.apply(code, place, sym, n) != nil
+	})
 }
 
 // complete does what a fixup asks for.
@@ -980,26 +1034,26 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 		sec.out.relas = append(sec.out.relas, r)
 		return nil
 	}
-	if f.inst != nil {
-		if err := f.inst.resolve(); err != nil {
+	if f.insn != nil {
+		if err := f.insn.resolve(); err != nil {
 			return err
 		}
-		word, fix, err := encodeAsm(*f.inst)
+		code, fixes, err := f.insn.encode(f.size)
 		if err != nil {
 			return err
 		}
-		if fix != nil {
+		for _, fix := range fixes {
 			if a.mac != nil {
-				word, err = a.relocateMac(f, word, fix)
+				err = a.applyMac(f, code, fix)
 			} else {
-				word, err = a.relocate(sec, at, word, fix)
+				err = a.relocate(sec, at, code, fix)
 			}
 			if err != nil {
-				err.pos += f.inst.pos
+				err.pos += f.at
 				return err
 			}
 		}
-		binary.LittleEndian.PutUint32(sec.out.data[at:], word)
+		copy(sec.out.data[at:], code)
 		return nil
 	}
 	if a.mac != nil {
@@ -1010,115 +1064,131 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 		return asmErrorf(0, "%s", f.expr.problem())
 	}
 	if f.rtype != 0 {
-		_, err := a.relocate(sec, at, 0, &asmReloc{typ: f.rtype, val: v})
-		return err
+		return a.relocateData(sec, at, f.rtype, v)
 	}
-	if v.isNumber() {
+	if v.isNumber() && f.operator == "" {
 		copy(sec.out.data[at:], a.integer(v.n, f.size))
 		return nil
 	}
-	types := map[int]uint32{2: elfR(elf.R_AARCH64_ABS16), 4: elfR(elf.R_AARCH64_ABS32), 8: elfR(elf.R_AARCH64_ABS64)}
-	if v.sub != nil {
+	pcrel := v.sub != nil
+	if pcrel {
 		loc, n, ok := v.sub.place()
 		if !ok || loc.frag.sec != sec || v.add == nil {
 			return asmErrorf(0, "the value of '%s' cannot be a relocation", f.expr)
 		}
-		types = map[int]uint32{2: elfR(elf.R_AARCH64_PREL16), 4: elfR(elf.R_AARCH64_PREL32), 8: elfR(elf.R_AARCH64_PREL64)}
 		v = asmValue{add: v.add, n: v.n + int64(at-loc.address()) - n}
 	}
-	if types[f.size] == 0 {
+	var dst []byte
+	if sec.out.data != nil {
+		dst = sec.out.data[at : at+uint64(f.size)]
+	}
+	if f.operator != "" {
+		typ, ok := tgt.syntax.operator(f.operator, f.size, pcrel)
+		if !ok || v.add == nil {
+			return asmErrorf(0, "there is no relocation for the value of '%s' with '@%s' in %d bytes", f.expr, f.operator, f.size)
+		}
+		// One that the assembler applies itself has its effect here.
+		return a.relocate(sec, at, dst, asmFix{rtype: typ, val: v})
+	}
+	typ, ok := tgt.asm.dataReloc(f.size, pcrel)
+	if !ok {
 		return asmErrorf(0, "there is no relocation for the value of '%s' in %d bytes", f.expr, f.size)
 	}
-	_, err := a.relocate(sec, at, 0, &asmReloc{typ: types[f.size], val: v})
-	return err
+	return a.relocate(sec, at, dst, asmFix{rtype: typ, val: v})
 }
 
-func elfR(r elf.R_AARCH64) uint32 { return uint32(r) }
-
-// asmReloc is the relocation that an operand asks for.
-type asmReloc struct {
-	typ uint32
-	val asmValue
-	rel string // the operator that asked, "" if none did
+// relocateData is relocate for a relocation that no instruction has asked for.
+// What the assembler applies itself, which is one of those of instructions, has
+// no effect on the bytes there.
+func (a *assembler) relocateData(sec *asmSection, at uint64, rtype uint32, v asmValue) *asmError {
+	return a.relocate(sec, at, nil, asmFix{rtype: rtype, val: v})
 }
 
-// withoutSymbol does what a relocation comes to for both systems when its
-// value is of no one symbol: a difference of two is an error, and a number
-// where a distance is expected is the distance, not an address, as with as.
-// done is false if the relocation is still to be made.
-func (r *asmReloc) withoutSymbol(word uint32) (out uint32, done bool, err *asmError) {
-	switch {
-	case r.val.sub != nil:
-		return word, true, asmErrorf(0, "the difference of two symbols cannot be a relocation")
-	case r.val.add != nil || !asmPCRelative(r.typ):
-		return word, false, nil
+// relocate applies a relocation to code, which is at the address at, if the
+// distance is known here, or puts it into the object.
+func (a *assembler) relocate(sec *asmSection, at uint64, code []byte, r asmFix) *asmError {
+	if r.val.sub != nil {
+		return asmErrorf(0, "the difference of two symbols cannot be a relocation")
 	}
-	word, bad := relocInsn(word, r.typ, 0, uint64(r.val.n))
-	if bad != nil {
-		return word, true, asmErrorf(0, "%s", bad)
+	at += uint64(r.off)
+	info := tgt.link.classify(r.rtype)
+	place, sym, addend, near := r.near(info, sec, at) // before the symbol counts as used
+	if near && code == nil {
+		code = make([]byte, info.size)
 	}
-	return word, true, nil
-}
-
-// relocate applies a relocation to the instruction word at the address at, if
-// the distance is known here, or puts it into the object.
-func (a *assembler) relocate(sec *asmSection, at uint64, word uint32, r *asmReloc) (uint32, *asmError) {
-	if word, done, err := r.withoutSymbol(word); done {
-		return word, err
-	}
-	relative := asmPCRelative(r.typ)
 	if r.val.add == nil {
-		sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, addend: r.val.n})
-		return word, nil
+		if near {
+			return r.apply(code, place, sym, addend)
+		}
+		sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.rtype, addend: r.val.n})
+		return nil
 	}
-	s, n := r.val.add, r.val.n
-	if asmTLSReloc(r.typ) && r.typ != elfR(elf.R_AARCH64_TLSDESC_CALL) {
-		if b, _ := s.base(); b.typ == elf.STT_NOTYPE {
+	if info.thread && !info.mark {
+		if b, _ := r.val.add.base(); b.typ == elf.STT_NOTYPE {
 			b.typ = elf.STT_TLS
 		}
 	}
-	local := s.binding() == elf.STB_LOCAL
-	if b, _ := s.base(); local || s.weakref != nil || b.kind == asmUndefined {
-		b, d := s.base()
-		s, n = b, n+d
-	}
+	s, n, local := r.val.target()
 	if s.weakref != nil {
 		s = s.weakref
 	} else {
 		s.strong = true
 	}
+	if near {
+		return r.apply(code, place, sym, addend)
+	}
 	if s.kind == asmLabelSym && local {
 		to := s.loc.frag.sec
-		if relative && to == sec && s.typ != elf.STT_GNU_IFUNC {
-			word, err := relocInsn(word, r.typ, at, s.loc.address()+uint64(n))
-			if err != nil {
-				return word, asmErrorf(0, "%s", err)
-			}
-			return word, nil
-		}
-		if to.flags&elf.SHF_TLS == 0 && !asmTLSReloc(r.typ) && (to.flags&elf.SHF_MERGE == 0 || n == 0 || s.begins) && s.typ != elf.STT_GNU_IFUNC {
-			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, section: to.out, addend: n + int64(s.loc.address())})
-			return word, nil
+		if to.flags&elf.SHF_TLS == 0 && !info.thread && !info.slotAddend && (to.flags&elf.SHF_MERGE == 0 || n == 0 || s.begins) && s.typ != elf.STT_GNU_IFUNC {
+			sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.rtype, section: to.out, addend: n + int64(s.loc.address())})
+			return nil
 		}
 	}
 	if s.kind == asmUndefined && s.anon {
-		return word, asmErrorf(0, "there is no label '%s' after this", strings.TrimSuffix(s.called, "f"))
+		return asmErrorf(0, "there is no label '%s' after this", strings.TrimSuffix(s.called, "f"))
 	}
-	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.typ, sym: s.object(), addend: n})
-	return word, nil
+	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: r.rtype, sym: s.object(), addend: n})
+	return nil
 }
 
-// asmPCRelative reports whether the assembler can apply a relocation to a place
-// in the same section: the field is a distance that no page is counted in.
-func asmPCRelative(typ uint32) bool {
-	switch typ {
-	case rAArch64Call26, rAArch64Jump26, rAArch64CondBr19, rAArch64TstBr14, rAArch64LdPrelLo19, rAArch64AdrPrelLo21:
-		return true
+// near reports whether the assembler applies the relocation, whose field is at
+// the address at of sec, itself: then what linkArch.apply wants for it.
+func (r asmFix) near(info relocInfo, sec *asmSection, at uint64) (place, sym uint64, addend int64, ok bool) {
+	if r.val.sub != nil || !info.near {
+		return 0, 0, 0, false
 	}
-	return false
+	if r.val.add == nil {
+		return 0, 0, r.val.n, !tgt.syntax.absolute // the number is the distance
+	}
+	s, n, local := r.val.target()
+	if s.weakref != nil {
+		s = s.weakref
+	}
+	if s.kind != asmLabelSym || !local || s.loc.frag.sec != sec || s.typ == elf.STT_GNU_IFUNC {
+		return 0, 0, 0, false
+	}
+	return at, s.loc.address(), n, true
 }
 
-func asmTLSReloc(typ uint32) bool { return typ >= 512 && typ <= 573 }
+func (r asmFix) apply(code []byte, place, sym uint64, addend int64) *asmError {
+	if err := tgt.link.apply(code, uint64(r.off), relocUse{rtype: r.rtype, addend: addend}, place, sym); err != nil {
+		return asmErrorf(0, "%s", err)
+	}
+	return nil
+}
+
+// target returns the symbol that a relocation with the value v names, and the
+// distance from it. One that stands for a place here, or for a symbol of
+// another file, is replaced by that. local says that nothing outside of the
+// file can take its place.
+func (v asmValue) target() (s *asmSym, n int64, local bool) {
+	s, n = v.add, v.n
+	local = s.binding() == elf.STB_LOCAL
+	if b, d := s.base(); local || s.weakref != nil || b.kind == asmUndefined {
+		s, n = b, n+d
+	}
+	return s, n, local
+}
 
 // ── the object ──────────────────────────────────────────────────────────────
 
@@ -1173,8 +1243,8 @@ func (a *assembler) addTo(l *relLinker) {
 			}
 			g.members = append(g.members, sec.out)
 		}
-		if !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 || a.mac != nil {
-			continue // an object file of macOS does not mark data in code so
+		if a.mac != nil || !tgt.mapping || !sec.code && sec.flags&elf.SHF_EXECINSTR == 0 {
+			continue
 		}
 		if a.unit {
 			// The C code came last, but the statements are in it.

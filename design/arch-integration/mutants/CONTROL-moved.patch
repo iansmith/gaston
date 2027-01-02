@@ -1,0 +1,13 @@
+--- a/arm64.go
++++ b/arm64.go
+@@ -22,6 +22,10 @@
+ // Built-in I/O: gaston_input() and gaston_output(int64) must be provided
+ //               by the linking Go package (see runtime interface comment below).
+ package main
++
++// A comment
++// moves the code,
++// and nothing else.
+ 
+ import (
+ 	"fmt"

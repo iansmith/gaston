@@ -1,0 +1,10 @@
+--- a/pic.go
++++ b/pic.go
+@@ -302,5 +302,5 @@
+ 	cb.tlsRefs = append(cb.tlsRefs, tlsRef{len(cb.instrs), name, tlsInitialExec})
+ 	cb.emit(encADRP(regX9, 0))
+ 	cb.emit(encLDRuoff(regX9, regX9, 0))
+-	cb.emit(encADDreg(regX9, regX9, regX17))
+-}
++	cb.emit(encADDreg(regX9, regX17, regX9))
++}

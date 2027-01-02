@@ -70,7 +70,7 @@ func (a asmArgs) operator(op asmOpnd, pick func(r *asmRelocOp) uint32) *asmReloc
 	if typ == 0 {
 		encFail("'%s' cannot stand here", asmRelName(op.rel))
 	}
-	*a.fix = asmReloc{typ, op.val, op.rel}
+	*a.fix = asmFix{rtype: typ, val: op.val, operator: op.rel}
 	return r
 }
 
@@ -84,5 +84,5 @@ func (a asmArgs) target(i int, typ uint32) {
 	if op.expr == nil {
 		val = asmValue{n: op.imm}
 	}
-	*a.fix = asmReloc{typ, val, ""}
+	*a.fix = asmFix{rtype: typ, val: val}
 }

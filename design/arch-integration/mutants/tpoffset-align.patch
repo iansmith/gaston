@@ -1,0 +1,11 @@
+--- a/tls.go
++++ b/tls.go
+@@ -176,7 +176,7 @@
+ // as aligned as the segment. musl's static_init_tls computes the same from the
+ // program header (main_tls.offset).
+ func tpOffset(vaddr, align uint64) uint64 {
+-	return tcbSize + (vaddr-tcbSize)&(align-1)
++	return tcbSize + 0*(vaddr+align)
+ }
+ 
+ // patchTPRel fills in an ADD with half of offset, the distance of a symbol from

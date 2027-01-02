@@ -175,8 +175,8 @@ func (fn *IRFunc) insertQuads(at int, code ...Quad) {
 	}
 }
 
-// codeFunc is a function in the code of a codeBuilder; places are numbers of
-// instructions.
+// codeFunc is a function in the code of a section, in which the places are in
+// bytes. The code generator of the target says it (codeResult).
 type codeFunc struct {
 	fn         *IRFunc
 	start, end int
@@ -188,53 +188,6 @@ type codeLine struct {
 	at int
 	linePos
 	body bool // where a debugger stops for the function: the prologue has ended
-}
-
-// startLines begins the lines of fn, whose prologue has just been generated.
-func (g *elfGen) startLines(fn *IRFunc) {
-	g.nextLine = 0
-	if fn.Debug == nil {
-		return
-	}
-	g.made.lines = append(g.made.lines, codeLine{at: g.made.start, linePos: fn.Debug.decl})
-	if fn.Debug.entry == 0 {
-		g.startBody()
-	}
-}
-
-// startBody notes that a debugger stops here for the function.
-func (g *elfGen) startBody() {
-	g.made.lines = append(g.made.lines, codeLine{at: len(g.cb.instrs), linePos: g.fn.Debug.decl, body: true})
-}
-
-// lineBefore notes the source line of the quad i, whose code comes next. Of
-// two lines at one place the second stands: no code is of the first.
-func (g *elfGen) lineBefore(i int) {
-	if i > 0 && i == g.fn.Debug.entry {
-		g.startBody()
-	}
-	lines := g.fn.Debug.lines
-	for ; g.nextLine < len(lines) && lines[g.nextLine].quad <= i; g.nextLine++ {
-		at, pos := len(g.cb.instrs), lines[g.nextLine].linePos
-		if last := &g.made.lines[len(g.made.lines)-1]; last.at == at {
-			last.linePos = pos
-		} else {
-			g.made.lines = append(g.made.lines, codeLine{at: at, linePos: pos})
-		}
-	}
-}
-
-// lineOfEnd puts the epilogue that comes next on the line of the closing brace,
-// as gcc does: a debugger that stops there shows the variables at the end of
-// the function. What the line of a return has no code for keeps its place.
-func (g *elfGen) lineOfEnd() {
-	d := g.fn.Debug
-	if d == nil || d.end.line == 0 {
-		return
-	}
-	if at, last := len(g.cb.instrs), g.made.lines[len(g.made.lines)-1]; last.at != at && last.linePos != d.end {
-		g.made.lines = append(g.made.lines, codeLine{at: at, linePos: d.end})
-	}
 }
 
 // originalName is the file that the debug information is of: for the output of
@@ -279,4 +232,90 @@ func (g *irGen) newFuncDebug(n *Node) *funcDebug {
 	body := &debugBlock{}
 	return &funcDebug{name: writtenName(n.Name), made: made, decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace),
 		typ: n.Fn, body: body, open: []*debugBlock{body}}
+}
+
+// startLines begins the lines of f, whose prologue has just been generated at
+// byte offset at.
+func (d *funcDebug) startLines(f *codeFunc, at int) {
+	if d == nil {
+		return
+	}
+	f.lines = append(f.lines, codeLine{at: f.start, linePos: d.decl})
+	if d.entry == 0 {
+		d.startBody(f, at)
+	}
+}
+
+// startBody notes that a debugger stops at byte offset at for the function.
+func (d *funcDebug) startBody(f *codeFunc, at int) {
+	f.lines = append(f.lines, codeLine{at: at, linePos: d.decl, body: true})
+}
+
+// lineBefore notes the source line of quad i, whose code begins at byte offset
+// at. Of two lines at one place the second stands: no code is of the first.
+func (d *funcDebug) lineBefore(f *codeFunc, next *int, i, at int) {
+	if i > 0 && i == d.entry {
+		d.startBody(f, at)
+	}
+	lines := d.lines
+	for ; *next < len(lines) && lines[*next].quad <= i; *next++ {
+		pos := lines[*next].linePos
+		if last := &f.lines[len(f.lines)-1]; last.at == at {
+			last.linePos = pos
+		} else {
+			f.lines = append(f.lines, codeLine{at: at, linePos: pos})
+		}
+	}
+}
+
+// lineOfEnd puts the epilogue at byte offset at on the line of the closing
+// brace, as gcc does: a debugger that stops there shows the variables at the
+// end of the function. What the line of a return has no code for keeps its
+// place.
+func (d *funcDebug) lineOfEnd(f *codeFunc, at int) {
+	if d == nil || d.end.line == 0 {
+		return
+	}
+	if last := f.lines[len(f.lines)-1]; last.at != at && last.linePos != d.end {
+		f.lines = append(f.lines, codeLine{at: at, linePos: d.end})
+	}
+}
+
+// placeVars records where the variables of fn are in fr, given the byte offset
+// of each quad, the end of the function, and base (the byte offset of the frame
+// base relative to the start of fr: 0 on bottom-of-frame targets like arm64,
+// -fr.frameSize on top-of-frame targets).
+func (d *funcDebug) placeVars(fn *IRFunc, fr *frame, quadAt []int, end, base int) {
+	if d == nil {
+		return
+	}
+	at := func(quad int) int {
+		if quad < len(quadAt) {
+			return quadAt[quad]
+		}
+		return end
+	}
+	place := func(v *debugVar) {
+		if off, ok := fr.offsets[v.made]; ok {
+			v.off, v.placed = off+base, true
+		}
+	}
+	for _, p := range d.params {
+		place(p)
+	}
+	d.body.each(func(b *debugBlock) {
+		b.start, b.end = at(b.from), at(b.to)
+		for _, v := range b.vars {
+			place(v) // one with static storage has no place here
+		}
+	})
+	d.sizes = map[string]int{}
+	for i := range fn.Locals {
+		if name := fn.Locals[i].Name; strings.HasPrefix(name, sizeVarPrefix) {
+			d.sizes[name] = fr.offsets[name] + base
+		}
+	}
+	if off, ok := fr.offsets[nestChain]; ok {
+		d.chain, d.chained = off+base, true
+	}
 }

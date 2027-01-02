@@ -7,6 +7,7 @@
 package main
 
 import (
+	"debug/elf"
 	"math"
 	"slices"
 	"strconv"
@@ -19,8 +20,9 @@ type dataChunk struct {
 	data    []byte
 	size    uint64
 	align   uint64
-	tls     bool // part of the TLS segment (tls.go), not of an output section
-	zero    bool // occupies no file space: data is empty
+	typ     elf.SectionType // if it is one of the machine
+	tls     bool            // part of the TLS segment (tls.go), not of an output section
+	zero    bool            // occupies no file space: data is empty
 	relas   []lnkRela
 	off     uint64 // byte offset within the merged data, set by layoutChunks
 
@@ -32,6 +34,17 @@ type dataChunk struct {
 	// the offset within it. relro says that the loader writes addresses to it.
 	out   *outSection
 	relro bool
+}
+
+// machineSection reports whether a section type is one of the machine
+// (target.sectionTypes), whose sections are like those of SHT_PROGBITS.
+func machineSection(typ elf.SectionType) bool {
+	for _, t := range tgt.sectionTypes {
+		if t == typ {
+			return true
+		}
+	}
+	return false
 }
 
 // merged returns the bytes that hold the chunk, the read-only data or the
@@ -188,14 +201,3 @@ func isCIdent(name string) bool {
 
 // alignUp64 rounds v up to a multiple of align, a power of two.
 func alignUp64(v, align uint64) uint64 { return (v + align - 1) &^ (align - 1) }
-
-// padText extends code to a multiple of align bytes with NOPs.
-func padText(text []byte, align uint64) []byte {
-	for len(text)%4 != 0 {
-		text = append(text, 0)
-	}
-	for uint64(len(text))%align != 0 {
-		text = append(text, 0x1f, 0x20, 0x03, 0xd5)
-	}
-	return text
-}

@@ -21,20 +21,30 @@ func isSysroot(dir string) bool {
 		fileExists(filepath.Join(dir, muslsrc.SysrootInclude, "stdio.h"))
 }
 
-// findSysroot returns the sysroot: that of --sysroot, else that of
+// findSysroot returns the sysroot for the target: that of --sysroot, else that of
 // $GASTON_SYSROOT, else one beside the executable, as build/musl-sysroot is
 // beside build/gaston, or where an installed gaston keeps it. looked says where
 // it was looked for, for when there is none. One that is named and is not
-// there is not replaced by another.
+// there, or is for another machine, is not replaced by another.
 func findSysroot(option string) (dir string, looked []string) {
+	port := tgt.front.libc()
+	if port == nil {
+		return "", nil
+	}
 	for _, named := range []struct{ dir, by string }{{option, "--sysroot"}, {os.Getenv(sysrootEnv), "$" + sysrootEnv}} {
 		if named.dir == "" {
 			continue
 		}
-		if isSysroot(named.dir) {
+		own, arch := port.Owns(named.dir)
+		switch {
+		case !isSysroot(named.dir):
+			return "", []string{fmt.Sprintf("%s (of %s)", named.dir, named.by)}
+		case own:
 			return named.dir, nil
+		case arch == "":
+			arch = "a machine that it does not name"
 		}
-		return "", []string{fmt.Sprintf("%s (of %s)", named.dir, named.by)}
+		return "", []string{fmt.Sprintf("%s (of %s), which is for %s", named.dir, named.by, arch)}
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -45,10 +55,10 @@ func findSysroot(option string) (dir string, looked []string) {
 	}
 	bin := filepath.Dir(exe)
 	for _, dir := range []string{
-		filepath.Join(bin, "musl-sysroot"),
-		filepath.Join(filepath.Dir(bin), "lib", "gaston", "musl-sysroot"),
+		filepath.Join(bin, port.SysrootName()),
+		filepath.Join(filepath.Dir(bin), "lib", "gaston", port.SysrootName()),
 	} {
-		if isSysroot(dir) {
+		if own, _ := port.Owns(dir); own && isSysroot(dir) {
 			return dir, nil
 		}
 		looked = append(looked, dir)
@@ -78,7 +88,7 @@ func (o *options) linking() bool {
 }
 
 // useSysroot says what -musl adds to the command, and sets what it implies:
-// -nostdinc and the long double of 128 bits (quad.go), which the library is built
+// -nostdinc and the long double of the target, of 128 bits (quad.go), which the library is built
 // with; -mlong-double-64 is an option still. A command
 // that names everything it needs, or needs no hosted library, does without a
 // sysroot.
@@ -98,16 +108,20 @@ func (o *options) useSysroot() (muslAdditions, error) {
 	wantCRT := linking && !o.noStdLib && !o.noStartFiles && !given(crtNames)
 	wantLibc := linking && !o.noStdLib && !o.noDefaultLibs && !given(libcNames)
 
-	useQuad = true // with or without a sysroot
+	useQuad = tgt.facts.quad // with or without a sysroot
 	dir, looked := findSysroot(o.sysroot)
 	if dir == "" {
 		// A command for a program or object that stands on its own, with
 		// -nostdlib, -nostartfiles or -ffreestanding, goes on without one:
 		// what it does take from a library the link will miss.
 		if wantCRT || wantIncludes && !o.noStdLib && !o.noStartFiles && !o.freestanding {
+			port := tgt.front.libc()
+			if port == nil {
+				return add, fmt.Errorf("-musl: gaston has no musl for the target %s", tgt.name)
+			}
 			return add, fmt.Errorf("-musl: no sysroot found; looked in %s. Make one with "+
-				"'go run ./cmd/muslbuild -install build/musl-sysroot', or name it with --sysroot or $%s",
-				strings.Join(looked, " and "), sysrootEnv)
+				"'go run ./cmd/muslbuild -install build/%s', or name it with --sysroot or $%s",
+				strings.Join(looked, " and "), port.SysrootName(), sysrootEnv)
 		}
 		return add, o.planLink(&add, false, false)
 	}

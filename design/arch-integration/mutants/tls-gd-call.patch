@@ -1,0 +1,11 @@
+--- a/pic.go
++++ b/pic.go
+@@ -245,7 +245,7 @@
+ func (ref tlsRef) relocs() []codeReloc {
+ 	switch ref.model {
+ 	case tlsGlobalDynamic:
+-		return []codeReloc{{0, rAArch64TLSDescAdrPage21}, {1, rAArch64TLSDescLd64Lo12}, {2, rAArch64TLSDescAddLo12}, {3, rAArch64TLSDescCall}}
++		return []codeReloc{{0, rAArch64TLSDescAdrPage21}, {1, rAArch64TLSDescLd64Lo12}, {2, rAArch64TLSDescAddLo12}}
+ 	case tlsInitialExec:
+ 		return []codeReloc{{0, rAArch64TLSIEAdrPage21}, {1, rAArch64TLSIELd64Lo12NC}}
+ 	}

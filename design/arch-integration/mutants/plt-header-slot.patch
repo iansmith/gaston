@@ -1,0 +1,11 @@
+--- a/dynout.go
++++ b/dynout.go
+@@ -1023,7 +1023,7 @@
+ 		}
+ 		return nil
+ 	}
+-	if err := set(1, l.gotPlt.addr+16); err != nil {
++	if err := set(1, l.gotPlt.addr+8); err != nil {
+ 		return err
+ 	}
+ 	rela := l.byName[".rela.plt"]

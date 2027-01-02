@@ -266,7 +266,7 @@ func TestClearCacheSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		var names []string
-		for _, p := range selectCachePrims([]*objFile{obj}) {
+		for _, p := range selectHelpers([]*objFile{obj}).routines {
 			names = append(names, p.name)
 		}
 		if got := strings.Join(names, " "); got != tt.routines {

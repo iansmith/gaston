@@ -1561,6 +1561,11 @@ func (l *lexer) defineStruct(isUnion bool, tag string, attrs declAttrs, members 
 	def := &Node{Pos: l.tokPos, Kind: KindStructDef, Name: tag, Children: members,
 		IsUnion: isUnion, IsPacked: attrs.packed, Align: attrs.align, Pack: l.packClosed,
 		MSStruct: l.msClosed || attrs.msStruct()}
+	for _, a := range attrs.said {
+		if a.kind == attrOwn {
+			def.Own = a.own.keep(def.Own, attrOnStruct)
+		}
+	}
 	for _, m := range members {
 		l.pending = append(l.pending, m.Children...)
 		m.Children = nil

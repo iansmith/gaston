@@ -1,0 +1,60 @@
+.reloc 0, R_AARCH64_ABS64, sym + 8; .quad 0
+.reloc 4, R_AARCH64_CALL26, f; nop; nop; .reloc ., R_AARCH64_NONE
+.reloc 0, R_AARCH64_NOSUCH, sym; nop
+.reloc 0, BFD_RELOC_64, sym; .quad 0
+.tlsdesccall t; blr x1; .tlsdescldr t; ldr x1, [x0]; .tlsdescadd t; add x0, x0, #0
+.line 70; nosuch x0; .line 7; bork
+.file 1 "a.c"; .loc 1 5 3; nop; .loc 1 6; ret
+.file "x.c"; nosuch
+.string32 "ab"; .string64 "a"
+.data; .byte 1; .even; .byte 2; .balignw 4, 0x1234; .p2alignl 3, 0x11223344; .balignl 16, 5
+.title "x"; .sbttl "y"; .list; .nolist; .eject; .psize 60; .noaltmacro; .extern z; nop
+.altmacro
+.vtable_entry a, b
+.symver a, a@@V
+.abort
+.text; .byte 1; .balign 4; nop; .balign 32; ret; .byte 1, 2, 3; .p2align 3; nop
+.text; .byte 1; .balign 2; .byte 1; .balign 16; nop
+.text; nop; .balign 64; .byte 7; .balign 8; .word 1; .balign 16; ret
+f: .cfi_startproc; .cfi_val_offset 30, -8; .cfi_b_key_frame; nop; .cfi_endproc
+f: .cfi_startproc; .cfi_def_cfa x9, 32; .cfi_offset q8, -16; .cfi_offset w19, -24; .cfi_register x30, x9; nop; .cfi_def_cfa wsp, 8; .cfi_offset b0, 0; nop; .cfi_endproc
+f: .cfi_startproc; nop; .cfi_def_cfa_offset 16; .zero 1000; .cfi_offset 19, -4096; .cfi_offset 30, 3; ret; .cfi_endproc; .section .text.x,"ax"; g: .cfi_startproc; nop; .cfi_endproc
+.cfi_startproc; .cfi_offset x99, 8; .cfi_endproc
+.cfi_startproc; .cfi_offset foo, 8; .cfi_endproc
+.include "inc.s"; .byte 2
+.include "none.s"
+.incbin "inc.s"; .incbin "inc.s", 1; .incbin "inc.s", 1, 2
+.incbin "none.s"
+.quad sym, sym + 8, sym - .; .word sym, sym - ., sym - . + 4; .hword sym, sym - .; .byte 1
+.byte sym
+.byte sym - .
+.octa sym
+.quad sym@PLT
+.text; .word sym - .; .quad sym; .balign 4; bl sym
+.text; b.eq .+0x200000
+.text; tbz x0, #1, .+0x10000
+.text; b .+0x10000000
+.text; adr x0, .+0x200000; ldr x0, .+0x200000
+.text; b sym+2; bl sym - 4; b.lo sym; cbz w3, sym+8; tbnz w4, #31, sym-8; adr x9, sym+1; adrp x9, sym+0x12345; ldr w3, sym+4; ldr d3, sym; ldrsw x3, sym
+ldr x0, =sym; ldr x1, =0x1122334455667788; ldr w2, =0x11223344; ldr q3, =0x112233445566778899aabbccddeeff00; ldr d4, =0x1122334455667788; ldr s5, =0x3f800000; ldr x6, =sym+16; ret
+ldr x0, =0x1111111111111111; .section .text.b,"ax"; ldr x0, =0x2222222222222222; .ltorg; .text; nop
+.arch armv8-a+crc; crc32b w0, w1, w2; .cpu generic+crypto; aese v0.16b, v1.16b; .arch armv8.2-a+sm4; .arch_extension sve
+.arch armv9-a+foo
+.inst 0x12345678, 1 + 2; .inst sym
+.inst 0x1ffffffff
+.word 0x12345678; .hword 0x1234; .quad 0x1122334455667788; .octa 0x112233445566778899aabbccddeeff00; .uleb128 624485; .sleb128 -123456; .float 1.5; .double 1.5; .float16 1.5
+.weak w; .hidden h; .protected p; .internal i; .globl w, h, p, i; w: h: p: i: ret; .type w, %function; .size w, 4; .variant_pcs w
+.section .note.GNU-stack,"",%progbits; .text; nop
+.section .note.GNU-stack,"x",%progbits; .text; nop
+.section .note.gnu.property,"a"; .align 3; .word 4, 16, 5; .asciz "GNU"; .word 0xc0000000, 4, 3, 0
+.section .text.f,"axG",%progbits,f,comdat; .globl f; f: ret; .section .rodata.str1.8,"aMS",%progbits,1; .asciz "abc"
+.irp r, x0, x1, x30, xzr; .irp s, x2, sp; add \r, \s, #1; .endr; .endr
+.irpc n, 0123456789; stp x\n, x3\()\n, [sp, #-16]!; .endr
+.irpc n, 0123456789; stp x\n, x2\n, [sp, #-16]!; .endr
+f: .cfi_startproc; .cfi_return_column 17; nop; .cfi_endproc
+.text; nop; .byte 1; .balign 16; nop
+.text; nop; .byte 1, 2; .balign 16; nop; .byte 1, 2, 3; .p2align 4; nop
+.text; .byte 1; .balign 2; .byte 1, 2; .p2align 3; .byte 5
+.section .text.x,"ax"; .byte 1; .balign 32, , 40; nop; .byte 1; .balign 32, , 2; nop; .byte 9; .balign 8, 7
+.text; 1: nop; .uleb128 2f - 1b; .balign 16; 2: nop; .byte 1; .balign 16; nop
+.text; 1: nop; .uleb128 2f - 1b; .byte 1, 2; .p2align 5; 2: nop; .uleb128 3f - 1b; .zero 200; .balign 8; 3: ret

@@ -1,26 +1,31 @@
 // arm64.go — Plan 9 ARM64 code generator for gaston.
 //
 // Calling convention: AAPCS64 (Linux ARM64 ABI)
-//   Arguments:    R0–R7 (first 8 integers or pointers)
-//   Return value: R0
-//   Callee-saves: R19–R28, R29 (FP), R30 (LR)
-//   Caller-saved: R0–R17 (we only use R0–R2 as scratch)
-//   SP must be 16-byte aligned at every BL instruction.
+//
+//	Arguments:    R0–R7 (first 8 integers or pointers)
+//	Return value: R0
+//	Callee-saves: R19–R28, R29 (FP), R30 (LR)
+//	Caller-saved: R0–R17 (we only use R0–R2 as scratch)
+//	SP must be 16-byte aligned at every BL instruction.
 //
 // Stack frame layout (AAPCS64 frame record at bottom):
-//   RSP+0          saved R29 (FP) — frame record low word
-//   RSP+8          saved R30 (LR) — frame record high word
-//   R29 = RSP      (frame pointer points at frame record)
-//   RSP+16 ..      params (8 bytes each, even array params which are pointers)
-//   RSP+16+8*np .. local scalars (8 bytes each)
-//                  local arrays (size*8 bytes each, contiguous)
-//   ...            temporaries (8 bytes each)
-//   Frame padded to 16-byte alignment.
+//
+//	RSP+0          saved R29 (FP) — frame record low word
+//	RSP+8          saved R30 (LR) — frame record high word
+//	R29 = RSP      (frame pointer points at frame record)
+//	RSP+16 ..      params (8 bytes each, even array params which are pointers)
+//	RSP+16+8*np .. local scalars (8 bytes each)
+//	               local arrays (size*8 bytes each, contiguous)
+//	...            temporaries (8 bytes each)
+//	Frame padded to 16-byte alignment.
 //
 // Generated symbol names: gaston_<funcname> for functions,
-//                         gaston_<varname> for globals.
+//
+//	gaston_<varname> for globals.
+//
 // Built-in I/O: gaston_input() and gaston_output(int64) must be provided
-//               by the linking Go package (see runtime interface comment below).
+//
+//	by the linking Go package (see runtime interface comment below).
 package main
 
 import (
@@ -30,44 +35,15 @@ import (
 	"strings"
 )
 
-// frame holds the computed stack layout for one function.
-type frame struct {
-	offsets   map[string]int  // name → byte offset from RSP (or RFP when hasVLA)
-	isArrPtr  map[string]bool // true if the name is a VLA: its slot holds the array's address
-	isArrBase map[string]bool // true if the slot is an aggregate or 128-bit integer
-	kind      map[string]TypeKind // declared kind of a scalar variable; a temporary has none and uses 8 bytes
-	hasVLA    bool            // true if function contains any VLA — use FP-relative addressing
-	frameSize int
-	align     int // of the frame: 16, or more if a local variable needs it
-	entrySP   int // if align > 16: offset of the slot with the value of SP on entry
-	shadow    map[string]int // with frameCheck: a second slot for each temporary that shares one
-
-	// Variadic functions (varargs.go).
-	grSave int          // save area for X0-X7: the last 64 bytes of the frame
-	vrSave int          // save area for V0-V7
-	named  argAllocator // state after the named parameters
-}
-
-// paramArg is one pending call argument (accumulated between IRParam/IRFParam and IRCall).
-type paramArg struct {
-	addr      IRAddr
-	isFP      bool   // true → FP argument (goes to F0–F7); false → integer (goes to R0–R7)
-	isStruct  bool   // true → struct-by-value argument
-	typ       TypeKind // type the argument is passed as (ELF backend)
-	unnamed   bool     // it is one of those that the "..." of a variadic function takes
-	structTag string // non-empty when isStruct: struct type name for size dispatch
-}
-
 // arm64Gen emits Plan 9 ARM64 assembly for an IRProgram.
 type arm64Gen struct {
 	w             io.Writer
-	pendingParams []paramArg // params accumulate before each IRCall
-	localLabelN   int        // counter for synthetic comparison labels
+	pendingParams []paramArg            // params accumulate before each IRCall
+	localLabelN   int                   // counter for synthetic comparison labels
 	structDefs    map[string]*StructDef // struct type definitions (for struct-return size dispatch)
 	globalKind    map[string]TypeKind   // declared kind of each global scalar
 }
 
-// genARM64 is the entry point: writes a complete .s file to w.
 // checkPlan9 reports the first construct whose calling convention this backend
 // does not implement: it has no variadic functions, stack arguments or
 // homogeneous floating-point aggregates, and no struct results of calls
@@ -91,7 +67,7 @@ func checkPlan9(irp *IRProgram) error {
 		if fn.nest != nil && fn.nest.parent != nil {
 			return fmt.Errorf("-asm: %s: nested functions are not supported", fn.Name)
 		}
-		if fn.Align > funcAlign {
+		if fn.Align > leastAlign() {
 			return fmt.Errorf("-asm: %s: alignment %d of a function is not supported", fn.Name, fn.Align)
 		}
 		for _, loc := range fn.Locals {
@@ -214,123 +190,15 @@ func genARM64(irp *IRProgram, w io.Writer) {
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-func (g *arm64Gen) line(s string)                        { fmt.Fprintln(g.w, s) }
-func (g *arm64Gen) linef(f string, a ...interface{})     { fmt.Fprintf(g.w, f+"\n", a...) }
-func (g *arm64Gen) insn(s string)                        { fmt.Fprintln(g.w, "\t"+s) }
-func (g *arm64Gen) insnf(f string, a ...interface{})     { fmt.Fprintf(g.w, "\t"+f+"\n", a...) }
+func (g *arm64Gen) line(s string)                    { fmt.Fprintln(g.w, s) }
+func (g *arm64Gen) linef(f string, a ...interface{}) { fmt.Fprintf(g.w, f+"\n", a...) }
+func (g *arm64Gen) insn(s string)                    { fmt.Fprintln(g.w, "\t"+s) }
+func (g *arm64Gen) insnf(f string, a ...interface{}) { fmt.Fprintf(g.w, "\t"+f+"\n", a...) }
 
 func (g *arm64Gen) newCmpLabel(fn *IRFunc) string {
 	l := fmt.Sprintf("gaston_%s_cmp%d", fn.Name, g.localLabelN)
 	g.localLabelN++
 	return l
-}
-
-// ── frame layout ─────────────────────────────────────────────────────────────
-
-// globalKinds returns the declared kind of each global that is a scalar held in
-// a register. Aggregates and 16-byte scalars but the default long double are left out.
-func globalKinds(irp *IRProgram) map[string]TypeKind {
-	kinds := make(map[string]TypeKind)
-	for _, gbl := range irp.Globals {
-		if _, scalar := scalarSize(gbl.Type); scalar && !isWide(gbl.Type) {
-			kinds[gbl.Name] = gbl.Type
-		}
-	}
-	return kinds
-}
-
-func buildFrame(fn *IRFunc) *frame {
-	f := &frame{
-		offsets:   make(map[string]int),
-		isArrPtr:  make(map[string]bool),
-		isArrBase: make(map[string]bool),
-		kind:      make(map[string]TypeKind),
-		hasVLA:    fn.HasVLA,
-	}
-	offset := 16 // RSP+0 = LR, RSP+8 = FP, locals start at 16.
-
-	// Parameters get 8-byte slots, except structs and 16-byte scalars, whose
-	// storage is in fn.Locals.
-	for i, name := range fn.Params {
-		if size, _ := scalarSize(fn.ParamType[i]); fn.ParamType[i] == TypeStruct || size == 16 {
-			continue
-		}
-		f.kind[name] = fn.ParamType[i]
-		f.offsets[name] = offset
-		offset += 8
-	}
-
-	// A frame aligned to more than SP is starts at an unknown distance below the
-	// caller's, which emitPrologue saves.
-	f.align = 16
-	for _, loc := range fn.Locals {
-		f.align = max(f.align, loc.Align)
-	}
-	if f.align > 16 {
-		f.entrySP = offset
-		offset += 8
-	}
-
-	// Local variables. Slots are whole 8-byte words, so that temporaries stay
-	// aligned and a struct can be passed in registers. The compiler's own
-	// temporaries that are not needed at the same time share theirs
-	// (frameshare.go), after the storage of everything else.
-	lives := sharedLives(fn)
-	shared := make(map[string]bool, len(lives))
-	for _, l := range lives {
-		shared[l.name] = true
-	}
-	for _, loc := range fn.Locals {
-		if !shared[loc.Name] {
-			align := loc.Align
-			if align < 8 {
-				align = 8
-			}
-			offset = alignUp(offset, align)
-			f.offsets[loc.Name] = offset
-			offset += alignUp(loc.Size, 8)
-		}
-		switch {
-		case loc.IsVLA:
-			f.isArrPtr[loc.Name] = true
-		case loc.Inline:
-			f.isArrBase[loc.Name] = true
-		default:
-			f.kind[loc.Name] = loc.Type
-		}
-	}
-
-	// The temporaries that share nothing: scan all quads.
-	for _, q := range fn.Quads {
-		for _, addr := range [3]IRAddr{q.Dst, q.Src1, q.Src2} {
-			if addr.Kind == AddrTemp && !shared[addr.Name] {
-				if _, seen := f.offsets[addr.Name]; !seen {
-					f.offsets[addr.Name] = offset
-					offset += 8
-				}
-			}
-		}
-	}
-	places, top := placeLives(lives, offset)
-	for name, off := range places {
-		f.offsets[name] = off
-	}
-	offset = top
-	if frameCheck {
-		offset = f.addShadows(lives, offset)
-	}
-
-	// 16-byte alignment.
-	if offset%16 != 0 {
-		offset += 16 - (offset % 16)
-	}
-	if fn.IsVariadic && !targetSystem.variadicOnStack {
-		f.vrSave = offset
-		f.grSave = offset + vrSaveBytes
-		offset = f.grSave + grSaveBytes
-	}
-	f.frameSize = offset
-	return f
 }
 
 // ── function emission ─────────────────────────────────────────────────────────
@@ -344,9 +212,9 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 
 	// Prologue (AAPCS64): allocate frame, establish frame record, copy args.
 	g.insnf("SUB $%d, RSP, RSP", f.frameSize)
-	g.insn("MOVD R29, 0(RSP)")   // save FP  (frame record low word)
-	g.insn("MOVD R30, 8(RSP)")   // save LR  (frame record high word)
-	g.insn("MOVD RSP, R29")      // FP = SP  (frame pointer chain)
+	g.insn("MOVD R29, 0(RSP)") // save FP  (frame record low word)
+	g.insn("MOVD R30, 8(RSP)") // save LR  (frame record high word)
+	g.insn("MOVD RSP, R29")    // FP = SP  (frame pointer chain)
 	iIdx := 0
 	fIdx := 0
 	for i, name := range fn.Params {
@@ -393,7 +261,7 @@ func (g *arm64Gen) genFunc(fn *IRFunc, structDefs map[string]*StructDef) {
 	// Save it before any inner call can clobber it.
 	if fn.ReturnStructTag != "" {
 		if sd, ok := g.structDefs[fn.ReturnStructTag]; ok && sd.mustSize() > 16 {
-			if off, ok2 := f.offsets["__x8_save"]; ok2 {
+			if off, ok2 := f.offsets[resultSlot]; ok2 {
 				g.insnf("MOVD R8, %d(RSP)", off)
 			}
 		}
@@ -878,21 +746,21 @@ func (g *arm64Gen) emitArith(f *frame, q Quad, op string) {
 
 // emitMod emits: Dst = Src1 % Src2 using SDIV + MUL + SUB.
 func (g *arm64Gen) emitMod(f *frame, q Quad) {
-	g.emit_load(f, q.Src1, "R0")  // R0 = a
-	g.emit_load(f, q.Src2, "R1")  // R1 = b
-	g.insn("SDIV R1, R0, R2")     // R2 = a / b (signed)
-	g.insn("MUL  R1, R2, R2")     // R2 = quotient * b
-	g.insn("SUB  R2, R0, R0")     // R0 = a - quotient*b
+	g.emit_load(f, q.Src1, "R0") // R0 = a
+	g.emit_load(f, q.Src2, "R1") // R1 = b
+	g.insn("SDIV R1, R0, R2")    // R2 = a / b (signed)
+	g.insn("MUL  R1, R2, R2")    // R2 = quotient * b
+	g.insn("SUB  R2, R0, R0")    // R0 = a - quotient*b
 	g.emit_store(f, "R0", q.Dst)
 }
 
 // emitUMod emits: Dst = Src1 % Src2 (unsigned) using UDIV + MUL + SUB.
 func (g *arm64Gen) emitUMod(f *frame, q Quad) {
-	g.emit_load(f, q.Src1, "R0")  // R0 = a
-	g.emit_load(f, q.Src2, "R1")  // R1 = b
-	g.insn("UDIV R1, R0, R2")     // R2 = a / b (unsigned)
-	g.insn("MUL  R1, R2, R2")     // R2 = quotient * b
-	g.insn("SUB  R2, R0, R0")     // R0 = a - quotient*b
+	g.emit_load(f, q.Src1, "R0") // R0 = a
+	g.emit_load(f, q.Src2, "R1") // R1 = b
+	g.insn("UDIV R1, R0, R2")    // R2 = a / b (unsigned)
+	g.insn("MUL  R1, R2, R2")    // R2 = quotient * b
+	g.insn("SUB  R2, R0, R0")    // R0 = a - quotient*b
 	g.emit_store(f, "R0", q.Dst)
 }
 
@@ -901,9 +769,10 @@ func (g *arm64Gen) emitUMod(f *frame, q Quad) {
 // emitCmpBool emits: Dst = (Src1 branchOp Src2) as 0 or 1.
 //
 // After CMP R1, R0 (computes R0 − R1):
-//   BLT → true if R0 < R1  (Src1 < Src2)
-//   BLE → true if R0 ≤ R1
-//   etc.
+//
+//	BLT → true if R0 < R1  (Src1 < Src2)
+//	BLE → true if R0 ≤ R1
+//	etc.
 func (g *arm64Gen) emitCmpBool(f *frame, fn *IRFunc, q Quad, bop string) {
 	g.emit_load(f, q.Src1, "R0")
 	g.emit_load(f, q.Src2, "R1")
@@ -1047,8 +916,8 @@ func (g *arm64Gen) emitCall(f *frame, fn *IRFunc, q Quad) {
 
 // emitEpilogue restores the frame record, deallocates the frame, and returns.
 func (g *arm64Gen) emitEpilogue(f *frame) {
-	g.insn("MOVD 0(RSP), R29")   // restore FP
-	g.insn("MOVD 8(RSP), R30")   // restore LR
+	g.insn("MOVD 0(RSP), R29") // restore FP
+	g.insn("MOVD 8(RSP), R30") // restore LR
 	g.insnf("ADD $%d, RSP, RSP", f.frameSize)
 	g.insn("RET")
 }
@@ -1056,9 +925,10 @@ func (g *arm64Gen) emitEpilogue(f *frame) {
 // emitStructReturn handles IRReturn when TypeHint == TypeStruct.
 // q.Src1 names the local struct variable to return; q.StructTag names the type.
 // AAPCS64 rules:
-//   ≤  8 bytes → X0 = first 8-byte word
-//   ≤ 16 bytes → X0 = first word, X1 = second word
-//   > 16 bytes → caller put destination in X8; copy all words through it
+//
+//	≤  8 bytes → X0 = first 8-byte word
+//	≤ 16 bytes → X0 = first word, X1 = second word
+//	> 16 bytes → caller put destination in X8; copy all words through it
 func (g *arm64Gen) emitStructReturn(f *frame, q Quad) {
 	sd := g.structDefs[q.StructTag]
 	size := 0
@@ -1075,7 +945,7 @@ func (g *arm64Gen) emitStructReturn(f *frame, q Quad) {
 		g.insn("MOVD 8(R9), R1")
 	default:
 		// Reload the caller's destination pointer that was saved on entry.
-		if off, ok := f.offsets["__x8_save"]; ok {
+		if off, ok := f.offsets[resultSlot]; ok {
 			g.insnf("MOVD %d(RSP), R8", off)
 		}
 		g.copyMem("R8", 0, "R9", 0, size)

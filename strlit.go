@@ -7,23 +7,11 @@ import (
 )
 
 // literalPrefixes maps the encoding prefix of a string literal to the type of
-// its elements. That of L is wchar_t, which prefixElem asks the target for:
-// unsigned int in AAPCS64.
+// its elements. L is wchar_t: prefixElem.
 var literalPrefixes = map[string]TypeKind{
-	"L":  TypeUnsignedInt,
 	"U":  TypeUnsignedInt,
 	"u":  TypeUnsignedShort,
 	"u8": TypeChar,
-}
-
-// prefixElem returns the type of the elements that an encoding prefix gives a
-// literal, and whether the word is such a prefix.
-func prefixElem(prefix string) (TypeKind, bool) {
-	if prefix == "L" {
-		return targetSystem.wchar, true
-	}
-	elem, ok := literalPrefixes[prefix]
-	return elem, ok
 }
 
 // literalElem returns the type of the elements of a string literal with the
@@ -37,6 +25,27 @@ func literalElem(prefix string) TypeKind {
 	}
 	elem, _ := prefixElem(prefix)
 	return elem
+}
+
+// prefixElem returns the type of an element behind an encoding prefix, and
+// whether it is one.
+func prefixElem(prefix string) (elem TypeKind, known bool) {
+	if prefix == "L" {
+		if tgt.facts.wcharSigned {
+			return TypeInt, true
+		}
+		return TypeUnsignedInt, true
+	}
+	elem, known = literalPrefixes[prefix]
+	return elem, known
+}
+
+// charValue returns the value of a plain char with the bits c.
+func charValue(c int) int {
+	if tgt.facts.charSigned {
+		return int(int8(c))
+	}
+	return c & 0xff
 }
 
 // scanString scans a string literal and the ones adjacent to it, starting at
@@ -84,7 +93,7 @@ func (l *lexer) nextString() (prefix string, found bool) {
 		j++
 	}
 	prefix = l.src[l.pos:j]
-	if _, known := literalPrefixes[prefix]; j < len(l.src) && l.src[j] == '"' && (known || prefix == "") {
+	if _, known := prefixElem(prefix); j < len(l.src) && l.src[j] == '"' && (known || prefix == "") {
 		l.pos = j
 		return prefix, true
 	}

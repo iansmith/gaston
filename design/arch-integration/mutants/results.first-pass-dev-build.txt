@@ -1,0 +1,35 @@
+heavy: waited 14s
+heavy: waited 125s
+37697 lines of 37862 commands, 10555 of which failed as they should or not, from linux/arm64 in /home/ubuntu/.t3/worktrees/gaston/arch-mutants/build/mbase/abicheck.txt (185 s)
+lo12-mask	link.apply	symbols 62, relocs 1224, copies 131, foreign 8, dynamic 266, static 108	LO12 fields lose bit 11
+ldst128-scale	link.apply	relocs 34	the offset of a 16-byte access scaled by 8
+adr-field	link.apply	relocs 11	ADR loses the sign bit
+adrp-range	link.apply	SURVIVES	ADRP out of range upwards goes unnoticed
+movw-check	link.apply	SURVIVES	no overflow check of MOVW_UABS_G2
+adr-classify	link.classify	relocs 67	ADR_PREL_LO21 is no relocation of an instruction
+tlsdesc-relax-reg	link.relax	symbols 18, relocs 9, copies 63, dynamic 10	TLSDESC relaxed into the register of the function, not X0
+tlsdesc-not-relaxed	link.relax	symbols 6, relocs 22, copies 21, dynamic 6	an executable keeps the call through a TLS descriptor
+weak-condbr	link.relax	relocs 10	a conditional branch to an undefined weak symbol skips one more
+got-abs	link.relax	SURVIVES	the GOT load of an absolute symbol is computed instead
+tpoffset-align	link.tpOffset	symbols 32, static 106	the offset from the thread pointer ignores the alignment
+globdat	link.dyn	symbols 23, relocs 70, copies 103, foreign 1, dynamic 228, static 1	JUMP_SLOT where GLOB_DAT belongs
+jumpslot	link.dyn	symbols 34, relocs 189, copies 103, foreign 1, dynamic 237, static 4	GLOB_DAT where JUMP_SLOT belongs
+copy-number	link.dyn	symbols 2, relocs 53, copies 14, dynamic 58	the number of COPY
+relative-number	link.dyn	symbols 8, relocs 110, copies 21, foreign 1, dynamic 106, static 2	IRELATIVE for RELATIVE
+tprel-number	link.dyn	symbols 18, relocs 49, copies 101, dynamic 132	DTPREL64 for TPREL64
+tlsdesc-number	link.dyn	symbols 12, relocs 28, copies 2, foreign 1, dynamic 103, static 2	DTPMOD64 for TLSDESC
+rela-order	link.dyn	symbols 23, copies 103, foreign 1, dynamic 228, static 2	.rela.dyn sorted by address and not by symbol
+static-tls-flag	link.dyn	symbols 16, relocs 43, copies 2, foreign 1, dynamic 108, static 2	DF_STATIC_TLS for descriptors, not for initial-exec
+protected-preempted	link.dyn	symbols 20, relocs 61	a protected symbol of a library can be preempted
+copy-align	link.dyn	copies 14	a copied object aligned to 8 at most
+copy-alias-weak	link.dyn	copies 14	weak names of a copied object exported as global
+gotpage15	link.dyn	relocs 64	LD64_GOTPAGE_LO15 from the start of the GOT and not of its page
+plt-entry-4	link.plt	symbols 34, relocs 191, copies 103, foreign 1, dynamic 237, static 4	calls enter the PLT entry one instruction late
+plt-header-slot	link.plt	symbols 34, relocs 189, copies 103, foreign 8, dynamic 237, static 4	the PLT header loads the wrong slot
+plt-lazy	link.plt	symbols 34, relocs 189, copies 103, foreign 1, dynamic 237, static 4	unbound slots point to the first entry, not the header
+erratum-page	link.fixups	erratum 30	erratum 843419 is looked for at 0xffc only
+erratum-data	link.fixups	SURVIVES	$d.1 is no mapping symbol
+adr-far	link.fixups	SURVIVES	a far backward ADR loses its sign
+loader-name	link.loader	symbols 30, dynamic 131	the loader of another machine
+loader-file	link.loader	SURVIVES	the loader that the sysroot names, with its newline
+Terminated

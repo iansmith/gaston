@@ -1,0 +1,47 @@
+long f(long a, long b) { long r; asm("add %0, %1, %2" : "=r"(r) : "r"(a), "r"(b)); return r; }
+long f(long a, long b) { asm("add %0, %0, %2\n\tsub %1, %1, %0" : "+r"(a), "+&r"(b) : "r"(a * b) : "x0", "x1", "x9", "cc", "memory"); return a - b; }
+int f(int a) { asm("add %w0, %w0, %1" : "+r"(a) : "I"(4095)); asm("add %w0, %w0, %1" : "+r"(a) : "J"(-4095)); asm("and %w0, %w0, %1" : "+r"(a) : "K"(0xff0)); return a; }
+long f(long a) { asm("and %0, %0, %1" : "+r"(a) : "L"(0xff00ff00ff00ffL)); asm("mov %w0, %w1" : "=r"(a) : "M"(65536)); asm("mov %0, %1" : "=r"(a) : "N"(-65537L)); return a; }
+void f(long *p) { asm("str %1, %0" : "=m"(*p) : "rZ"(0L)); asm("ldr x9, %0\n\tstr x9, %1" :: "Q"(*p), "m"(p[3]) : "x9", "memory"); asm("str %x1, %0" : "=m"(p[1]) : "rZ"(p[0])); }
+double f(double a, float b) { double r; asm("fadd %d0, %d1, %d2" : "=w"(r) : "w"(a), "w"((double)b)); asm("fcvt %s0, %d1\n\tfcvt %d0, %s0" : "=&w"(r) : "w"(a) : "v0", "d8"); return r; }
+void f(void) { asm("nop"); asm volatile("dmb ish" ::: "memory"); __asm__ __volatile__("isb\n\tyield\n\twfe"); }
+int f(int x) { asm goto("cbz %w0, %l1\n\tb %l[two]" :: "r"(x) :: one, two); return 0; one: return 1; two: return 2; }
+int f(int x) { int y; asm goto("add %w0, %w1, #1\n\ttbnz %w0, #3, %l2" : "=r"(y) : "r"(x) : "cc" : out); return y; out: return -y; }
+void *f(void) { void *p; asm("adrp %0, %1\n\tadd %0, %0, :lo12:%1" : "=r"(p) : "S"(&here)); return p; }
+void *f(void) { void *p; asm("adrp %0, :got:ext\n\tldr %0, [%0, :got_lo12:ext]" : "=r"(p)); return p; }
+int f(void) { asm("bl g" ::: "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x30", "cc", "memory"); return 0; }
+int f(void) { asm(".pushsection .table, \"a\"\n.quad 1f, %c0\n.word 1f - .\n.popsection\n1: nop" :: "i"(sizeof(long))); return 0; }
+int f(void) { register long x8 asm("x8") = 93; register long x0 asm("x0") = 1; asm("svc #0" : "+r"(x0) : "r"(x8) : "memory"); return x0; }
+double f(double a) { register double d8 asm("d8") = a; asm("fneg %d0, %d0" : "+w"(d8)); return d8; }
+struct s { long a; }; long f(struct s s) { asm("add %0, %0, #1" : "+r"(s)); return s.a; }
+typedef int v __attribute__((vector_size(16))); v f(v a, v b) { asm("add %0.4s, %0.4s, %1.4s\n\tmla %0.4s, %1.4s, %2.s[1]" : "+w"(a) : "w"(b), "x"(a)); return a; }
+int f(int a) { asm(".irp r, x9, x10\n\tmov \\r, #1\n\t.endr\n\t.if 1\n\tnop\n\t.endif" ::: "x9", "x10"); asm(".Lx%=: cbnz %w0, .Lx%=" :: "r"(a)); return a; }
+asm(".globl filefun\n.type filefun, %function\nfilefun:\n\tadrp x0, ext\n\tadd x0, x0, :lo12:ext\n\tb g\n\t.size filefun, . - filefun"); int f(void) { return 1; }
+asm(".data\nmine: .quad ext, here2 - .\nhere2: .byte 1\n.previous"); asm(".macro both a, b\n\\a\n\\b\n.endm"); int f(void) { asm("both nop, isb"); return 1; }
+asm(".section .init_array,\"aw\"\n.quad g\n.text"); __thread int t; long f(void) { long r; asm("mrs %0, tpidr_el0\n\tadd %0, %0, #:tprel_hi12:t\n\tadd %0, %0, #:tprel_lo12_nc:t" : "=r"(r)); return r; }
+int f(int a) { if (0) asm("bork"); asm("" : "+r"(a)); asm("# %0 %w0 %x0" :: "r"(a)); asm("mov w9, %w0" :: "rn"(a) : "w9"); return a; }
+long f(long a) { asm("ldr %0, =0x123456789abcdef0" : "=r"(a)); asm("ldp x9, x10, [sp]\n\tstp x9, x10, [sp]" ::: "x9", "x10"); return a; }
+unsigned f(unsigned char c, short s) { unsigned r; asm("uxtb %w0, %w1\n\tsxth %w0, %w2" : "=&r"(r) : "r"(c), "r"(s)); return r; }
+int f(int a) { asm("mrs x9, nzcv\n\tmsr nzcv, x9\n\tdc cvau, %x0\n\tic ivau, %x0\n\tmrs x9, ctr_el0" :: "r"(&a) : "x9"); return a; }
+void f(char *p) { asm("prfm pldl1keep, [%0]\n\tldxr w9, [%0]\n\tstlxr w10, w9, [%0]" :: "r"(p) : "w9", "w10"); }
+int f(void) { asm("b 1f\n0: nop\n1: b 0b\n\t.balign 16\n\t.inst 0xd503201f"); asm(".cfi_remember_state\n.cfi_restore_state"); return 0; }
+int f(int a) { asm("sub %w0, %w0, %n1" : "+r"(a) : "J"(-4095)); asm("prfm pldl1keep, %a0" :: "p"(&a)); return a; }
+int f(int a) { asm("prfm pldl1keep, %a0" :: "p"(&a)); return a; }
+int f(int a) { asm("add %w0, %w0, %1" : "+r"(a) : "J"(0)); return a; }
+int f(int a) { asm("add %w0, %w0, %1" : "+r"(a) : "J"(1)); return a; }
+int f(int a) { asm("sub %w0, %w0, %1" : "+r"(a) : "I"(0)); asm("sub %w0, %w0, %1" : "+r"(a) : "I"(0xfff000)); return a; }
+int f(int a) { asm("sub %w0, %w0, %1" : "+r"(a) : "I"(4097)); return a; }
+long f(long a) { asm("and %0, %0, %1" : "+r"(a) : "L"(0xff00ff00ff00ff00)); asm("and %w0, %w0, %1" : "+r"(a) : "K"(0xff00ff)); asm("mov %0, %1" : "=r"(a) : "N"(0x12340000)); asm("mov %w0, %1" : "=r"(a) : "M"(0x1234)); return a; }
+long f(long a) { asm("and %0, %0, %1" : "+r"(a) : "L"(5)); return a; }
+long f(long a) { asm("mov %0, %1" : "=r"(a) : "N"(0x123456)); return a; }
+long f(long a) { asm("str %x1, [%0]" :: "r"(&a), "Z"(0)); asm("str %x1, [%0]" :: "r"(&a), "rZ"(0)); return a; }
+long f(long a) { asm("str %x1, [%0]" :: "r"(&a), "Z"(1)); return a; }
+int f(int a) { asm goto("cbz %w0, %l1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %l[out]" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %a1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %c1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %x1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %w1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %1" :: "r"(a) :: out); return 1; out: return 0; }
+int f(int a) { asm goto("cbz %w0, %n1" :: "r"(a) :: out); return 1; out: return 0; }
+long f(void) { long r; asm("adrp %0, %a1\n\tadd %0, %0, :lo12:%a1" : "=r"(r) : "S"(&ext)); asm("adrp %0, %c1" : "=r"(r) : "S"(&ext)); return r; }

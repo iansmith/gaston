@@ -18,7 +18,7 @@ const (
 	IRShl                  // Dst = Src1 << Src2
 	IRShr                  // Dst = Src1 >> Src2 (arithmetic)
 	IRCopy                 // Dst = Src1
-	IRGetAddr              // Dst = &Src1        (base address of array)
+	IRGetAddr              // Dst = &Src1        (base address of array; of a pointer variable, the pointer itself)
 	IRLabel                // Extra: label name
 	IRJump                 // goto Extra
 	IRJumpT                // if Src1 != 0 goto Extra
@@ -96,7 +96,8 @@ const (
 	IRFuncAddr
 	IRFuncPtrCall
 
-	// Variadic arguments (varargs.go). Src1 holds the address of a va_list.
+	// Variadic arguments (varargs.go). Src1 holds the address of a va_list, the
+	// object itself, be that a structure, an array or a pointer.
 	// IRVAStart: initialise it; Dst, if any, = address of the first unnamed
 	//            integer argument
 	// IRVAArg:   Dst = next argument, of type TypeHint; a struct goes to the
@@ -109,7 +110,7 @@ const (
 	IRFMA
 
 	// IRSimd: the vector instructions in Extra, assembler text separated by
-	// ";". The operands are the preceding IRParam and IRFParam quads, in the
+	// ";", which only the target reads. The operands are the preceding IRParam and IRFParam quads, in the
 	// registers that a call would pass them in, and the result is that of a
 	// call: Dst, or for a vector the object at Src2 (vectorgen.go).
 	IRSimd

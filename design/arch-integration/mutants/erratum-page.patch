@@ -1,0 +1,11 @@
+--- a/erratum.go
++++ b/erratum.go
+@@ -84,7 +84,7 @@
+ // erratum843419 returns the position of the last instruction if the sequence
+ // begins at words[at], which is at the address place, and otherwise 0.
+ func erratum843419(words []uint32, at int, place uint64) int {
+-	if place&0xfff < 0xff8 || !isADRP(words[at]) || at+2 >= len(words) || !isErratumAccess(words[at+1]) {
++	if place&0xfff < 0xffc || !isADRP(words[at]) || at+2 >= len(words) || !isErratumAccess(words[at+1]) {
+ 		return 0
+ 	}
+ 	for last := at + 2; last <= at+3 && last < len(words); last++ {

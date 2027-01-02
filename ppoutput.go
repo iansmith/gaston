@@ -47,7 +47,7 @@ func (w *cppOutput) marker(pos srcPos, flags string) {
 func markerFile(file string) string {
 	if name, ok := strings.CutPrefix(file, "<"); ok {
 		if name, ok = strings.CutSuffix(name, ">"); ok {
-			if _, own := builtinHeaders[name]; own {
+			if _, own := headerText(builtinHeaders, name); own {
 				return "<built-in>"
 			}
 		}

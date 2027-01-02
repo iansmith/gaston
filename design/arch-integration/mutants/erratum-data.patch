@@ -1,0 +1,11 @@
+--- a/erratum.go
++++ b/erratum.go
+@@ -148,7 +148,7 @@
+ 			last = sym
+ 		}
+ 	}
+-	return strings.HasPrefix(last.name, "$d")
++	return last.name == "$d"
+ }
+ 
+ // isMappingSymbol reports whether a name is $x or $d, or one of these with a

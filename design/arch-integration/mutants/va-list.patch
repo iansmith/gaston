@@ -1,0 +1,11 @@
+--- a/varargs.go
++++ b/varargs.go
+@@ -34,7 +34,7 @@
+ 		ctNode(KindVarDecl, ptr, "__gr_top"),
+ 		ctNode(KindVarDecl, ptr, "__vr_top"),
+ 		ctNode(KindVarDecl, leafCType(TypeInt), "__gr_offs"),
+-		ctNode(KindVarDecl, leafCType(TypeInt), "__vr_offs"),
++		ctNode(KindVarDecl, leafCType(TypeInt), "__vr_off"),
+ 	}}
+ 	return buildStructDef(def, nil, nil)
+ }

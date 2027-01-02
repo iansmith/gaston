@@ -1,0 +1,11 @@
+--- a/preproc.go
++++ b/preproc.go
+@@ -173,7 +173,7 @@
+ 	"stddef.h":   stddefHeader,
+ 	"stdint.h":   stdintHeader,
+ 	"arm_neon.h": armNeonHeader,
+-	"arm_fp16.h": armFP16Header,
++	"arm_fp16.h": armACLEHeader,
+ 	"arm_bf16.h": armBF16Header,
+ 	"arm_acle.h": armACLEHeader,
+ 	"limits.h":   limitsHeader,

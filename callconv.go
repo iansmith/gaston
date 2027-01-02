@@ -237,7 +237,7 @@ func (g *elfGen) emitCall(q Quad) {
 	} else {
 		label := funcLabel(q.Extra)
 		g.emitChain(q.Extra)
-		if g.isObjMode && !g.localFuncs[q.Extra] {
+		if !g.localFuncs[q.Extra] {
 			if !g.cb.emitCallNoPLT(label) {
 				g.cb.emitBLextern(label)
 			}
@@ -335,8 +335,8 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 
 	// A struct returned in memory: X8 holds the caller's destination. Save it
 	// before any inner call can clobber it.
-	if _, ok := f.offsets["__x8_save"]; ok {
-		g.store(regX8, IRAddr{Kind: AddrLocal, Name: "__x8_save"})
+	if _, ok := f.offsets[resultSlot]; ok {
+		g.store(regX8, IRAddr{Kind: AddrLocal, Name: resultSlot})
 	}
 
 	if f.has(nestChain) {
@@ -351,7 +351,7 @@ func (g *elfGen) emitPrologue(fn *IRFunc) {
 		}
 	}
 
-	g.fr.named = alloc
+	g.named = alloc
 	if fn.IsVariadic && !targetSystem.variadicOnStack {
 		g.saveVarargs()
 	}
@@ -411,7 +411,7 @@ func (g *elfGen) emitReturn(q Quad) {
 	case q.TypeHint == TypeStruct && q.StructTag != "":
 		g.aggregateBase(q.Src1, regX9)
 		if ret.byRef {
-			g.load(IRAddr{Kind: AddrLocal, Name: "__x8_save"}, regX8)
+			g.load(IRAddr{Kind: AddrLocal, Name: resultSlot}, regX8)
 			g.copyBlock(regX8, regX9, structSize(q.StructTag, g.structDefs))
 			break
 		}

@@ -1,0 +1,11 @@
+--- a/dynout.go
++++ b/dynout.go
+@@ -1033,7 +1033,7 @@
+ 		if err := set((pltHeader+i*pltEntrySize)/4, l.gotPlt.addr+off); err != nil {
+ 			return err
+ 		}
+-		le.PutUint64(l.gotPlt.data[off:], l.codeBase)
++		le.PutUint64(l.gotPlt.data[off:], l.codeBase+pltHeader)
+ 		le.PutUint64(rela.data[24*i:], l.gotPlt.addr+off)
+ 		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|rAArch64JumpSlot)
+ 	}

@@ -1,546 +1,638 @@
+// target.go — what the rest of gaston may know about the machine that it
+// compiles for. Each of the four parts of a target answers one part of gaston:
+// the object writer (codeArch), the assembler (asmArch), the linker (linkArch)
+// and the C front end (frontArch).
+//
+// The rules, which design/multiarch-plan.md explains:
+//
+//   - An offset in code is in bytes.
+//   - A relocation type is a number that only the target understands. Who needs
+//     to know what one means asks linkArch.classify.
+//   - Policy is not the target's: which symbol is preempted, what gets a slot of
+//     the GOT, an entry of the PLT or a copy, in which order symbols and
+//     sections come. The target has encodings, numbers and shapes.
+//   - No interface goes below a function of C, a routine of the linker or one
+//     instruction of the assembler.
+//
+// boundary_test.go holds the rest of gaston to this file, and boundary_list_test.go
+// has what does not go through it yet.
 package main
 
 import (
-	"errors"
+	"debug/elf"
 	"fmt"
-	"os"
-	"runtime"
-	"strconv"
-	"strings"
+	"io"
+
+	"gaston/internal/muslsrc"
 )
 
-// target.go: the system that a program is made for (GAST-145).
-//
-// gaston makes programs for Linux and for macOS (GAST-144): this file says
-// what differs between the two, so that the parts of the compiler ask here
-// instead of each knowing the systems. Which of them a command means is
-// chosen here too (chooseTarget): the one it names, and without a name the
-// system that gaston runs on, if it is a Mac (GAST-161), and Linux anywhere
-// else.
+// target is a processor and its backends. Linux is the default system.
+type target struct {
+	stack      stackLayout
+	apple      *appleArch // nil if the processor has no Apple backend
+	name       string     // the first part of its triples: "aarch64"
+	title      string     // for people: "AArch64"
+	machine    elf.Machine
+	emulations []string // the names that -m of the linker takes, the usual one first
+	codeAlign  uint64   // the alignment of an instruction, and the least of code
+	// personality4: .eh_frame_hdr is left out if the address of a personality
+	// routine has another size than 4 bytes, as it always was for arm64.
+	personality4 bool
+	// staticPage is what the segments of an executable without a loader are
+	// aligned to, if it is not maxPage.
+	staticPage uint64
+	maxPage    uint64 // the size of the largest page that a kernel of the machine has
+	// sectionTypes are types of the machine for sections with bytes, by the names
+	// that the assembler has for them: "unwind" of x86-64, for .eh_frame.
+	sectionTypes map[string]elf.SectionType
+	mapping      bool // $x and $d say in objects where code and data begin
+	facts        typeFacts
+	code         codeArch
+	asm          asmArch
+	syntax       asmSyntax
+	link         linkArch
+	front        frontArch
+}
 
-// objectFormat is how an object file or a program is written.
-type objectFormat int
+// typeFacts are what the ABI says about the types of C, as far as it is not
+// the same for every 64-bit Linux.
+type typeFacts struct {
+	charSigned bool // plain char; -fsigned-char and -funsigned-char change it in tgt
+	charFixed  bool // gaston refuses those options where they would change it
+	// wcharSigned is about wchar_t, which has 32 bits: int, or unsigned int.
+	wcharSigned bool
+	// quad: long double is binary128 in the C library of -musl. Without it, and
+	// without -musl, it has the format of double in 16 bytes: the front end has
+	// no other format, so a target with the 80 bits of the x87 has to add one.
+	quad bool
+	// halfTypes are the floating types of 16 bits that the compiler has without
+	// a header: TypeFP16, TypeFloat16, TypeBF16.
+	halfTypes []TypeKind
+	// suffixes are further suffixes of floating constants, in lower case, with
+	// the type of such a constant, as "q" of x86-64: gaston has those of
+	// halfTypes, and "f" and "l", for every target.
+	suffixes map[string]TypeKind
+	// unnamedBits: the type of a bit-field without a name counts for the
+	// alignment of its structure too (gcc's TARGET_ALIGN_ANON_BITFIELD).
+	unnamedBits bool
+	// argWords: the unnamed integer arguments of a variadic function lie one after
+	// the other, in words of 8 bytes, those that came in registers too. __va_start
+	// returns the address of the first (IRVAStart), and va_arg walks from there.
+	// Without it there is no __va_start.
+	argWords bool
+	// vectorModes are the sizes of vectors, in bytes, that gcc has a machine mode
+	// for: __attribute__((mode(V4SI))).
+	vectorModes []int
+	// vectorTag begins the tags of the vector types that targetBuiltins has, ""
+	// without any. No identifier can begin with it, and messages show it.
+	vectorTag string
+}
+
+// targets are those that --target= can name; the first is the default.
+var targets = []*target{arm64Target}
+
+// tgt is the target of this run. It is nil only before main starts.
+var tgt *target
+
+func init() { tgt = targets[0] }
+
+// triple is what -dumpmachine says. The C library is part of it.
+func (t *target) triple(musl bool) string {
+	if musl {
+		return t.name + "-linux-musl"
+	}
+	return t.name + "-linux-gnu"
+}
+
+// matchesArch accepts either spelling in a target triple.
+func (t *target) matchesArch(name string) bool {
+	return name == t.name || t.apple != nil && name == t.apple.name
+}
+
+// checkMachine refuses a file that is for another machine.
+func (t *target) checkMachine(path string, f *elf.File) error {
+	if f.Machine != t.machine || f.Class != elf.ELFCLASS64 || f.Data != elf.ELFDATA2LSB {
+		return fmt.Errorf("linker: %s is for another machine (%v, %v, %v)", path, f.Machine, f.Class, f.Data)
+	}
+	return nil
+}
+
+// ── code ──────────────────────────────────────────────────────────────────
+
+// codeArch is the code generator: IR goes in, and bytes with their symbols and
+// relocations come out.
+type codeArch interface {
+	// genCode generates the functions of one section.
+	genCode(in *codeInput) (*codeResult, error)
+	// checkText returns why genText cannot print a program, if it cannot, and
+	// genText prints it in the syntax of Go's assembler (-asm).
+	checkText(irp *IRProgram) error
+	genText(irp *IRProgram, w io.Writer) error
+	// vectorText is the text of the IRSimd that does an operator on vectors of
+	// bytes bytes, with elements of the type elem. It does width bytes at a time,
+	// a part of bytes. "" says that there is none, and the front end takes the
+	// elements one by one. op is an operator of C on two vectors, "unary -",
+	// "unary ~", or "splat" for copies of one element. Only the target reads the
+	// text; where it finds the operands is what IRSimd says.
+	vectorText(op string, elem TypeKind, bytes int) (text string, width int)
+}
+
+// codeInput is the code of one section.
+type codeInput struct {
+	tables *codeTables // shared by all sections of this translation unit
+	irp    *IRProgram
+	funcs  []*IRFunc
+	// local has the functions that a call reaches without a relocation: they
+	// are in this section, and no other definition can take their place.
+	local map[string]bool
+	// refs decides how the code gets at a symbol (pic.go). The sequence, its
+	// relocations and what a linker may make of them are the target's.
+	refs *symbolRefs
+	unit *asmUnit // the asm of the file, nil if there is none
+	// record asks for codeResult.funcs, which a debugger and an unwinder need.
+	record bool
+}
+
+// codeResult is the code of one section, or that of one routine of the linker.
+type codeResult struct {
+	labelOrder []string // definition order for linker-provided symbols
+	text       []byte
+	align      uint64
+	// labels has the functions by funcLabel and the labels whose address C can
+	// take by codeLabel; ends has the end of each function by funcLabel.
+	labels, ends map[string]uint64
+	// used has the variables that the code refers to. One that is only declared
+	// gets a symbol for that reason alone.
+	used map[string]bool
+	// refs are in the order of their offsets. The order of the symbols that the
+	// object writer makes for them follows from it.
+	refs []codeRef
+	// funcs are the functions in the order of their code, if codeInput.record asks
+	// for them.
+	funcs []codeFunc
+}
+
+// codeRef is a relocation, against a symbol of C.
+type codeRef struct {
+	off    uint64 // of the relocated field, which need not be aligned
+	rtype  uint32
+	addend int64
+	kind   refKind
+	name   string
+}
+
+// refKind is what a codeRef names. It says in which table to look for the
+// symbol, and what to make if there is none.
+type refKind int
 
 const (
-	formatELF objectFormat = iota
-	formatMachO
+	refString refKind = iota // a string literal, by its label
+	refVar                   // a variable
+	refFunc                  // a function whose address is taken
+	refCall                  // a function that is called
+	refThread                // a thread-local variable
+	refSlot                  // of a routine: the GOT slot with the address of a symbol
 )
 
-// system describes a target. Both targets are AArch64, little-endian and LP64;
-// what is here is what the systems do differently with that.
-type system struct {
-	name   string // for messages
-	macos  bool   // the types, the macros and the calling convention are those of macOS
-	format objectFormat
-	// symbolPrefix is put before the name of a C function or object in an
-	// object file: main is _main on macOS.
-	symbolPrefix string
+// ── the assembler ─────────────────────────────────────────────────────────
 
-	// The types.
-	charSigned   bool     // plain char has the values of signed char
-	wchar        TypeKind // wchar_t, and the elements of L"..."
-	longDouble64 bool     // long double is double, in 8 bytes
-	// unnamedBitsNoAlign: a bit-field without a name does not raise the
-	// alignment of its structure, as it does by AAPCS64 (layout.go).
-	unnamedBitsNoAlign bool
-	// overAlignedBitsFit: clang tests fit from the original position,
-	// even for over-aligned types. gcc handles naturally positioned
-	// integer widths specially and tests after the field's alignment.
-	overAlignedBitsFit bool
-	// packDropsBitAlign: under #pragma pack a bit-field's own aligned
-	// attribute that asks for more than the limit does not move the field;
-	// gcc's rule moves it to the limit. clang's again.
-	packDropsBitAlign bool
-	// msBitfields: #pragma ms_struct and the attribute of that name ask for
-	// the Microsoft layout of bit-fields, which clang has for this target.
-	// gcc for AArch64 Linux ignores them, and so does gaston there.
-	msBitfields bool
-
-	// The calling convention where it leaves AAPCS64 (GAST-148; abi.go has
-	// what each means for an argument).
-	variadicOnStack bool // the unnamed arguments of a variadic function are all on the stack
-	vaListPointer   bool // va_list is a pointer to the next of them, not AAPCS64's structure
-	packedStackArgs bool // an argument on the stack takes its own size and alignment, not 8 bytes
-	callerExtends   bool // the caller extends an argument that is narrower than int to 32 bits; gaston does for any target
-	x18Reserved     bool // X18 is the system's and holds nothing of the program's
-	wideInOddReg    bool // an argument of 16-byte alignment may start in an odd register
-	noTrampolines   bool // the stack is never executable, so no code can be put on it
-
-	// threadDescriptors: a thread-local variable is reached by a call through
-	// its descriptor (emitThreadAddrTLV), not at a distance from a thread
-	// pointer. It goes with the object file that has such descriptors.
-	threadDescriptors bool
-
-	// atexitDestructors: the system runs no list of destructors, so a
-	// constructor registers them for the end of the program (macinit.go).
-	atexitDestructors bool
-
-	// inlineAtomics: every processor that the system runs on has the single
-	// instructions for exchange, fetch-and-modify and compare-and-swap
-	// (LSE), so the code has them and calls no helper that chooses at run
-	// time (lseatomics.go).
-	inlineAtomics bool
-
-	// What the system lets a program be.
-	hasStatic bool // it can be linked without a dynamic linker
-	alwaysPIC bool // all code is position independent, whatever -fno-pic says
+// asmArch is what the assembler has to know about instructions. Sections,
+// symbols, expressions, macros and conditions are not its business.
+type asmArch interface {
+	// instruction reads the operands of the instruction name, which is at the
+	// place at of the statement. Without an instruction and an error it has read
+	// a statement that is none. Where the statement begins with a brace the name
+	// is all up to the other one, "{evex}", and what follows is left to read.
+	instruction(s *asmScanner, at int, name string) (asmInsn, *asmError)
+	// predefined are the macros that a source preprocessed for the assembler has
+	// as 1 where C has not defined them.
+	predefined() []string
+	// directives are those that only this target has, or has in its own way.
+	directives() map[string]asmDirective
+	// dataReloc is the relocation for a value of size bytes in data: the address
+	// of a symbol or, with pcrel, its distance from there; false if none is.
+	dataReloc(size int, pcrel bool) (uint32, bool)
+	// relocNamed is the type with the name that .reloc has for it.
+	relocNamed(name string) (uint32, bool)
+	// nops is what fills n bytes of code from an address on.
+	nops(from uint64, n int) []byte
+	cfi() *cfiFacts
+	operands() asmOperandRules
 }
 
-var linuxSystem = &system{name: "Linux", format: formatELF, wchar: TypeUnsignedInt, hasStatic: true}
-
-var macosSystem = &system{
-	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
-	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true, packDropsBitAlign: true, msBitfields: true,
-	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
-	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true, inlineAtomics: true,
-	alwaysPIC: true,
+// asmSyntax is where the text of the assembler is not the same for every
+// machine in GNU as. Everywhere /* */ is a comment, and so is a line from a "#"
+// at the start of a statement on.
+type asmSyntax struct {
+	// comment has the characters that begin a comment, up to the end of the
+	// line, wherever they are, and statementComment those that do so only at the
+	// start of a statement. slashes: "//" is one too, anywhere.
+	comment          string
+	statementComment string
+	slashes          bool
+	// alignBytes: the operand of .align is a number of bytes, not its logarithm.
+	alignBytes bool
+	// absolute: a number as the place that an instruction goes to is an address,
+	// so that a relocation stays in the object. Without it the number is the
+	// distance.
+	absolute bool
+	// operator is the relocation for a value of size bytes in data whose symbol
+	// has an operator behind it, or with pcrel for its distance from there: "plt"
+	// of f@plt, in lower case. Without the function there are no operators. An
+	// instruction reads its operands with asmScanner.operated, and asks nobody.
+	operator func(name string, size int, pcrel bool) (uint32, bool)
+	// alternatives: the template of an asm statement with operands can have text
+	// for each dialect, "{att|intel}", of which gaston takes the first, and "%{",
+	// "%|" and "%}" for the characters.
+	alternatives bool
+	// options are those of -Wa that say what gaston does in any case. One that
+	// ends in "=" has any value.
+	options []string
 }
 
-// macosELFSystem is the target for macOS in the object files of Linux: the
-// types, the macros and the calling convention of macOS, in ELF, with the
-// symbol names and the linker of Linux. clang has it under the same name,
-// arm64-apple-macos-elf. No system runs such a program as its own; Linux runs
-// one that calls nothing of a C library with a char, a variadic function or
-// arguments on the stack. It is for the tests of the calling convention
-// (maccall_test.go), which on Linux link gaston's functions with clang's and
-// run them.
-var macosELFSystem = func() *system {
-	s := *macosSystem
-	s.name, s.format, s.symbolPrefix, s.hasStatic, s.alwaysPIC = "macOS in ELF", formatELF, "", true, false
-	s.threadDescriptors, s.atexitDestructors, s.inlineAtomics = false, false, false
-	return &s
-}()
-
-// targetSystem is the target of the command. parseArgs sets it.
-var targetSystem = linuxSystem
-
-// targetVariable is the environment variable that names the target of a
-// command that names none.
-const targetVariable = "GASTON_TARGET"
-
-// defaultTarget is the name of the target of a command that names none, ""
-// for Linux: what $GASTON_TARGET names, or on a Mac the Mac, as the cc of the
-// Mac makes programs for it (GAST-161). The variable is for whoever has
-// gaston make Linux programs on a Mac, as it did before it made programs for
-// macOS, with a build system that takes a compiler and no options.
-func defaultTarget() string {
-	if name := os.Getenv(targetVariable); name != "" {
-		return name
-	}
-	if runtime.GOOS == "darwin" {
-		return macosTargetName
-	}
-	return ""
+// asmInsn is an instruction that has been read.
+type asmInsn interface {
+	// pending reports whether an operand has a value that is not known yet, and
+	// resolve looks for it at the end of the file. An error is one that the
+	// assembler reports only where an instruction may stand. resolve may be called
+	// again after places have changed, and then finds the new values.
+	pending() (bool, *asmError)
+	resolve() *asmError
+	// sizes are the lengths that the instruction can have, the shortest first.
+	// With more than one the assembler takes the shortest whose relocations
+	// reach, which it learns from linkArch.apply when it lays the section out,
+	// and the longest if one of them stays in the object. A form that does not
+	// take the operands for another reason is not among them.
+	sizes() []int
+	// encode encodes it in size bytes. The offset of each relocation is from the
+	// start of the instruction.
+	encode(size int) ([]byte, []asmFix, *asmError)
 }
 
-// macosTargetName is how the target for macOS is asked for.
-const macosTargetName = "arm64-apple-macos"
-
-// osVersion is a version of macOS, as 13.4.1.
-type osVersion struct{ major, minor, patch int }
-
-// macosOldest is the oldest macOS that programs are made for: the linker writes
-// the chained fix-ups that came with it, and not what was before them.
-var macosOldest = osVersion{13, 0, 0}
-
-// macosMin is the oldest macOS that the program of this command is to run on:
-// -mmacos-version-min or the version in the name of the target.
-var macosMin = macosOldest
-
-func (v osVersion) String() string { return fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch) }
-
-// number is the version as Apple's headers compare it: 130401 for 13.4.1.
-func (v osVersion) number() int { return v.major*10000 + v.minor*100 + v.patch }
-
-// darwin is the major version of the Darwin kernel of a macOS. It was 9 more
-// than the number of the macOS until Apple took the year for that: macOS 26
-// came after macOS 15, with Darwin 25.
-func (v osVersion) darwin() int {
-	if v.major >= 26 {
-		return v.major - 1
-	}
-	return v.major + 9
+// asmFix is a relocation of an instruction.
+type asmFix struct {
+	operator string // spelling needed for Mach-O relocations
+	off      int
+	rtype    uint32
+	val      asmValue // with the addend that the ABI wants, such as the -4 of x86-64
 }
 
-// parseOSVersion reads a version of one to three numbers.
-func parseOSVersion(s string) (osVersion, error) {
-	var v osVersion
-	parts := strings.Split(s, ".")
-	if len(parts) > 3 {
-		return v, fmt.Errorf("'%s' is not a version", s)
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 || i > 0 && n > 99 || p[0] == '+' {
-			return v, fmt.Errorf("'%s' is not a version", s)
-		}
-		*[]*int{&v.major, &v.minor, &v.patch}[i] = n
-	}
-	return v, nil
+// cfiFacts are what .cfi_* needs to know (DWARF).
+type cfiFacts struct {
+	codeAlign int64  // the unit in which the tables count code
+	dataAlign int64  // and that of the places of registers
+	column    int64  // the return address
+	cfaReg    int64  // where a function starts, the CFA is this register
+	cfaOffset int64  // plus so much, and
+	start     []byte // what else the common entry says about it
+	// frameReg has the address that a function of C counts the places of its
+	// variables from (funcDebug).
+	frameReg int
+	// register is the number of the register that a word of the source names.
+	register func(s *asmScanner, word string) (int64, bool)
 }
 
-// supportedMacOS refuses the versions that gaston makes no programs for.
-func supportedMacOS(v osVersion) error {
-	switch {
-	case v.major < macosOldest.major:
-		return fmt.Errorf("macOS %d is not supported: the oldest is macOS %d", v.major, macosOldest.major)
-	case v.major > 15 && v.major < 26:
-		return fmt.Errorf("there is no macOS %d: macOS 26 came after macOS 15", v.major)
-	}
-	return nil
+// asmOperandRules are what an asm statement of C may ask for.
+type asmOperandRules interface {
+	// constraintLetter adds what a machine-specific letter allows, or sets other.
+	constraintLetter(a *asmAlt, ch byte)
+	// fits reports whether a constant is what the letter of a constraint takes.
+	fits(letter rune, v int64) bool
+	// text writes an operand that is in its place into the template. The label
+	// of an asm goto is one of the kind asmJump, with the modifier l.
+	text(p asmPlace, modifier byte) (string, bool)
+	// register is the number of a register that an operand can be in; one of the
+	// vector registers has vectorBase added. reserved reports whether the name
+	// is that of another one, such as the stack pointer.
+	register(name string) (int, bool)
+	reserved(name string) bool
+	// special returns the frame pointer, which no asm may change, and the register
+	// that holds the static chain (or platform register reserved from asm) when a
+	// nested function is called.
+	special() (frame, chain int)
+	// bindable reports whether an operand can be a variable that the program has
+	// bound to a general register.
+	bindable(reg int) bool
+	// choice are the registers that the compiler may choose, in that order,
+	// both without vectorBase.
+	choice() (general, vector []int)
+	// preserved reports whether a function keeps the register for its caller.
+	preserved(reg int) bool
 }
 
-// parseSystemName reads the name of a target, as --target takes it: the triple of
-// clang or of GCC's configure. For macOS it returns the version in the name,
-// if it has one; for Linux, whether the name asks for musl.
-func parseSystemName(name string) (sys *system, version *osVersion, musl bool, err error) {
-	unknown := func() (*system, *osVersion, bool, error) {
-		return nil, nil, false, fmt.Errorf("unknown target '%s': gaston makes programs for aarch64-linux-gnu, "+
-			"aarch64-linux-musl and %s", name, macosTargetName)
-	}
-	parts := strings.Split(name, "-")
-	if len(parts) < 2 {
-		return unknown()
-	}
-	switch parts[0] {
-	case "arm64", "aarch64":
-	default:
-		return nil, nil, false, fmt.Errorf("target '%s': gaston makes code for arm64 only", name)
-	}
-	rest := parts[1:]
-	if rest[0] == "apple" {
-		apple := macosSystem
-		if len(rest) == 3 && rest[2] == "elf" {
-			apple, rest = macosELFSystem, rest[:2]
-		}
-		if len(rest) != 2 {
-			return unknown() // arm64-apple-ios-simulator and the like
-		}
-		os, darwin := rest[1], false
-		if v, ok := strings.CutPrefix(os, "macosx"); ok {
-			os = v
-		} else if v, ok := strings.CutPrefix(os, "macos"); ok {
-			os = v
-		} else if v, ok := strings.CutPrefix(os, "darwin"); ok {
-			os, darwin = v, true
-		} else {
-			return unknown()
-		}
-		if os == "" {
-			return apple, nil, false, nil
-		}
-		v, err := parseOSVersion(os)
-		if err != nil {
-			return nil, nil, false, fmt.Errorf("target '%s': %w", name, err)
-		}
-		if darwin {
-			// The kernel's version says which macOS, and no more than that.
-			switch {
-			case v.major >= 25:
-				v = osVersion{major: v.major + 1}
-			case v.major >= 20:
-				v = osVersion{major: v.major - 9}
-			default:
-				return nil, nil, false, fmt.Errorf("target '%s': Darwin %d is not supported: the oldest is Darwin %d, of macOS %d",
-					name, v.major, macosOldest.darwin(), macosOldest.major)
-			}
-		}
-		if err := supportedMacOS(v); err != nil {
-			return nil, nil, false, fmt.Errorf("target '%s': %w", name, err)
-		}
-		return apple, &v, false, nil
-	}
-	if rest[0] == "unknown" || rest[0] == "pc" || rest[0] == "none" {
-		rest = rest[1:]
-	}
-	switch strings.Join(rest, "-") {
-	case "linux-gnu", "linux":
-		return linuxSystem, nil, false, nil
-	case "linux-musl":
-		return linuxSystem, nil, true, nil
-	}
-	return unknown()
+// vectorBase is the number of the first vector register where they are numbered
+// together with the general ones.
+const vectorBase = 32
+
+// ── the linker ────────────────────────────────────────────────────────────
+
+// linkArch is what the linker has to know.
+type linkArch interface {
+	// classify says what a relocation type means, and relocName its name.
+	classify(rtype uint32) relocInfo
+	relocName(rtype uint32) string
+	// debugReloc is classify for a section that only a debugger reads, and no
+	// program loads: it can have types there that the linker takes nowhere else.
+	// All are plain: relocAbs, relocPC or relocDTPOff.
+	debugReloc(rtype uint32) relocInfo
+	// canApply reports whether the relocation at text[off:] can be applied in a
+	// form. The linker asks once, before it lays the output out, about a form
+	// that it would like: what then has no GOT slot gets none. It remembers the
+	// answer, since the code that apply has changed can give another one.
+	//
+	// covers is how many of the relocations that follow in the section are done
+	// with this one. The linker then neither looks at their symbols nor applies
+	// them: the call of __tls_get_addr goes with the R_X86_64_TLSGD before it.
+	canApply(text []byte, off uint64, use relocUse) (ok bool, covers int)
+	// apply applies it, and what it covers. place is the address of text[off].
+	// What sym is depends on the class and the form; the addend is not in it.
+	// Bytes before off may change as well. A value that does not fit into a
+	// plain field is a relocRange.
+	apply(text []byte, off uint64, use relocUse, place, sym uint64) error
+	// dyn are the relocations that the loader applies.
+	dyn() *dynRelocs
+	plt() *pltShape
+	// tpOffset is the distance from the thread pointer to a thread's copy of the
+	// TLS segment of the executable, which is linked at vaddr. It is negative,
+	// in two's complement, where the thread pointer is behind the segment.
+	tpOffset(vaddr, size, align uint64) uint64
+	// loader is the path of musl's loader.
+	loader() string
+	// routines are the ones of a set that the linker can add to a program.
+	routines(set routineSet) []linkRoutine
+	// repairOption takes the option of the linker "--name" or "--name=value" if
+	// it is one about the faults of processors; known is false for all others.
+	repairOption(name, value string) (mode repairMode, known bool, err error)
+	// room is the space that repair needs behind the code, which has its
+	// addresses but not its relocations. repair then goes round the faults of
+	// processors, with the space from the offset spare on.
+	// It returns the length of the text with what it used of that.
+	room(text []byte, base uint64, objs []*objFile, mode repairMode) uint64
+	repair(text []byte, base uint64, objs []*objFile, spare uint64, mode repairMode) (uint64, error)
 }
 
-// targetOptions is what the command says about the target, as it was written.
-type targetOptions struct {
-	target string // --target=, -target
-	arch   string // -arch
-	minArg string // -mmacos-version-min=13.0, the whole option
-	min    osVersion
+// repairMode is what the options say about the faults of processors. Its values
+// are the target's; 0 is what is done without an option.
+type repairMode int
 
-	// Where the headers of macOS are (sdk.go).
-	isysroot   string   // -isysroot
-	frameworks []string // -F, -iframework
-	// sdkArg is the last option that is for macOS only, for a message:
-	// one of those, of the linker's (macldrive.go), or -mcpu=apple-m1.
-	sdkArg string
+// relocUse is a relocation as the linker has decided to apply it.
+type relocUse struct {
+	rtype  uint32
+	form   linkForm
+	addend int64
 }
 
-// targetOption takes the options that choose the target. take returns the
-// argument after arg.
-func (o *options) targetOption(arg string, take func() (string, error)) (bool, error) {
-	t := &o.target
-	var err error
-	switch {
-	case strings.HasPrefix(arg, "--target="):
-		t.target = strings.TrimPrefix(arg, "--target=")
-	case arg == "-target" || arg == "--target":
-		t.target, err = take()
-	case arg == "-arch":
-		t.arch, err = take()
-	case strings.HasPrefix(arg, "-mmacos-version-min="), strings.HasPrefix(arg, "-mmacosx-version-min="):
-		_, value, _ := strings.Cut(arg, "=")
-		t.minArg = arg
-		if t.min, err = parseOSVersion(value); err != nil {
-			err = fmt.Errorf("%s: %w", arg, err)
-		}
-	default:
-		return o.sdkOption(arg, take)
-	}
-	if err == nil && (arg == "-target" || arg == "--target" || strings.HasPrefix(arg, "--target=")) && t.target == "" {
-		err = fmt.Errorf("%s: no target named", arg)
-	}
-	return true, err
+// relocRange is the error for a distance that does not fit.
+type relocRange int64
+
+func (d relocRange) Error() string {
+	return fmt.Sprintf("the distance is out of range (%d bytes)", int64(d))
 }
 
-// chooseTarget sets the target from the options, after all of them are read:
-// what one of them means depends on the others.
-func (o *options) chooseTarget() error {
-	targetSystem, macosMin, macHeaders = linuxSystem, macosOldest, macSDK{}
-	t := &o.target
-	// A command that names no target has the default one. -musl asks for
-	// Linux whatever that is, as it did before gaston made programs for
-	// macOS: musl is a C library for Linux, and "gaston -musl" is how a
-	// Linux program was always asked for.
-	name, byDefault := t.target, false
-	if name == "" && !o.musl {
-		name, byDefault = defaultTarget(), true
-	}
-	var named *osVersion
-	if name != "" {
-		sys, version, musl, err := parseSystemName(name)
-		if err != nil {
-			if byDefault {
-				return fmt.Errorf("%s: %w", targetVariable, err)
-			}
-			return err
-		}
-		targetSystem, named = sys, version
-		if musl {
-			o.musl = true
-		}
-	}
-	if !targetSystem.macos {
-		// Apple's options say nothing to another system.
-		switch {
-		case t.arch != "":
-			return fmt.Errorf("-arch %s: only with the target for macOS, --target=%s", t.arch, macosTargetName)
-		case t.minArg != "":
-			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.minArg, macosTargetName)
-		case t.sdkArg != "":
-			return fmt.Errorf("%s: only with the target for macOS, --target=%s", t.sdkArg, macosTargetName)
-		}
-		return nil
-	}
-	if t.arch != "" && t.arch != "arm64" {
-		return fmt.Errorf("-arch %s: gaston makes code for arm64 only", t.arch)
-	}
-	switch {
-	case named != nil:
-		macosMin = *named
-		if t.minArg != "" && t.min != *named {
-			// As clang does: the name of the target has the last word.
-			o.note("%s ignored: the target '%s' names the version", t.minArg, name)
-		}
-	case t.minArg != "":
-		if err := supportedMacOS(t.min); err != nil {
-			return fmt.Errorf("%s: %w", t.minArg, err)
-		}
-		macosMin = t.min
-	}
-	// Every Mac with arm64 has what its first processor has, and clang
-	// says so in the macros: __ARM_FEATURE_ATOMICS, __ARM_FEATURE_CRC32,
-	// __ARM_FEATURE_AES. A program asks them which of its own code to use.
-	if !o.archGiven && !o.cpuGiven {
-		commandTarget = cpuTarget(macDefaultCPU)
-	}
-	// What is for Linux only.
-	if o.asmMode {
-		return errors.New("-asm: the text for the Plan 9 assembler is written for Linux only")
-	}
-	if o.musl {
-		return errors.New("-musl: musl is a C library for Linux; a program for macOS uses the library of macOS")
-	}
-	for _, kind := range []struct {
-		asked bool
-		name  string
-	}{{o.link.static, "-static"}, {o.link.staticPIE, "-static-pie"}} {
-		if kind.asked && !targetSystem.hasStatic {
-			return fmt.Errorf("%s: %s has no static executables: every program is linked with its dynamic linker",
-				kind.name, targetSystem.name)
-		}
-	}
-	// The options that the description of the target stands for.
-	if targetSystem.longDouble64 {
-		useLongDouble64 = true // as with -mlong-double-64
-	}
-	if targetSystem.alwaysPIC && picMode == picNone {
-		picMode, picLevel = picPIC, 2
-	}
-	// The headers of gaston's own C libraries are not for macOS: -nostdinc
-	// is how the rest of the compiler knows. A program for macOS has the
-	// headers that gaston gives it and those of the SDK (sdk.go), unless the
-	// command itself said -nostdinc.
-	own := !noStdInc
-	noStdInc = true
-	if own {
-		sdk, err := findMacSDK(t.isysroot)
-		if err != nil {
-			return err
-		}
-		macHeaders = sdk
-	}
-	macHeaders.own, macHeaders.frameworks = own, t.frameworks
-	return nil
+// relocInfo is what a relocation type means to the assembler and the linker.
+type relocInfo struct {
+	class relocClass
+	size  uint64 // of the field, or of the instruction that has it
+	align uint64 // what its offset must be a multiple of
+	// plain: the field is a number of size bytes and nothing else, which who
+	// knows the value can write. Data has only these.
+	plain bool
+	// near: the assembler can apply it to a place in the same section.
+	near bool
+	// thread: the symbol has to be thread-local. This and mark are known for the
+	// types of class relocUnknown too, which the assembler can write.
+	thread bool
+	// mark: it marks an instruction for the linker. No byte is relocated, and a
+	// symbol does not become thread-local by it.
+	mark bool
+	// code: the linker takes it in code. It takes the plain ones in data.
+	code bool
+	// slotAddend: the addend is of the field, and not of the symbol whose slot
+	// the relocation wants. The assembler then keeps the symbol, and the linker
+	// takes every addend. Without it an addend is part of what the slot is for,
+	// which the linker refuses.
+	slotAddend bool
 }
 
-// notWrittenForMacOS is the error of a command that needs what gaston does not
-// make for macOS yet. It preprocesses and checks a file, writes its object
-// file (-c), assembles (asmmacho.go) and links a program (macldout.go); -S is
-// what it is for Linux (assemblyProbe).
-// For macOS in ELF, which is for tests, nothing is linked: the C libraries
-// that it would link are for Linux, and a program would call their printf
-// with the arguments where macOS has them.
-func (o *options) notWrittenForMacOS() error {
-	if !targetSystem.macos || o.preprocStdout || o.preprocFile || o.syntaxOnly || o.deps.only || o.deps.onlyUser {
-		return nil
-	}
-	if targetSystem.format == formatMachO {
-		return nil
-	}
-	if !o.compileOnly && !o.assemblyOnly {
-		return fmt.Errorf("--target=%s-elf is for the tests of the calling convention: it writes object files (-c) "+
-			"and links no program, since the C libraries of gaston are for Linux", macosTargetName)
-	}
-	return nil
+// relocClass is what goes into the place. S is the address of the symbol, A the
+// addend, P the place. As given, sym of apply is S for the classes down to
+// relocBranch, the address of the slot or the descriptor, or the distance.
+type relocClass int
+
+const (
+	relocUnknown relocClass = iota // not one that the linker applies
+	relocAbs                       // S + A
+	relocAbsPart                   // bits of S + A that no relocation of the loader can replace
+	relocPC                        // S + A - P, perhaps in pages, or the low bits that go with that
+	relocCall                      // the same for a call or a jump, which may go to the PLT
+	relocBranch                    // the same for a conditional branch
+	relocGOT                       // the slot of the GOT that has S
+	relocGOTBase                   // the distance of that slot from the GOT, which is place for apply
+	relocTPLocal                   // the distance of S from the thread pointer
+	relocTPSlot                    // the slot of the GOT that has that distance
+	relocTLSDesc                   // the descriptor of S in the GOT, or the call through it
+	relocTLSGD                     // two slots with the module of S and its offset there, for __tls_get_addr
+	relocTLSLD                     // two slots with this module and 0, one pair for the whole output
+	relocDTPOff                    // the offset of S in the TLS segment of its module
+)
+
+// direct reports whether S itself is in the code, or its distance.
+func (c relocClass) direct() bool { return c == relocAbs || c == relocAbsPart || c == relocPC }
+
+// linkForm is how a relocation is applied: as its type says, or with the
+// instructions changed since more is known about the symbol. sym is what the
+// form says, whatever the class. Of an undefined weak thread-local symbol sym
+// and the addend are 0.
+type linkForm int
+
+const (
+	formGiven  linkForm = iota // sym is what the class names
+	formDirect                 // of relocGOT: sym is S, whose address is computed and not loaded
+	// formTPLocal is of the thread-local classes: sym is the distance of S from
+	// the thread pointer, and for relocTLSLD that of the segment. relocDTPOff
+	// has it if all relocTLSLD of the section have it.
+	formTPLocal
+	formTPSlot  // of relocTLSDesc and relocTLSGD: sym is the slot that has that distance
+	formNothing // the symbol is weak and undefined: a call does nothing, an address is 0
+)
+
+// dynRelocs are the types that the loader applies.
+type dynRelocs struct {
+	abs      uint32 // the address of a symbol, in data
+	globDat  uint32 // the same in the GOT
+	jumpSlot uint32 // the same for the PLT
+	relative uint32 // an address of the module itself
+	copy     uint32
+	tpOffset uint32 // the distance from the thread pointer
+	tlsDesc  uint32 // the descriptor of a thread-local object, two words; 0 if there is none
+	dtpMod   uint32 // the module of one
+	dtpOff   uint32 // its offset in the TLS segment of the module
 }
 
-// machine is the name of the target for -dumpmachine.
-func (s *system) machine(musl bool) string {
-	switch {
-	case s == macosELFSystem:
-		return fmt.Sprintf("arm64-apple-darwin%d-elf", macosMin.darwin())
-	case s.macos:
-		return fmt.Sprintf("arm64-apple-darwin%d", macosMin.darwin())
-	case musl:
-		return "aarch64-linux-musl"
-	}
-	return "aarch64-linux-gnu"
+// pltShape is the procedure linkage table. The entries follow the header.
+type pltShape struct {
+	header, entry uint64 // sizes
+	gotHeader     uint64 // the size of what .got.plt begins with
+	// baseInPLT: _GLOBAL_OFFSET_TABLE_, where the address of the dynamic section
+	// is, is the start of .got.plt if there is one, and not that of .got.
+	baseInPLT bool
+	// write writes a table with n entries, which is at the address plt; that of
+	// .got.plt is got. lazy is the first content of the slot of entry i.
+	write func(text []byte, plt, got uint64, n int) error
+	lazy  func(plt uint64, i int) uint64
 }
 
-// describe is the target in a sentence of --version.
-func (s *system) describe() string {
-	switch {
-	case s == macosELFSystem:
-		return "C compiler for arm64 macOS; this target is for tests, the code of macOS in ELF"
-	case s.macos:
-		return "C compiler for arm64 macOS"
-	}
-	return "C compiler for AArch64 Linux"
+// routineSet is a purpose that the linker needs routines for.
+type routineSet int
+
+const (
+	routinesDefault routineSet = iota // the runtime of a program without -musl
+	routinesMusl                      // what musl has in assembly
+	routinesLoader                    // and in its shared library only
+	routinesHelpers                   // what a compiler calls: atomics, long double, __clear_cache
+)
+
+// routineNeeds is what the entry point of the output has to do besides calling
+// main.
+type routineNeeds struct {
+	noStart bool // nothing starts the program there, and main need not exist (-nostartfiles)
+	threads bool // point the thread pointer at the TLS segment (routinesDefault)
+	environ bool // store the environment in environ (routinesDefault)
+	flag    bool // set the flag of the routines that have one
+	dynamic bool // pass on the address of the dynamic section
 }
 
-// macros are the predefined macros of the target where they are not those of
-// Linux, as directives to read after those. For macOS they are clang's there,
-// for what gaston has (mac_test.go compares the two).
-func (s *system) macros() string {
-	if !s.macos {
-		return ""
-	}
-	var b strings.Builder
-	undef := func(names ...string) {
-		for _, n := range names {
-			b.WriteString("#undef " + n + "\n")
-		}
-	}
-	define := func(name, value string) {
-		undef(strings.SplitN(name, "(", 2)[0])
-		b.WriteString("#define " + name + " " + value + "\n")
-	}
-	// The system.
-	undef("__linux__", "__linux", "linux", "__unix__", "__unix", "unix", "__gnu_linux__", "__ELF__")
-	for _, n := range []string{"__APPLE__", "__MACH__", "__DYNAMIC__", "__arm64__", "__arm64",
-		"__ARM64_ARCH_8__", "__AARCH64_SIMD__", "__ARM_NEON__"} {
-		define(n, "1")
-	}
-	// Apple's own compiler, by the number that clang gives: the headers ask
-	// for it beside __GNUC__ to know a compiler for macOS that is not
-	// clang (<TargetConditionals.h>).
-	define("__APPLE_CC__", "6000")
-	min := strconv.Itoa(macosMin.number())
-	define("__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__", min)
-	define("__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__", min)
-	define("__USER_LABEL_PREFIX__", s.symbolPrefix)
-	// No type is aligned to more than 8 bytes without being told to.
-	define("__BIGGEST_ALIGNMENT__", "8")
+// linkRoutine is a routine that the linker adds where an object refers to it
+// and none defines it. The choice is the linker's.
+//
+// Besides functions a routine refers to variables (refVar) that no object has
+// and the linker supplies: sbrkGlobalName, tpGlobalName, "_DYNAMIC", the bounds
+// of pointerArraySections such as "__init_array_start", its flag, and with
+// routineNeeds.environ the program's "environ".
+type linkRoutine struct {
+	// noMain names the fallback for main when the entry point is unused.
+	noMain string
+	// start supplies the entry sequence for a program using the dynamic loader,
+	// thread storage or a processor feature flag. Only an entry has one.
+	start func(routineNeeds) (*codeResult, error)
 
-	// char is signed.
-	undef("__CHAR_UNSIGNED__")
+	name    string
+	aliases []string // further names of its first byte
+	inner   []string // labels within that C code refers to
+	refs    []string // functions that it calls, which have to be defined
+	// fallback has for some of refs the label within that is called instead if
+	// the output has no such function.
+	fallback map[string]string
+	slots    []string // functions whose refSlot it has; the slot of one that is missing has 0
+	// flag is a byte that says what the processor has. The linker reserves it if
+	// a routine that it adds has one, and the entry point sets it.
+	flag string
+	// init: it sets that flag in a shared library, whose _start is that of another
+	// file. The linker makes it a constructor, and nothing calls it by its name.
+	init bool
+	code func() (*codeResult, error)
+}
 
-	// wchar_t and wint_t are int.
-	define("__WCHAR_TYPE__", "int")
-	define("__WINT_TYPE__", "int")
-	define("__WCHAR_MAX__", "0x7fffffff")
-	define("__WCHAR_MIN__", "(-__WCHAR_MAX__ - 1)")
-	define("__WINT_MAX__", "0x7fffffff")
-	define("__WINT_MIN__", "(-__WINT_MAX__ - 1)")
+// Variables that the linker makes for its routines.
+const (
+	sbrkGlobalName = "sbrk_cur_brk" // 8 bytes of zeros, for sbrk
+	tpGlobalName   = "tls_tp"       // not a place: its address is the thread pointer of the program
+)
 
-	// The 64-bit types are long long: int64_t, and with it the smallest and
-	// the fastest of 64 bits. intmax_t, intptr_t and size_t stay long.
-	for _, kind := range []string{"", "_LEAST", "_FAST"} {
-		define("__INT"+kind+"64_TYPE__", "long long int")
-		define("__UINT"+kind+"64_TYPE__", "long long unsigned int")
-		define("__INT"+kind+"64_MAX__", "0x7fffffffffffffffLL")
-		define("__UINT"+kind+"64_MAX__", "0xffffffffffffffffULL")
-		for _, c := range "di" {
-			define("__INT"+kind+"64_FMT"+string(c)+"__", `"ll`+string(c)+`"`)
-		}
-		for _, c := range "ouxX" {
-			define("__UINT"+kind+"64_FMT"+string(c)+"__", `"ll`+string(c)+`"`)
-		}
-	}
-	define("__INT64_C_SUFFIX__", "LL")
-	define("__UINT64_C_SUFFIX__", "ULL")
-	define("__INT64_C(c)", "c##LL")
-	define("__UINT64_C(c)", "c##ULL")
+// ── the front end ─────────────────────────────────────────────────────────
 
-	// What the headers of macOS write that only clang has as a word. The
-	// words about pointers that may be null say nothing to the code; gaston
-	// does not claim the feature (__has_feature(nullability) is 0), and the
-	// headers then define them so themselves, where they are not defined yet.
-	for _, n := range []string{"_Nullable", "_Nonnull", "_Null_unspecified", "_Nullable_result"} {
-		define(n, "")
-	}
-	// A symbol that the other files of the program see and no other program.
-	define("__private_extern__", `extern __attribute__((visibility("hidden")))`)
+// frontArch is what the C front end asks.
+type frontArch interface {
+	// reset forgets what options said, and machineOption takes one that begins
+	// with -m: arg as written, rest without that.
+	reset()
+	machineOption(o *options, arg, rest string) error
+	// macros are the directives that define the macros of the machine, for what
+	// the options said, with those of features.
+	macros() string
+	// features are what -m says, and featuresOf reads what targetFeatures.text
+	// has written.
+	features() targetFeatures
+	featuresOf(text string) (targetFeatures, bool)
+	// headers are the compiler's own headers that only this target has, and those
+	// of the default runtime that say what is the machine's or its kernel's, by
+	// name. missing are the ones of gcc for this target that gaston cannot
+	// honour, each with the reason.
+	headers() (texts, missing map[string]string)
+	// pragmas are the names of further pragmas behind "#pragma GCC", which gcc
+	// has for this target only and gaston leaves alone.
+	pragmas() []string
+	// attributes are those that gcc has for this target only, each with the least
+	// and the most number of its arguments. attribute is about one of them, with
+	// args as written between its parentheses. on is where the target gives it a
+	// meaning, whatever args are, and problem what is wrong with args there. The
+	// front end only keeps it, for the target to read: SymbolAttrs.Own,
+	// StructDef.Own. Anywhere else it is an error, since the program means
+	// something else without it.
+	attributes() map[string][2]int
+	attribute(name, args string) (on attrSites, problem string)
+	// frameRecord is where a function has the frame pointer of its caller and the
+	// address that it returns to, as offsets from its own frame pointer
+	// (IRFrameAddr).
+	frameRecord() (caller, ret int)
+	// vaList is the type __builtin_va_list: a structure, an array of one, or a
+	// pointer. def is the structure, with the tag vaListTag, nil without one.
+	vaList() (typ *CType, def *StructDef)
+	// argByRef reports whether the argument, a struct, is replaced by the address
+	// of a copy, and resultByRef whether the caller gives a function the address
+	// of its result.
+	argByRef(tag string, defs map[string]*StructDef) bool
+	resultByRef(tag string, defs map[string]*StructDef) bool
+	builtins() targetBuiltins
+	// libc is the musl of -musl, nil if there is none for the target.
+	libc() *muslsrc.Port
+}
 
-	// The fastest types of 16 and 32 bits are those of that size, where GCC
-	// for Linux takes long.
-	define("__INT_FAST16_TYPE__", "short int")
-	define("__UINT_FAST16_TYPE__", "short unsigned int")
-	define("__INT_FAST16_MAX__", "0x7fff")
-	define("__UINT_FAST16_MAX__", "0xffff")
-	define("__INT_FAST16_WIDTH__", "16")
-	define("__INT_FAST32_TYPE__", "int")
-	define("__UINT_FAST32_TYPE__", "unsigned int")
-	define("__INT_FAST32_MAX__", "0x7fffffff")
-	define("__UINT_FAST32_MAX__", "0xffffffffU")
-	define("__INT_FAST32_WIDTH__", "32")
+// attrSites are places of an attribute, added up.
+type attrSites int
 
-	// What the headers of picolibc ask the compiler.
-	undef("_HAVE_LONG_DOUBLE_MATH", "__HAVE_LONG_DOUBLE_MATH", "_HAVE_BUILTIN_COPYSIGNL", "__HAVE_BUILTIN_COPYSIGNL",
-		"_HAVE_FAST_FMA", "__HAVE_FAST_FMA", "_HAVE_ATTRIBUTE_NOINLINE", "__HAVE_ATTRIBUTE_NOINLINE",
-		"_HAVE_BUILTIN_EXPECT", "__HAVE_BUILTIN_EXPECT", "__PICOLIBC_FALLTHROUGH", "__GNUCLIKE_PRAGMA_DIAGNOSTIC",
-		"_ATTRIBUTE")
-	return b.String()
+const (
+	attrOnFunc   attrSites = 1 << iota // the declaration of a function
+	attrOnStruct                       // the definition of a struct or union
+)
+
+// targetFeatures is what a function is compiled for: a processor with its
+// extensions, as -m, #pragma GCC target and __attribute__((target)) say. Only
+// the target knows what is in it. Two can be compared with ==, and nil stands
+// for nothing said. Go code of the target takes its own type out of it.
+type targetFeatures interface {
+	// change applies one string of the attribute or the pragma, or returns
+	// gcc's errors.
+	change(s string) (_ targetFeatures, errs []string)
+	// macros are the directives that make the macros that depend on features
+	// those of these ones, whatever they were.
+	macros() string
+	// text is for featuresOf: the preprocessor writes it for the lexer. It has
+	// no ")".
+	text() string
+	// atomics are the sizes of objects, 1, 2, 4, 8 and 16 bytes added up: cas
+	// those with a compare-and-swap that IRAtomicCAS can be, which __sync_* use,
+	// and lockFree those, up to 8, that every other atomic operation has code for.
+	atomics() (cas, lockFree int)
+	// half reports whether there is arithmetic of _Float16. Without it that is
+	// done in float (excess.go).
+	half() bool
+}
+
+// targetBuiltins are the types and functions of the target's own headers that
+// the compiler knows by itself.
+type targetBuiltins interface {
+	// declare gives a file the types; typeUsed is called for each typedef name
+	// that it uses, and parsed at its end.
+	declare(l *lexer)
+	// vector is the vector type with the tag typeFacts.vectorTag + name, nil if there
+	// is none.
+	vector(name string) *vecType
+	typeUsed(l *lexer, name string, ct *CType)
+	parsed(l *lexer)
+	// check is asked before a name that begins with __builtin_ is refused as
+	// unknown. It types a call if it is of a builtin, and gen generates one that check
+	// has seen.
+	check(st *symTable, n *Node, errs *[]string) (TypeKind, bool)
+	gen(g *irGen, n *Node) (IRAddr, bool)
 }

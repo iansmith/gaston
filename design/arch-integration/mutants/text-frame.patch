@@ -1,0 +1,11 @@
+--- a/arm64.go
++++ b/arm64.go
+@@ -344,7 +344,7 @@
+ 	// Prologue (AAPCS64): allocate frame, establish frame record, copy args.
+ 	g.insnf("SUB $%d, RSP, RSP", f.frameSize)
+ 	g.insn("MOVD R29, 0(RSP)")   // save FP  (frame record low word)
+-	g.insn("MOVD R30, 8(RSP)")   // save LR  (frame record high word)
++	g.insn("MOVD R30, 16(RSP)")   // save LR  (frame record high word)
+ 	g.insn("MOVD RSP, R29")      // FP = SP  (frame pointer chain)
+ 	iIdx := 0
+ 	fIdx := 0

@@ -287,13 +287,23 @@ func (a *assembler) addDebug(outs []*debugOut) {
 		sec.size = uint64(len(sec.out.data))
 		sec.out.size = sec.size
 	}
+	distance, okDist := tgt.asm.dataReloc(4, false)
+	address, okAddr := tgt.asm.dataReloc(8, false)
 	for _, o := range outs {
 		for _, r := range o.relas {
-			rela := relRela{offset: uint64(base[o.sec]) + r.off, typ: elfR(elf.R_AARCH64_ABS32), section: to[r.to.sec], addend: base[r.to.sec] + int64(r.to.off)}
 			if r.to.sec == dwarfNone {
-				rela.typ, rela.section, rela.addend = elfR(elf.R_AARCH64_ABS64), a.sections[r.to.code].out, int64(r.to.off)
+				if !okAddr {
+					a.report(asmPos{}, false, "there is no 8-byte relocation for debug information")
+					return
+				}
+				to[o.sec].relas = append(to[o.sec].relas, relRela{offset: uint64(base[o.sec]) + r.off, typ: address, section: a.sections[r.to.code].out, addend: int64(r.to.off)})
+				continue
 			}
-			to[o.sec].relas = append(to[o.sec].relas, rela)
+			if !okDist {
+				a.report(asmPos{}, false, "there is no 4-byte relocation for debug information")
+				return
+			}
+			to[o.sec].relas = append(to[o.sec].relas, relRela{offset: uint64(base[o.sec]) + r.off, typ: distance, section: to[r.to.sec], addend: base[r.to.sec] + int64(r.to.off)})
 		}
 	}
 }

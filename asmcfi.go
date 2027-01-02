@@ -27,8 +27,8 @@ type asmFrame struct {
 	start, end  *asmSym
 	simple      bool
 	signal      bool
-	bKey        bool
-	column      int64 // of the return address
+	letters     string // of the target, in the augmentation of the common entry
+	column      int64  // of the return address
 	personality *asmExpr
 	personEnc   byte
 	lsda        *asmExpr
@@ -77,9 +77,7 @@ const (
 	cfaDefOffsetSF    = 0x13
 	cfaValOffset      = 0x14
 	cfaValOffsetSF    = 0x15
-	cfaNegateRA       = 0x2d
-
-	cfiDataAlign = -8
+	cfaWindowSave     = 0x2d
 )
 
 // cfiOp makes a directive that records an instruction.
@@ -108,11 +106,8 @@ func cfiOp(f func(a *assembler, fr *asmFrame, s *asmScanner) ([]byte, *asmError)
 func (s *asmScanner) cfiRegister() (int64, *asmError) {
 	s.skip()
 	at := s.pos
-	if r, ok := s.register(s.rawWord()); ok {
-		if r.kind == opndReg {
-			return int64(r.reg), nil
-		}
-		return int64(64 + r.reg), nil
+	if n, ok := tgt.asm.cfi().register(s, s.rawWord()); ok {
+		return n, nil
 	}
 	s.pos = at
 	n, err := s.constant()
@@ -140,7 +135,7 @@ func uleb(op byte, vs ...int64) []byte {
 
 // cfiOffset is the instruction that says that reg is saved at the CFA + off.
 func cfiOffset(reg, off int64) []byte {
-	n := off / cfiDataAlign
+	n := off / tgt.asm.cfi().dataAlign
 	switch {
 	case n < 0:
 		return append(uleb(cfaOffsetSF, reg), asmLEB(n, true, 0)...)
@@ -168,7 +163,7 @@ func cfiAdvance(n int64) []byte {
 
 func cfiDefOffset(off int64) []byte {
 	if off < 0 {
-		return append([]byte{cfaDefOffsetSF}, asmLEB(off/cfiDataAlign, true, 0)...)
+		return append([]byte{cfaDefOffsetSF}, asmLEB(off/tgt.asm.cfi().dataAlign, true, 0)...)
 	}
 	return uleb(cfaDefOffset, off)
 }
@@ -207,7 +202,7 @@ func cfiRegOffset(op func(fr *asmFrame, reg, off int64) []byte) asmDirective {
 		if code := op(fr, reg, off); code != nil {
 			return code, nil
 		}
-		return nil, asmErrorf(at, "offset %d is not a multiple of 8", off)
+		return nil, asmErrorf(at, "offset %d is not a multiple of %d", off, max(tgt.asm.cfi().dataAlign, -tgt.asm.cfi().dataAlign))
 	})
 }
 
@@ -260,7 +255,7 @@ var asmCFIDirectives = map[string]asmDirective{
 		if a.cfi.open != nil {
 			return asmErrorf(0, "previous CFI entry not closed (missing .cfi_endproc)")
 		}
-		fr := &asmFrame{pos: a.at, start: a.here(), column: 30}
+		fr := &asmFrame{pos: a.at, start: a.here(), column: tgt.asm.cfi().column}
 		if a.mac != nil {
 			// LLVM sorts an omitted column last, separately from an
 			// explicit .cfi_return_column 30, even though both emit 30.
@@ -272,6 +267,8 @@ var asmCFIDirectives = map[string]asmDirective{
 				return asmErrorf(at, "'simple' is expected")
 			}
 			fr.simple = true
+		} else {
+			fr.offset = tgt.asm.cfi().cfaOffset
 		}
 		a.cfi.open = fr
 		return s.end()
@@ -306,7 +303,7 @@ var asmCFIDirectives = map[string]asmDirective{
 	".cfi_def_cfa": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
 		fr.offset, fr.said = off, asmCFISaid{cfiSaidCFA, reg, off}
 		if off < 0 {
-			return append(uleb(cfaDefCFASF, reg), asmLEB(off/cfiDataAlign, true, 0)...)
+			return append(uleb(cfaDefCFASF, reg), asmLEB(off/tgt.asm.cfi().dataAlign, true, 0)...)
 		}
 		return uleb(cfaDefCFA, reg, off)
 	}),
@@ -325,22 +322,22 @@ var asmCFIDirectives = map[string]asmDirective{
 		return cfiDefOffset(fr.offset), err
 	}),
 	".cfi_offset": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
-		if off%cfiDataAlign != 0 {
+		if off%tgt.asm.cfi().dataAlign != 0 {
 			return nil
 		}
 		fr.said = asmCFISaid{cfiSaidOffset, reg, off}
 		return cfiOffset(reg, off)
 	}),
 	".cfi_rel_offset": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
-		if off -= fr.offset; off%cfiDataAlign != 0 {
+		if off -= fr.offset; off%tgt.asm.cfi().dataAlign != 0 {
 			return nil
 		}
 		return cfiOffset(reg, off)
 	}),
 	".cfi_val_offset": cfiRegOffset(func(fr *asmFrame, reg, off int64) []byte {
-		n := off / cfiDataAlign
+		n := off / tgt.asm.cfi().dataAlign
 		switch {
-		case off%cfiDataAlign != 0:
+		case off%tgt.asm.cfi().dataAlign != 0:
 			return nil
 		case n < 0:
 			return append(uleb(cfaValOffsetSF, reg), asmLEB(n, true, 0)...)
@@ -378,10 +375,8 @@ var asmCFIDirectives = map[string]asmDirective{
 		fr.offset, fr.offsets = fr.offsets[n-1], fr.offsets[:n-1]
 		return []byte{cfaRestoreState}, nil
 	}),
-	".cfi_window_save":     cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaNegateRA} }),
-	".cfi_negate_ra_state": cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaNegateRA} }),
-	".cfi_signal_frame":    cfiSimple(func(fr *asmFrame) []byte { fr.signal = true; return nil }),
-	".cfi_b_key_frame":     cfiSimple(func(fr *asmFrame) []byte { fr.bKey = true; return nil }),
+	".cfi_window_save":  cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaWindowSave} }),
+	".cfi_signal_frame": cfiSimple(func(fr *asmFrame) []byte { fr.signal = true; return nil }),
 	".cfi_return_column": cfiOp(func(a *assembler, fr *asmFrame, s *asmScanner) (_ []byte, err *asmError) {
 		fr.column, err = s.cfiRegister()
 		return nil, err
@@ -465,7 +460,7 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 	a.sec.align = 8
 	section := a.here()
 	section.loc.off = 0
-	codeAlign, begins := uint64(4), byte(0x1b)
+	codeAlign, begins := uint64(tgt.asm.cfi().codeAlign), byte(0x1b)
 	if a.mac != nil {
 		codeAlign, begins = 1, ehPCRel8
 	}
@@ -516,9 +511,7 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 					if fr.signal {
 						augmentation += "S"
 					}
-					if fr.bKey {
-						augmentation += "B"
-					}
+					augmentation += fr.letters
 					a.cfiWord(0)
 				} else {
 					a.cfiWord(-1)
@@ -526,10 +519,10 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 				a.emit([]byte{1})
 				a.emit(append([]byte(augmentation), 0))
 				leb(int64(codeAlign))
-				a.emit(asmLEB(cfiDataAlign, true, 0))
+				a.emit(asmLEB(tgt.asm.cfi().dataAlign, true, 0))
 				column := fr.column
-				if a.mac != nil && column == math.MaxInt32 {
-					column = 30
+				if a.mac != nil && fr.column == math.MaxInt32 {
+					column = tgt.asm.cfi().column
 				}
 				a.emit([]byte{byte(column)})
 				if eh {
@@ -559,7 +552,8 @@ func (a *assembler) frameTable(eh bool, frames []*asmFrame) {
 					a.emit([]byte{begins})
 				}
 				if !fr.simple {
-					a.emit(uleb(cfaDefCFA, 31, 0))
+					a.emit(uleb(cfaDefCFA, tgt.asm.cfi().cfaReg, tgt.asm.cfi().cfaOffset))
+					a.emit(tgt.asm.cfi().start)
 				}
 			})
 		}
@@ -616,7 +610,7 @@ func (a *assembler) cfiValue(e *asmExpr, size int, got bool) {
 
 // sameCIE reports whether the entries of two frames share their first part.
 func (k *asmFrame) sameCIE(fr *asmFrame) bool {
-	return k.simple == fr.simple && k.signal == fr.signal && k.bKey == fr.bKey && k.column == fr.column &&
+	return k.simple == fr.simple && k.signal == fr.signal && k.letters == fr.letters && k.column == fr.column &&
 		k.personEnc == fr.personEnc && k.lsdaEnc == fr.lsdaEnc && k.personality.same(fr.personality) && (k.lsda == nil) == (fr.lsda == nil)
 }
 
@@ -661,7 +655,7 @@ func (a *assembler) macFrames() {
 	slices.SortStableFunc(described, func(x, y *asmFrame) int {
 		return cmp.Or(strings.Compare(x.personality.symbolName(), y.personality.symbolName()), cmp.Compare(x.personEnc, y.personEnc),
 			cmp.Compare(x.lsdaEnc, y.lsdaEnc), boolCompare(x.signal, y.signal), boolCompare(x.simple, y.simple),
-			cmp.Compare(x.column, y.column), boolCompare(x.bKey, y.bKey))
+			cmp.Compare(x.column, y.column), strings.Compare(x.letters, y.letters))
 	})
 	a.enter(a.macSection(machoEHFrame), 0)
 	a.frameTable(true, described)
@@ -684,88 +678,4 @@ func (e *asmExpr) symbolName() string {
 		return ""
 	}
 	return e.sym.name
-}
-
-// unwindPairs are the pairs of registers that the encoding of a frame can say
-// are saved, by the numbers that DWARF has for them: X19 to X28 and D8 to
-// D15. A pair has to come before those that are after it here.
-var unwindPairs = []struct {
-	first, second int64
-	bit           uint32
-}{
-	{19, 20, 0x1}, {21, 22, 0x2}, {23, 24, 0x4}, {25, 26, 0x8}, {27, 28, 0x10},
-	{72, 73, 0x100}, {74, 75, 0x200}, {76, 77, 0x400}, {78, 79, 0x800},
-}
-
-// unwindPairBits is the bits of all of them.
-const unwindPairBits = 0xF1F
-
-// compactEncoding is the encoding of the frame for the unwinder of macOS,
-// found as LLVM finds it. The directives have to say one of two things in the
-// order that clang writes them in, or the encoding says "see __eh_frame":
-//
-//   - a frame record at the top of the frame: .cfi_def_cfa w29, 16, then
-//     .cfi_offset of w30 and of w29, then the pairs of registers below them,
-//     each 8 bytes under the one before;
-//   - no frame record: .cfi_def_cfa_offset with the size of the frame, and
-//     the pairs.
-//
-// A function that says nothing has no frame, with LLVM.
-func (fr *asmFrame) compactEncoding() uint32 {
-	if len(fr.ops) == 0 {
-		return unwindModeFrameless
-	}
-	if name := fr.personality.symbolName(); fr.personality != nil && name != "___gxx_personality_v0" && name != "___objc_personality_v0" {
-		return unwindModeDwarf // the linker has a number for few routines
-	}
-	said := func(i int) asmCFISaid {
-		if i < len(fr.ops) {
-			return fr.ops[i].said
-		}
-		return asmCFISaid{}
-	}
-	var encoding uint32
-	var stack, last int64
-	for i := 0; i < len(fr.ops); i++ {
-		switch op := said(i); op.what {
-		case cfiSaidCFA:
-			lr, fp := said(i+1), said(i+2)
-			if i += 2; op.reg != unwindRegX29 || lr != (asmCFISaid{cfiSaidOffset, unwindRegX30, fp.off + 8}) || fp.what != cfiSaidOffset || fp.reg != unwindRegX29 {
-				return unwindModeDwarf
-			}
-			last = fp.off
-			encoding |= unwindModeFrame
-		case cfiSaidCFAOffset:
-			if stack != 0 {
-				return unwindModeDwarf
-			}
-			stack = max(op.off, -op.off)
-		case cfiSaidOffset:
-			second := said(i + 1)
-			if i++; last != 0 && op.off != last-8 || second.what != cfiSaidOffset || second.off != op.off-8 {
-				return unwindModeDwarf
-			}
-			last = second.off
-			bit := uint32(0)
-			for _, p := range unwindPairs {
-				if p.first == op.reg && p.second == second.reg {
-					bit = p.bit
-				}
-			}
-			// The pairs with a higher bit are those that come after.
-			if bit == 0 || encoding&unwindPairBits&^(bit<<1-1) != 0 {
-				return unwindModeDwarf
-			}
-			encoding |= bit
-		default:
-			return unwindModeDwarf
-		}
-	}
-	if encoding&unwindModeFrame == 0 {
-		if stack > unwindStackMax*16 {
-			return unwindModeDwarf
-		}
-		encoding |= unwindModeFrameless | uint32(stack/16)<<unwindStackShift
-	}
-	return encoding
 }

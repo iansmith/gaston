@@ -55,25 +55,28 @@ type options struct {
 	linkVerbose   bool     // -Wl,--verbose
 	archGiven     bool     // -march=, which -mcpu= does not change
 	cpuGiven      bool     // -mcpu=
-	noA53Fix      bool     // -mno-fix-cortex-a53-843419
-	a53Fix        *a53Fix  // -Wl,--fix-cortex-a53-843419, whatever -m says
-	relocatable   bool     // -r: the output is an object (relink.go)
-	strip         bool     // -s
-	stripDebug    bool     // -Wl,-S: no sections for a debugger
-	discardAll    bool     // -Wl,-x: no symbols that are local to a file
-	mapFile       string   // -Wl,-Map
-	linkStack     string   // -z execstack or noexecstack (nestedlink.go)
-	noStackWarning bool    // -Wl,--no-warn-execstack
-	query         string   // -dumpversion and the like
-	undef         bool     // -undef
-	noLineMarkers bool     // -P
-	keepComments  bool     // -C
-	macroComments bool     // -CC
-	deps          depOptions
-	link          linkRequest // dynopt.go
-	target        targetOptions // target.go
-	plan          *linkPlan
-	macPlan       macLinkOptions // the link of a command for macOS (macldrive.go)
+	// What the options of the linker say about the faults of processors, nil for
+	// nothing, and what -m says.
+	linkRepair     *repairMode
+	machineRepair  repairMode
+	relocatable    bool   // -r: the output is an object (relink.go)
+	strip          bool   // -s
+	stripDebug     bool   // -Wl,-S: no sections for a debugger
+	discardAll     bool   // -Wl,-x: no symbols that are local to a file
+	mapFile        string // -Wl,-Map
+	linkStack      string // -z execstack or noexecstack (nestedlink.go)
+	noStackWarning bool   // -Wl,--no-warn-execstack
+	query          string // -dumpversion and the like
+	undef          bool   // -undef
+	noLineMarkers  bool   // -P
+	keepComments   bool   // -C
+	macroComments  bool   // -CC
+	deps           depOptions
+	link           linkRequest    // dynopt.go
+	target         targetOptions  // system.go
+	plainChar      []plainCharArg // -f[un]signed-char, checked after chooseTarget
+	plan           *linkPlan
+	macPlan        macLinkOptions // the link of a command for macOS (macldrive.go)
 }
 
 // valueOption is an option that takes a value, joined to it or separate.
@@ -130,7 +133,9 @@ func parseArgs(args []string) (*options, error) {
 		"trigraphs": &trigraphsOption,
 		"undef":     &o.undef, "P": &o.noLineMarkers, "C": &o.keepComments, "CC": &o.macroComments,
 	}
-	floatingOptions, ofast, strictAlign, commandTarget = nil, false, false, archTarget("armv8-a")
+	floatingOptions, ofast = nil, false
+	tgt = selectedTarget(args)
+	tgt.front.reset()
 	picMode, picLevel, noPLT, defaultVisibility, tlsModelOption = picNone, 0, false, 0, tlsGlobalDynamic
 	// As with GCC what -Wp, passes on comes after all the other options.
 	var last []string
@@ -273,6 +278,13 @@ next:
 	if err := o.chooseTarget(); err != nil {
 		return nil, err
 	}
+	for _, pc := range o.plainChar {
+		if known, refused := plainCharOption(pc.rest); refused != "" {
+			return nil, fmt.Errorf("%s: not supported: %s", pc.arg, refused)
+		} else if !known {
+			return nil, fmt.Errorf("unrecognized command-line option '%s'", pc.arg)
+		}
+	}
 	if !o.musl && !wasNoStdInc || targetSystem.macos {
 		// The default runtime has no threads, and so no <threads.h>: C11 lets
 		// an implementation without them say so. musl has them, with -musl or
@@ -315,6 +327,43 @@ next:
 		o.note("-CC: comments in macro definitions are not kept")
 	}
 	return o, o.deps.check()
+}
+
+// selectedTarget finds the processor before interpreting machine options.
+// Use the driver's option parser to consume values such as framework names.
+// The full pass diagnoses errors and chooseTarget checks the entire triple.
+func selectedTarget(args []string) *target {
+	var scan options
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-musl" || arg == "--musl" {
+			scan.musl = true
+			continue
+		}
+		if arg == "--sysroot" || arg == "--param" ||
+			slices.ContainsFunc(valueOptions, func(v valueOption) bool { return v.name == arg }) {
+			i++
+			continue
+		}
+		scan.targetOption(arg, func() (string, error) {
+			i++
+			if i == len(args) {
+				return "", nil
+			}
+			return args[i], nil
+		})
+	}
+	name := scan.target.target
+	if name == "" && !scan.musl {
+		name = defaultTarget()
+	}
+	arch, _, _ := strings.Cut(name, "-")
+	for _, t := range targets {
+		if t.matchesArch(arch) {
+			return t
+		}
+	}
+	return targets[0]
 }
 
 // assemblyProbe is what -S comes to. gaston writes object files; the assembly

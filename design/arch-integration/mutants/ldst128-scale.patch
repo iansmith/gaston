@@ -1,0 +1,11 @@
+--- a/linkreloc.go
++++ b/linkreloc.go
+@@ -174,7 +174,7 @@
+ 	case rAArch64Ldst64AbsLo12NC:
+ 		return lo12(3)
+ 	case rAArch64Ldst128AbsLo12NC:
+-		return lo12(4)
++		return lo12(3)
+ 	case rAArch64Ld64GotLo12NC:
+ 		if err := expect(0xffc00000, 0xf9400000, "64-bit load"); err != nil {
+ 			return 0, err

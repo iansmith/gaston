@@ -58,7 +58,7 @@ func checkExecSections(t *testing.T, bin string, tlsInPlace bool) {
 				p.Type == elf.PT_TLS && !tls || s.Type == elf.SHT_NOBITS && tls != (p.Type == elf.PT_TLS) {
 				continue
 			}
-			if s.Type == elf.SHT_NOBITS && p.Type == elf.PT_LOAD && s.Addr > next && s.Addr%pageSize == 0 && s.Addr-next < pageSize {
+			if s.Type == elf.SHT_NOBITS && p.Type == elf.PT_LOAD && s.Addr > next && s.Addr%tgt.staticPage == 0 && s.Addr-next < tgt.staticPage {
 				// The memory that starts as zeros begins on a page of its
 				// own, in the segment of the data.
 				mem += s.Addr - next

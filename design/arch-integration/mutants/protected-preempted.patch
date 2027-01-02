@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -822,7 +822,7 @@
+ 	if !s.here() {
+ 		return s.lib != nil || l.d.kind != kindStaticPIE && !s.hiddenHere() && (s.weak || l.d.kind == kindShared)
+ 	}
+-	if l.d.kind != kindShared || !s.export || s.vis != elf.STV_DEFAULT {
++	if l.d.kind != kindShared || !s.export || s.vis == elf.STV_HIDDEN {
+ 		return false
+ 	}
+ 	if l.d.exportList != nil {

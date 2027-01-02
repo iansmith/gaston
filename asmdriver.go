@@ -4,6 +4,7 @@ import (
 	"debug/elf"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -51,7 +52,7 @@ func assemblerOptions(args []string) error {
 			asmOpts.noWarnings = true
 		case "--fatal-warnings":
 			asmOpts.fatalWarnings = true
-		case "--warn", "--64", "-EL", "-mabi=lp64", "-k", "-K", "-mlittle-endian":
+		case "--warn", "-k", "-K":
 			// What gaston does.
 		case "-g", "--gen-debug", "--gdwarf-5", "-gdwarf-5":
 			asmOpts.debug = true
@@ -59,7 +60,9 @@ func assemblerOptions(args []string) error {
 			if v, old := oldDwarf(arg); old {
 				return fmt.Errorf("-Wa,%s: DWARF version %s is not supported, only version 5", arg, v)
 			}
-			if !strings.HasPrefix(arg, "-march=") && !strings.HasPrefix(arg, "-mcpu=") { // it has all instructions
+			if !slices.ContainsFunc(tgt.syntax.options, func(o string) bool {
+				return arg == o || strings.HasSuffix(o, "=") && strings.HasPrefix(arg, o)
+			}) {
 				return fmt.Errorf("-Wa,%s: gaston's assembler has no such option", arg)
 			}
 		}
@@ -150,7 +153,7 @@ func (p *preprocessor) forAssembler() func() {
 		delete(p.defines, name)
 	}
 	// The assembler has the instructions that these say, also where C has not.
-	for _, name := range []string{"__ASSEMBLER__", "__ARM_NEON", "__ARM_FEATURE_CLZ", "__ARM_FEATURE_FMA", "__ARM_FEATURE_IDIV", "__ARM_FEATURE_NUMERIC_MAXMIN", "__AARCH64_CMODEL_SMALL__"} {
+	for _, name := range append([]string{"__ASSEMBLER__"}, tgt.asm.predefined()...) {
 		if p.defines[name] == nil {
 			p.defines[name] = &macroDef{body: []bodyTok{{ppTok: ppTok{kind: ppNumber, text: "1", ws: " "}, param: -1}}}
 		}

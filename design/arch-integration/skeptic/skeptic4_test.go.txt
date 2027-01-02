@@ -1,0 +1,24 @@
+package main
+
+import (
+	"debug/elf"
+	"testing"
+)
+
+func TestSkepticPersonality(t *testing.T) {
+	for _, enc := range []string{"0x1b", "0x3", "0x0"} {
+		withProbe(func() {
+			b := &probeBench{t, t.TempDir()}
+			if err := b.source("x.s", ".text\n.globl _start\n_start: .cfi_startproc\n.cfi_personality "+enc+", pers\nmovi r1, 3\nsys 0\npers: ret\n.cfi_endproc\n"); err != nil {
+				t.Error(enc, err)
+				return
+			}
+			if err := b.probe("-musl", "-nostdlib", "-Wl,-Bdynamic", "-o", b.path("prog"), b.path("x.o")); err != nil {
+				t.Error(enc, err)
+				return
+			}
+			f, _ := elf.Open(b.path("prog"))
+			t.Log(enc, ".eh_frame", f.Section(".eh_frame") != nil, ".eh_frame_hdr", f.Section(".eh_frame_hdr") != nil)
+		})
+	}
+}

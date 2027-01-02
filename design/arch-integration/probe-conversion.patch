@@ -1,0 +1,511 @@
+diff -ruN -x 'probe*' -x 'boundary*' base/arm64targetasm.go f/arm64targetasm.go
+--- base/arm64targetasm.go	2026-12-27 18:55:36.000000000 +0000
++++ f/arm64targetasm.go	2026-12-27 18:52:36.264025400 +0000
+@@ -13,7 +13,7 @@
+ // arm64Insn is an instruction of asmtable.go.
+ type arm64Insn struct {
+ 	asmInst
+-	read []asmOpnd // the operands without what resolve has found
++	known asmInst // the same with the values that resolve has found
+ }
+ 
+ // instruction reads an instruction, or "alias .req register", which is none.
+@@ -33,13 +33,13 @@
+ 	if err := s.asm.poolOperand(&inst); err != nil {
+ 		return nil, err
+ 	}
+-	return &arm64Insn{inst, inst.ops}, nil
++	return &arm64Insn{inst, inst}, nil
+ }
+ 
+ // resolve can be called again when the places of symbols have changed.
+ func (i *arm64Insn) resolve() *asmError {
+-	i.ops = i.read
+-	return i.asmInst.resolve()
++	i.known = i.asmInst
++	return i.known.resolve()
+ }
+ 
+ func (i *arm64Insn) pending() (bool, *asmError) {
+@@ -50,12 +50,10 @@
+ 	return pending, nil
+ }
+ 
+-var arm64Sizes = []int{4}
+-
+-func (*arm64Insn) sizes() []int { return arm64Sizes }
++func (*arm64Insn) sizes() []int { return []int{4} }
+ 
+ func (i *arm64Insn) encode(int) ([]byte, []asmFix, *asmError) {
+-	word, fix, err := encodeAsm(i.asmInst)
++	word, fix, err := encodeAsm(i.known)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+diff -ruN -x 'probe*' -x 'boundary*' base/asmdriver.go f/asmdriver.go
+--- base/asmdriver.go	2026-12-27 18:55:36.000000000 +0000
++++ f/asmdriver.go	2026-12-27 18:52:36.416120302 +0000
+@@ -139,7 +139,9 @@
+ 		delete(p.defines, name)
+ 	}
+ 	// The assembler has the instructions that these say, also where C has not.
+-	for _, name := range []string{"__ASSEMBLER__", "__ARM_NEON", "__ARM_FEATURE_CLZ", "__ARM_FEATURE_FMA", "__ARM_FEATURE_IDIV", "__ARM_FEATURE_NUMERIC_MAXMIN", "__AARCH64_CMODEL_SMALL__"} {
++	names := []string{"__ASSEMBLER__", "__ARM_NEON", "__ARM_FEATURE_CLZ", "__ARM_FEATURE_FMA", "__ARM_FEATURE_IDIV", "__ARM_FEATURE_NUMERIC_MAXMIN", "__AARCH64_CMODEL_SMALL__"}
++	if foreign() { names = names[:1] }
++	for _, name := range names {
+ 		if p.defines[name] == nil {
+ 			p.defines[name] = &macroDef{body: []bodyTok{{ppTok: ppTok{kind: ppNumber, text: "1", ws: " "}, param: -1}}}
+ 		}
+diff -ruN -x 'probe*' -x 'boundary*' base/asmfile.go f/asmfile.go
+--- base/asmfile.go	2026-12-27 18:55:36.000000000 +0000
++++ f/asmfile.go	2026-12-27 18:52:36.264516759 +0000
+@@ -750,8 +750,7 @@
+ 			a.report(asmPos{}, false, "section '%s' is ordered by '%s', which is not here", sec.name, sec.linked)
+ 		}
+ 	}
+-	for i, f := range a.fixups {
+-		a.fixups[i] = nil // of a large file they are most of the memory
++	for _, f := range a.fixups {
+ 		a.at = f.pos
+ 		if err := a.complete(f); err != nil {
+ 			a.report(asmPos{f.pos.src, f.pos.off + err.pos}, false, "%s", err.msg)
+@@ -851,7 +850,7 @@
+ 		return false
+ 	}
+ 	return !slices.ContainsFunc(fixes, func(r asmFix) bool {
+-		place, sym, n, near := r.near(tgt.link.classify(r.rtype), f.loc.frag.sec, f.loc.address()+uint64(r.off))
++		place, sym, n, near := r.near(f.loc.frag.sec, f.loc.address()+uint64(r.off))
+ 		return !near || r.apply(code, place, sym, n) != nil
+ 	})
+ }
+@@ -929,7 +928,7 @@
+ 	}
+ 	at += uint64(r.off)
+ 	info := tgt.link.classify(r.rtype)
+-	place, sym, addend, near := r.near(info, sec, at) // before the symbol counts as used
++	place, sym, addend, near := r.near(sec, at) // before the symbol counts as used
+ 	if r.val.add == nil {
+ 		if near {
+ 			return r.apply(code, place, sym, addend)
+@@ -967,8 +966,8 @@
+ 
+ // near reports whether the assembler applies the relocation, whose field is at
+ // the address at of sec, itself: then what linkArch.apply wants for it.
+-func (r asmFix) near(info relocInfo, sec *asmSection, at uint64) (place, sym uint64, addend int64, ok bool) {
+-	if r.val.sub != nil || !info.near {
++func (r asmFix) near(sec *asmSection, at uint64) (place, sym uint64, addend int64, ok bool) {
++	if r.val.sub != nil || !tgt.link.classify(r.rtype).near {
+ 		return 0, 0, 0, false
+ 	}
+ 	if r.val.add == nil {
+diff -ruN -x 'probe*' -x 'boundary*' base/dynlink.go f/dynlink.go
+--- base/dynlink.go	2026-12-27 18:55:36.925148003 +0000
++++ f/dynlink.go	2026-12-27 18:52:36.394666907 +0000
+@@ -433,6 +433,14 @@
+ 			return fmt.Errorf("linker: %s: unsupported: %s", obj.path, strings.Join(obj.unsupported, ", "))
+ 		}
+ 	}
++	if foreign() {
++		sets := []routineSet{routinesHelpers}
++		if l.d.executable() { sets = append(sets, routinesMusl) }
++		extra, err := scratchRoutines(l.objs, sets, routineNeeds{dynamic: true}, l.d.executable() && !l.noStartFiles)
++		if err != nil { return err }
++		for _, o := range extra { stdChunks(o) }
++		l.objs = append(l.objs, extra...)
++	}
+ 	libs = slices.DeleteFunc(libs, func(lib *sharedLib) bool { return !lib.active() })
+ 	l.allLibs, l.complete = needLibs(libs, l.d.searchDirs)
+ 	return nil
+@@ -443,6 +451,7 @@
+ // uses them, and no other output sees them.
+ func (l *dynLinker) selectPrims(libs []*sharedLib) {
+ 	l.prims = nil
++	if foreign() { return }
+ 	table := muslPrims
+ 	if l.d.entry == ldsoEntry {
+ 		table = slices.Concat(table, ldsoPrims)
+@@ -1105,7 +1114,9 @@
+ // walk goes through all relocations of the objects.
+ func (l *dynLinker) walk() error {
+ 	for _, obj := range l.objs {
++		skip := 0
+ 		for _, rela := range obj.relas {
++			if skip > 0 { skip--; continue }
+ 			info := tgt.link.classify(rela.rtype)
+ 			width := info.size
+ 			if !info.code {
+@@ -1114,7 +1125,7 @@
+ 			if l.direct && !isDirect(rela.rtype) {
+ 				continue
+ 			}
+-			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
++			if n := uint64(len(obj.textData)); rela.offset%info.align != 0 || rela.offset > n || n-rela.offset < width {
+ 				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
+ 			}
+ 			s, err := l.target(obj, rela, ".text")
+@@ -1126,7 +1137,11 @@
+ 				at := obj.textOff + rela.offset
+ 				code, place = l.text.bytes[at:], l.codeBase+at
+ 			}
+-			if width == 8 {
++			if foreign() && width != 8 {
++				tx, off := obj.textData, rela.offset
++				if !l.scanning { tx, off = l.text.bytes, obj.textOff+rela.offset }
++				skip, err = l.scratchReloc(tx, off, rela, s, place)
++			} else if width == 8 {
+ 				// An address among the code, which the loader does not write to.
+ 				if s != nil && l.preempted(s) && l.d.kind == kindExec && s.lib != nil {
+ 					err = l.needAddress(s)
+@@ -1167,12 +1182,14 @@
+ 
+ func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
+ 	width := uint64(8)
+-	switch rela.rtype {
+-	case rAArch64Abs64:
++	c := tgt.link.classify(rela.rtype)
++	abs := c.class == relocAbs && c.size == 8
++	switch {
++	case abs:
+ 		if l.direct {
+ 			return nil
+ 		}
+-	case rAArch64Prel32:
++	case c.class == relocPC && c.plain && c.size == 4:
+ 		width = 4
+ 	default:
+ 		return l.unknown(obj, rela, ch.section)
+@@ -1185,7 +1202,7 @@
+ 		return err
+ 	}
+ 	place := func() uint64 { return ch.out.addr + ch.off + rela.offset }
+-	if rela.rtype == rAArch64Abs64 {
++	if abs {
+ 		value, err := l.abs64(ch, s, uint64(rela.addend), place)
+ 		if err != nil {
+ 			return fmt.Errorf("linker: %s: %s: %w", obj.path, ch.section, err)
+diff -ruN -x 'probe*' -x 'boundary*' base/dynout.go f/dynout.go
+--- base/dynout.go	2026-12-27 18:55:36.925653722 +0000
++++ f/dynout.go	2026-12-27 18:52:36.394704291 +0000
+@@ -376,7 +376,7 @@
+ func (l *dynLinker) layoutCode() {
+ 	cb := newCodeBuilder(nil)
+ 	l.cb = cb
+-	if len(l.pltSyms) > 0 {
++	if len(l.pltSyms) > 0 && !foreign() {
+ 		cb.instrs = append(cb.instrs, pltHeaderCode[:]...)
+ 		for range l.pltSyms {
+ 			cb.instrs = append(cb.instrs, pltEntryCode[:]...)
+@@ -390,6 +390,7 @@
+ 		p.emit(cb)
+ 	}
+ 	l.text = &linkText{base: l.codeBase, bytes: wordBytes(cb.instrs)}
++	if foreign() { l.text.bytes = make([]byte, l.pltSize()) }
+ 	l.text.addObjects(l.objs, l.a53)
+ }
+ 
+@@ -977,7 +978,11 @@
+ 		return nil
+ 	}
+ 	le := binary.LittleEndian
++	if foreign() {
++		if err := tgt.link.plt().write(l.text.bytes[:l.pltSize()], l.codeBase, l.gotPlt.addr, len(l.pltSyms)); err != nil { return err }
++	}
+ 	set := func(at int, slot uint64) error {
++		if foreign() { return nil }
+ 		for i, rtype := range []uint32{rAArch64AdrPrelPgHi21, rAArch64Ldst64AbsLo12NC, rAArch64AddAbsLo12NC} {
+ 			insn, err := relocInsn(l.cb.instrs[at+i], rtype, l.codeBase+uint64(at+i)*4, slot)
+ 			if err != nil {
+diff -ruN -x 'probe*' -x 'boundary*' base/flags.go f/flags.go
+--- base/flags.go	2026-12-27 18:55:36.000000000 +0000
++++ f/flags.go	2026-12-27 18:52:36.416204259 +0000
+@@ -178,6 +178,7 @@
+ 			if new(fpState).set(rest) {
+ 				floatingOptions = append(floatingOptions, rest)
+ 			}
++			if foreign() && (rest == "signed-char" || rest == "unsigned-char") { t := *tgt; t.facts.charSigned = rest == "signed-char"; tgt = &t; return true, nil }
+ 			if harmlessF.MatchString(rest) {
+ 				return true, nil
+ 			}
+diff -ruN -x 'probe*' -x 'boundary*' base/linker.go f/linker.go
+--- base/linker.go	2026-12-27 18:55:36.925958663 +0000
++++ f/linker.go	2026-12-27 18:52:36.394805814 +0000
+@@ -656,7 +656,7 @@
+ 					return err
+ 				}
+ 			}
+-			for _, p := range selectMuslPrims(objs, !opts.noStartFiles) {
++			for _, p := range func() []muslPrim { if foreign() { return nil }; return selectMuslPrims(objs, !opts.noStartFiles) }() {
+ 				for _, ref := range p.refs {
+ 					if defined[ref] {
+ 						continue
+@@ -690,8 +690,17 @@
+ 	setEnviron := runtime && environWanted(objs)
+ 	// The out-of-line atomic operations and their flag (lseatomics.go).
+ 	lseHelpers := selectLSEPrims(objs)
++	if foreign() { lseHelpers = nil }
+ 	lseFlag := lseFlagWanted(objs, lseHelpers)
+-	if !runtime {
++	if foreign() {
++		cb = newCodeBuilder(nil)
++		sets := []routineSet{routinesMusl, routinesHelpers}
++		if runtime { sets[0] = routinesDefault }
++		extra, err := scratchRoutines(objs, sets, routineNeeds{noStart: opts.noStartFiles, threads: hasThreadLocals(objs)}, !opts.noStartFiles)
++		if err != nil { return err }
++		objs = append(extra, objs...)
++		_ = prims
++	} else if !runtime {
+ 		prims = selectMuslPrims(objs, !opts.noStartFiles)
+ 		if lseFlag {
+ 			prims = withLSEInit(prims)
+@@ -705,7 +714,7 @@
+ 		}
+ 	}
+ 	// And the routine that makes written instructions runnable (clearcache.go).
+-	for _, p := range slices.Concat(lseHelpers, selectCachePrims(objs), selectQuadPrims(objs)) {
++	for _, p := range func() []muslPrim { if foreign() { return nil }; return slices.Concat(lseHelpers, selectCachePrims(objs), selectQuadPrims(objs)) }() {
+ 		cb.defineLabel(p.name)
+ 		for _, alias := range p.aliases {
+ 			cb.defineLabel(alias)
+@@ -934,6 +943,7 @@
+ 
+ 	// The flag of the atomic helpers is the linker's own, or else the one an
+ 	// object defines.
++	if foreign() { symVA[tpGlobalName] = threadPointer }
+ 	if lseFlag {
+ 		symVA[lseFlagName] = addrs[lseFlagName]
+ 	} else if va, ok := symVA[lseFlagName]; ok {
+@@ -966,7 +976,8 @@
+ 	// "'name' (referenced by file)"; any entry fails the link.
+ 	undefRefs := make(map[string]bool)
+ 
+-	if !runtime {
++	if foreign() {
++	} else if !runtime {
+ 		// Let applyFixups resolve the routines' branches to C functions.
+ 		for _, p := range prims {
+ 			for _, ref := range p.refs {
+@@ -1076,14 +1087,16 @@
+ 			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, tgt.link.relocName(rela.rtype), name, section)
+ 		}
+ 
++		skip := 0
+ 		for _, rela := range obj.relas {
++			if skip > 0 { skip--; continue }
+ 			at := obj.textOff + rela.offset
+ 			info := tgt.link.classify(rela.rtype)
+ 			width := info.size
+ 			if !info.code || info.class == relocGOTBase { // there is no GOT
+ 				return unknown(rela, ".text")
+ 			}
+-			if n := uint64(len(obj.textData)); rela.offset%4 != 0 || rela.offset > n || n-rela.offset < width {
++			if n := uint64(len(obj.textData)); rela.offset%info.align != 0 || rela.offset > n || n-rela.offset < width {
+ 				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
+ 			}
+ 			va, ok, err := resolve(rela, ".text")
+@@ -1092,6 +1105,20 @@
+ 			}
+ 			place := lnkCodeBase + at
+ 			target := va + uint64(rela.addend)
++			if foreign() {
++				use := relocUse{rtype: rela.rtype, addend: rela.addend}
++				can := func(f linkForm) bool { use.form = f; o, n := tgt.link.canApply(text.bytes, at, use); if o { skip = n }; return o }
++				switch {
++				case !ok && can(formNothing):
++				case info.class == relocGOT && can(formDirect):
++				case info.thread && can(formTPLocal):
++					va -= threadPointer
++				default:
++					use.form = formGiven
++				}
++				if err := tgt.link.apply(text.bytes, at, use, place, va); err != nil { return fmt.Errorf("linker: %s: %w", obj.path, err) }
++				continue
++			}
+ 			switch {
+ 			case rela.rtype == rAArch64Abs64:
+ 				// A 64-bit absolute address in a literal pool.
+@@ -1122,9 +1149,11 @@
+ 		patchData := func(section string, relas []lnkRela, merged []byte, base, off, size uint64) error {
+ 			for _, rela := range relas {
+ 				width := uint64(8)
+-				switch rela.rtype {
+-				case rAArch64Abs64:
+-				case rAArch64Prel32:
++				c := tgt.link.classify(rela.rtype)
++				abs := c.class == relocAbs && c.size == 8
++				switch {
++				case abs:
++				case c.class == relocPC && c.plain && c.size == 4:
+ 					width = 4
+ 				default:
+ 					return unknown(rela, section)
+@@ -1138,7 +1167,7 @@
+ 				}
+ 				at := off + rela.offset
+ 				value := va + uint64(rela.addend)
+-				if rela.rtype == rAArch64Abs64 {
++				if abs {
+ 					binary.LittleEndian.PutUint64(merged[at:], value)
+ 					continue
+ 				}
+diff -ruN -x 'probe*' -x 'boundary*' base/preproc.go f/preproc.go
+--- base/preproc.go	2026-12-27 18:55:36.000000000 +0000
++++ f/preproc.go	2026-12-27 18:52:36.414531297 +0000
+@@ -3013,7 +3013,7 @@
+ 	pp.defines["__INCLUDE_LEVEL__"] = number(func(p *preprocessor) int { return len(p.files) - 1 })
+ 	pp.defines["__COUNTER__"] = number(func(p *preprocessor) int { p.counter++; return p.counter - 1 })
+ 	pp.defines["__FILE_NAME__"], pp.defines["__TIMESTAMP__"] = text(fileName), text(fileTimestamp)
+-	pp.process(longDoubleMacros(builtinSrc), predefined)
++	pp.process(longDoubleMacros(scratchMacros(builtinSrc)), predefined)
+ 	pp.process(cStd.macros()+hostedMacros()+floatingMacros()+alignMacros()+tgt.front.macros()+halfMacros, predefined)
+ 	pp.macrosOf = tgt.front.features()
+ 
+@@ -4936,7 +4936,7 @@
+ 	if p.noStdInc {
+ 		return "", false
+ 	}
+-	content, ok := builtinHeaders[filename]
++	content, ok := scratchHeader(filename)
+ 	return guardHeader(filename, longDoubleMacros(content)), ok
+ }
+ 
+diff -ruN -x 'probe*' -x 'boundary*' base/scratch.go f/scratch.go
+--- base/scratch.go	1970-01-01 00:00:00.000000000 +0000
++++ f/scratch.go	2026-12-27 18:52:36.395019137 +0000
+@@ -0,0 +1,87 @@
++package main
++import ("debug/elf";"cmp";"slices";"fmt")
++func foreign() bool { return tgt.machine != elf.EM_AARCH64 }
++func scratchRoutines(objs []*objFile, sets []routineSet, needs routineNeeds, start bool) ([]*objFile, error) {
++	have := map[string]bool{}
++	var out []*objFile
++	for again := true; again; {
++		again = false
++		defined, wanted := linkNames(append(slices.Clone(objs), out...))
++		for _, set := range sets {
++			for _, r := range tgt.link.routines(set, needs) {
++				if have[r.name] || defined[r.name] || !wanted[r.name] && !((start || defined[muslStartC]) && r.name == muslEntry) { continue }
++				have[r.name], again = true, true
++				res, err := r.code()
++				if err != nil { return nil, err }
++				o := &objFile{path: "linker", textData: res.text, textAlign: res.align, syms: []lnkSym{{}}}
++				for _, n := range append(append([]string{r.name}, r.aliases...), r.inner...) {
++					o.syms = append(o.syms, lnkSym{name: n, value: res.labels[n], secName: ".text", binding: elf.STB_GLOBAL, typ: elf.STT_FUNC})
++				}
++				for _, ref := range res.refs {
++					name := ref.name
++					if r.fallback[name] != "" && !defined[name] { name = r.fallback[name] }
++					i := slices.IndexFunc(o.syms, func(s lnkSym) bool { return s.name == name })
++					if i < 0 { i = len(o.syms); o.syms = append(o.syms, lnkSym{name: name, binding: elf.STB_GLOBAL}) }
++					o.relas = append(o.relas, lnkRela{ref.off, uint32(i), ref.rtype, ref.addend})
++				}
++				out = append(out, o)
++			}
++		}
++	}
++	return out, nil
++}
++func (l *dynLinker) gdEntry(s *dynSym) uint64 {
++	if s.gotDesc == 0 {
++		s.gotDesc = l.slot(16)
++		d := tgt.link.dyn()
++		if l.preempted(s) {
++			l.relocate(d.dtpMod, s, l.gotAt(s.gotDesc), nil)
++			l.relocate(d.dtpOff, s, l.gotAt(s.gotDesc+8), nil)
++		} else {
++			l.relocate(d.dtpMod, nil, l.gotAt(s.gotDesc), nil)
++			l.gotFill = append(l.gotFill, gotSlot{s.gotDesc + 8, func() uint64 { return l.addr(s) - l.tlsStart }})
++		}
++	}
++	if l.scanning { return 0 }
++	return l.gotSec.addr + s.gotDesc
++}
++func (l *dynLinker) scratchReloc(text []byte, off uint64, rela lnkRela, s *dynSym, place uint64) (int, error) {
++	use := relocUse{rtype: rela.rtype, addend: rela.addend}
++	info := tgt.link.classify(rela.rtype)
++	covers := 0
++	can := func(f linkForm) bool { use.form = f; ok, n := tgt.link.canApply(text, off, use); covers = n; return ok }
++	put := func(v uint64) (int, error) { if l.scanning { return covers, nil }; return covers, tgt.link.apply(text, off, use, place, v) }
++	switch info.class {
++	case relocCall, relocBranch:
++		switch { case s != nil && l.preempted(s): return put(l.pltEntry(s))
++		case s != nil && !s.here(): can(formNothing); return put(0) }
++		return put(l.addr(s))
++	case relocAbs, relocAbsPart, relocPC:
++		if s != nil && l.preempted(s) {
++			if l.d.kind == kindShared { return 0, l.notPIC(rela.rtype, s) }
++			if s.lib != nil { if err := l.needAddress(s); err != nil { return 0, err } }
++		}
++		if s != nil && !s.here() && can(formNothing) { return put(0) }
++		use.form, covers = formGiven, 0
++		return put(l.addr(s))
++	case relocGOT:
++		if s.here() && !l.preempted(s) && !s.abs && can(formDirect) { return put(l.addr(s)) }
++		use.form = formGiven
++		return put(l.gotEntry(s))
++	}
++	if l.d.executable() && !l.preempted(s) && can(formTPLocal) {
++		t := uint64(0); if s.here() && !l.scanning { t = l.tpRel(l.addr(s)) }
++		return put(t)
++	}
++	use.form, covers = formGiven, 0
++	switch info.class {
++	case relocTPLocal: return 0, l.notPIC(rela.rtype, s)
++	case relocTPSlot: return put(l.threadEntry(s, false))
++	case relocTLSGD:
++		if l.d.executable() && can(formTPSlot) { return put(l.threadEntry(s, false)) }
++		use.form, covers = formGiven, 0
++		return put(l.gdEntry(s))
++	}
++	return 0, fmt.Errorf("scratch: class %d", info.class)
++}
++var _ = cmp.Or[int]
+diff -ruN -x 'probe*' -x 'boundary*' base/scratch2.go f/scratch2.go
+--- base/scratch2.go	1970-01-01 00:00:00.000000000 +0000
++++ f/scratch2.go	2026-12-27 18:52:36.416298513 +0000
+@@ -0,0 +1,19 @@
++package main
++import "strings"
++func scratchMacros(s string) string {
++	if !foreign() { return s }
++	var out []string
++	for _, l := range strings.Split(s, "\n") {
++		if strings.HasPrefix(l, "#define __ARM") || strings.HasPrefix(l, "#define __aarch64") || strings.HasPrefix(l, "#define __AARCH64") || strings.HasPrefix(l, "#define __CHAR_UNSIGNED__") { continue }
++		out = append(out, l)
++	}
++	return strings.Join(out, "\n")
++}
++func scratchHeader(name string) (string, bool) {
++	if foreign() {
++		if h, ok := tgt.front.headers()[name]; ok { return h, true }
++		if strings.HasPrefix(name, "arm_") { return "", false }
++	}
++	h, ok := builtinHeaders[name]
++	return h, ok
++}
+diff -ruN -x 'probe*' -x 'boundary*' base/semcheck.go f/semcheck.go
+--- base/semcheck.go	2026-12-27 18:55:36.000000000 +0000
++++ f/semcheck.go	2026-12-27 18:52:36.415867306 +0000
+@@ -1593,6 +1593,11 @@
+ 			st.checkCall(n, sourceName(n.Name), fn, nil, errs)
+ 			return st.setCallType(n, fn, errs)
+ 		}
++		if foreign() && st.funcs[n.Name] == nil {
++			if t, ok := tgt.front.builtins().check(st, n, errs); ok {
++				return t
++			}
++		}
+ 		if strings.HasPrefix(n.Name, builtinPrefix) {
+ 			if t, done := st.checkBuiltin(n, errs); done {
+ 				return t
+diff -ruN -x 'probe*' -x 'boundary*' base/varargs.go f/varargs.go
+--- base/varargs.go	2026-12-27 18:55:36.000000000 +0000
++++ f/varargs.go	2026-12-27 18:52:36.416023620 +0000
+@@ -20,7 +20,7 @@
+ 
+ // ── semantic checks ───────────────────────────────────────────────────────────
+ 
+-func isVaList(n *Node) bool { return n.Type == TypeStruct && n.StructTag == vaListTag }
++func isVaList(n *Node) bool { if foreign() { return isPtrType(n.Type) }; return n.Type == TypeStruct && n.StructTag == vaListTag }
+ 
+ // checkVABuiltin checks a call of __builtin_va_start, _end or _copy, whose
+ // arguments have been type-checked.

@@ -71,10 +71,10 @@ func TestTgmathFunctions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	declared := builtinHeaders["math.h"] + builtinHeaders["complex.h"]
+	declared := allBuiltinHeaders()["math.h"] + allBuiltinHeaders()["complex.h"]
 	uses := regexp.MustCompile(`(?m)^#define \w+\([^)]*\) __tg_(both|cplx|real)\(__tg_\d\([^)]*\), (\w+)(?:, (\w+))?\)\(`)
 	n := 0
-	for _, m := range uses.FindAllStringSubmatch(builtinHeaders["tgmath.h"], -1) {
+	for _, m := range uses.FindAllStringSubmatch(allBuiltinHeaders()["tgmath.h"], -1) {
 		for _, family := range m[2:] {
 			if family == "" {
 				continue
@@ -107,7 +107,7 @@ func TestTgmathHeaderFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(text) != builtinHeaders["tgmath.h"] {
+	if string(text) != allBuiltinHeaders()["tgmath.h"] {
 		t.Error("libc/tgmath.h is not the built-in <tgmath.h>")
 	}
 }

@@ -1,0 +1,11 @@
+--- a/asmtablesimd.go
++++ b/asmtablesimd.go
+@@ -430,7 +430,7 @@
+ 			exact("tbx", form, 0x0E001000|r.q|n<<13)
+ 		}
+ 	}
+-	for i, name := range []string{"uzp1", "trn1", "zip1", "", "uzp2", "trn2", "zip2"} {
++	for i, name := range []string{"uzp1", "trn1", "zip1", "", "trn2", "uzp2", "zip2"} {
+ 		if name != "" {
+ 			for _, r := range arrs(arrAll) {
+ 				exact(name, same(r.name, 3), 0x0E000800|uint32(i+1)<<12|r.q|r.size)

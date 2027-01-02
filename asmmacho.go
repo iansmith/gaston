@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"debug/elf"
+	"encoding/binary"
 	"fmt"
 	"math/bits"
 	"slices"
@@ -98,7 +99,7 @@ type asmIndirect struct {
 // forMacOS makes a an assembler for macOS. The three sections that every
 // assembler begins with are __TEXT,__text, __DATA,__data and __DATA,__bss.
 func (a *assembler) forMacOS() {
-	a.mac, a.directives = &asmMac{}, asmMacDirectives
+	a.mac = &asmMac{}
 	for _, sec := range a.sections {
 		own := machoWriterSections[sec.name]
 		sec.setMac(machoStandard(own[0], own[1]))
@@ -511,14 +512,21 @@ func (a *assembler) namedByItself(s *asmSym) bool {
 // relocateMac is relocate for macOS: it applies the relocation fix to the
 // instruction word of the fixup f, if the assembler knows the distance, or
 // puts it into the object.
-func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32, *asmError) {
+func (a *assembler) relocateMac(f *asmFixup, word uint32, fix asmFix) (uint32, *asmError) {
 	sec, at := f.loc.frag.sec, f.loc.address()
-	if word, done, err := fix.withoutSymbol(word); done {
-		return word, err
+	if fix.val.sub != nil {
+		return word, asmErrorf(0, "the difference of two symbols cannot be a relocation")
 	}
-	near := asmPCRelative(fix.typ)
+	near := arm64Link{}.classify(fix.rtype).near
 	if fix.val.add == nil {
-		return word, asmErrorf(0, "'%s' is of a symbol, and this is the number %d", asmRelName(fix.rel), fix.val.n)
+		if near {
+			word, bad := relocInsn(word, fix.rtype, 0, uint64(fix.val.n))
+			if bad != nil {
+				return word, asmErrorf(0, "%s", bad)
+			}
+			return word, nil
+		}
+		return word, asmErrorf(0, "'%s' is of a symbol, and this is the number %d", asmRelName(fix.operator), fix.val.n)
 	}
 	s, d := fix.val.add.aliased()
 	n := fix.val.n + d
@@ -546,7 +554,7 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 			fixed = true
 		}
 		if fixed {
-			word, err := relocInsn(word, fix.typ, at, loc.address()+uint64(off+n))
+			word, err := relocInsn(word, fix.rtype, at, loc.address()+uint64(off+n))
 			if err != nil {
 				return word, asmErrorf(0, "%s", err)
 			}
@@ -554,7 +562,7 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 		}
 	}
 	table := false // the relocation is to an entry of a table, which has no distance
-	switch fix.typ {
+	switch fix.rtype {
 	case rAArch64Call26, rAArch64Jump26:
 	case rAArch64CondBr19, rAArch64TstBr14:
 		return word, asmErrorf(0, "a conditional branch to '%s': it reaches a label that the assembler places itself, "+
@@ -563,7 +571,7 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 		return word, asmErrorf(0, "'%s' is not a label that the assembler places itself, and an object file of macOS has no "+
 			"relocation for its distance: its address is taken with adrp and %s@PAGE, then %s@PAGEOFF", s, s, s)
 	case rAArch64AdrPrelPgHi21:
-		if fix.rel == "" {
+		if fix.operator == "" {
 			return word, asmErrorf(0, "the page of '%s' is written %s@PAGE for macOS, or %s@GOTPAGE", s, s, s)
 		}
 	case rAArch64AddAbsLo12NC, rAArch64Ldst8AbsLo12NC, rAArch64Ldst16AbsLo12NC, rAArch64Ldst32AbsLo12NC, rAArch64Ldst64AbsLo12NC,
@@ -579,12 +587,12 @@ func (a *assembler) relocateMac(f *asmFixup, word uint32, fix *asmReloc) (uint32
 	}
 	if table && n != 0 {
 		return word, asmErrorf(0, "'%s' is of a symbol that a linker sees, with nothing added: '%s' is %d bytes after '%s'",
-			asmRelName(fix.rel), fix.val.add, n, base)
+			asmRelName(fix.operator), fix.val.add, n, base)
 	}
 	if !machoAddendFits(n) {
 		return word, asmErrorf(0, "the distance %d from '%s' is too far for a relocation of macOS", n, base)
 	}
-	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: fix.typ, sym: base.object(), addend: n})
+	sec.out.relas = append(sec.out.relas, relRela{offset: at, typ: fix.rtype, sym: base.object(), addend: n})
 	return word, nil
 }
 
@@ -726,6 +734,14 @@ func init() {
 		".include", ".incbin", ".err", ".error", ".warning", ".end", ".abort",
 	} {
 		asmMacDirectives[name] = asmDirectives[name]
+		if d := arm64Directives[name]; d != nil {
+			asmMacDirectives[name] = d
+		}
+	}
+	for name, d := range arm64Directives {
+		if strings.HasPrefix(name, ".cfi_") {
+			asmMacDirectives[name] = d
+		}
 	}
 	for name, d := range asmCFIDirectives {
 		asmMacDirectives[name] = func(a *assembler, s *asmScanner) *asmError {
@@ -1138,20 +1154,13 @@ func (a *assembler) vectorsUnsaid(s *asmScanner, at int, name string) (done bool
 		if err != nil {
 			return false, nil
 		}
-		if inst.pending() {
-			a.mac.vectors[shape] = slices.Clone(of)
-			return true, a.instruction(inst)
-		}
-		word, fix, err := encodeAsm(inst)
-		if err != nil {
-			return false, nil
+		if !inst.pending() {
+			if _, _, err := encodeAsm(inst); err != nil {
+				return false, nil
+			}
 		}
 		a.mac.vectors[shape] = slices.Clone(of)
-		if err := a.beforeInstruction(inst); err != nil {
-			return true, err
-		}
-		a.putInstruction(inst, word, fix != nil)
-		return true, nil
+		return true, a.instruction(at, &arm64Insn{inst, inst.ops})
 	}
 	if a.mac.vectors == nil {
 		a.mac.vectors = map[asmVectorShape][]string{}
@@ -1235,11 +1244,14 @@ func (a *assembler) moveForLoad(inst *asmInst) bool {
 // loads and each aligned to its size. In a file of assembly they are a region
 // of data among the instructions, as with .data_region.
 func (a *assembler) dumpPoolMac() {
-	entries := a.sec.sub.pools[0]
+	if len(a.sec.sub.pools) == 0 {
+		return
+	}
+	entries := a.sec.sub.pools[0].entries
 	if len(entries) == 0 {
 		return
 	}
-	a.sec.sub.pools[0] = nil
+	a.sec.sub.pools = nil
 	a.sec.sub.pooled = append(a.sec.sub.pooled, entries...)
 	region := &asmRegion{from: a.loc(), kind: asmRegionKinds[""], pos: a.at}
 	if a.mac.file {
@@ -1477,4 +1489,12 @@ var asmELFOperators = map[string]string{
 	"lo12": "name@PAGEOFF", "pg_hi21": "name@PAGE", "pg_hi21_nc": "name@PAGE",
 	"got": "name@GOTPAGE", "got_lo12": "name@GOTPAGEOFF",
 	"tlsdesc": "name@TLVPPAGE", "tlsdesc_lo12": "name@TLVPPAGEOFF",
+}
+
+func (a *assembler) applyMac(f *asmFixup, code []byte, fix asmFix) *asmError {
+	w, err := a.relocateMac(f, binary.LittleEndian.Uint32(code), fix)
+	if err == nil {
+		binary.LittleEndian.PutUint32(code, w)
+	}
+	return err
 }

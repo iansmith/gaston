@@ -1,0 +1,11 @@
+--- a/asmstmt.go
++++ b/asmstmt.go
+@@ -181,7 +181,7 @@
+ 	case 'I':
+ 		return add(v)
+ 	case 'J':
+-		return v <= 0 && add(-v)
++		return v < 0 && add(-v)
+ 	case 'K':
+ 		_, ok := bitmask(v, 32)
+ 		return ok

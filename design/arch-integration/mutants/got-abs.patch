@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -1070,7 +1070,7 @@
+ 	}
+ 	// An address that is known is computed instead of loaded (linkreloc.go).
+ 	// An assembler gives a local label as its section and an addend.
+-	computed := (rtype == rAArch64AdrGotPage || rtype == rAArch64Ld64GotLo12NC) && s.here() && !l.preempted(s) && !s.abs
++	computed := (rtype == rAArch64AdrGotPage || rtype == rAArch64Ld64GotLo12NC) && s.here() && !l.preempted(s)
+ 	if addend != 0 && !computed && !isTPRel(rtype) {
+ 		return 0, fmt.Errorf("%s against '%s' with an addend", relocName(rtype), s.name)
+ 	}

@@ -277,13 +277,13 @@ func (w *debugWriter) dir(name string) uint64 {
 
 // debugSections makes the debug sections of irp, whose sections of code are
 // codes. used are the variables whose address it takes.
-func debugSections(irp *IRProgram, codes []*codeBuilder, used map[string]bool) []*debugOut {
+func debugSections(irp *IRProgram, codes []*codeResult, used map[string]bool) []*debugOut {
 	unit := irp.Debug
 	w := newDebugWriter(unit.name, unit.dir)
 	var spans []debugSpan
-	for i, cb := range codes {
-		if len(cb.instrs) > 0 {
-			spans = append(spans, codeSpan(i, 0, len(cb.instrs)))
+	for i, code := range codes {
+		if len(code.text) > 0 {
+			spans = append(spans, codeSpan(i, 0, len(code.text)))
 		}
 	}
 	cu := w.unit(dwarfLanguage(), spans)
@@ -386,9 +386,9 @@ type debugSpan struct {
 	size uint64
 }
 
-// codeSpan is the instructions from..to of a section of code.
+// codeSpan is the bytes from..to of a section of code.
 func codeSpan(sec, from, to int) debugSpan {
-	return debugSpan{debugPlace{code: sec, off: uint64(from) * 4}, uint64(to-from) * 4}
+	return debugSpan{debugPlace{code: sec, off: uint64(from)}, uint64(to - from)}
 }
 
 // ranges says where the code of the file is: one section of it is a range in
@@ -439,11 +439,11 @@ type placedFunc struct {
 // functions adds the entries of the functions. That of a nested one is in the
 // block that it is in: a debugger looks there for the names that it does not
 // declare itself.
-func (w *debugWriter) functions(cu *die, codes []*codeBuilder) {
+func (w *debugWriter) functions(cu *die, codes []*codeResult) {
 	var fns, nested []placedFunc
 	w.nested = map[string]placedFunc{}
-	for i, cb := range codes {
-		for _, fn := range cb.funcs {
+	for i, code := range codes {
+		for _, fn := range code.funcs {
 			switch {
 			case fn.fn.Debug == nil:
 			case fn.fn.nest != nil && fn.fn.nest.parent != nil:
@@ -483,7 +483,7 @@ func (w *debugWriter) function(parent *die, fn placedFunc) {
 	if debugBrief {
 		return
 	}
-	d.expr(dwAtFrameBase, dwBreg(unwindRegX29, 0), "") // not the register itself: gdb compares it with what a static link says
+	d.expr(dwAtFrameBase, dwBreg(tgt.asm.cfi().frameReg, 0), "") // not the register itself: gdb compares it with what a static link says
 	if said.chained {
 		// The frame base of the function around it.
 		d.expr(dwAtStaticLink, append(dwFrameVar(said.chain), dwOpDeref), "")
@@ -527,21 +527,21 @@ type lineRow struct {
 
 // lines writes the table of lines: for each function a sequence of its own,
 // so that a linker may move or drop one.
-func (w *debugWriter) lines(codes []*codeBuilder) {
-	for _, cb := range codes {
-		for _, fn := range cb.funcs {
+func (w *debugWriter) lines(codes []*codeResult) {
+	for _, code := range codes {
+		for _, fn := range code.funcs {
 			for _, l := range fn.lines {
 				w.file(l.file) // the table of files comes first
 			}
 		}
 	}
-	end := w.lineTable(4)
+	end := w.lineTable(tgt.codeAlign)
 	var rows []lineRow
-	for i, cb := range codes {
-		for _, fn := range cb.funcs {
+	for i, code := range codes {
+		for _, fn := range code.funcs {
 			rows = rows[:0]
 			for _, l := range fn.lines {
-				rows = append(rows, lineRow{at: uint64(l.at-fn.start) * 4, file: w.file(l.file), line: l.line, prologueEnd: l.body})
+				rows = append(rows, lineRow{at: uint64(l.at - fn.start), file: w.file(l.file), line: l.line, prologueEnd: l.body})
 			}
 			w.lineSequence(codeSpan(i, fn.start, fn.end), rows)
 		}
@@ -629,17 +629,17 @@ func (w *debugWriter) lineSequence(span debugSpan, rows []lineRow) {
 // frames writes the table of call frames: an entry that says what holds where
 // every function begins, and one for each function with its steps. gaston's own
 // functions have one too, as a debugger has to get through them.
-func (w *debugWriter) frames(codes []*codeBuilder) {
+func (w *debugWriter) frames(codes []*codeResult) {
 	out := &w.secs[dwarfFrame]
-	for i, cb := range codes {
-		for _, fn := range cb.funcs {
+	for i, code := range codes {
+		for _, fn := range code.funcs {
 			if len(out.data) == 0 {
-				out.byte(debugCIE...)
+				out.frameEntry()
 			}
 			end := out.length()
 			out.place(debugPlace{sec: dwarfFrame})
-			out.place(debugPlace{code: i, off: uint64(fn.start) * 4})
-			out.u64(uint64(fn.end-fn.start) * 4)
+			out.place(debugPlace{code: i, off: uint64(fn.start)})
+			out.u64(uint64(fn.end - fn.start))
 			out.byte(fn.steps.instructions()...)
 			for len(out.data)%8 != 0 {
 				out.byte(cfaNop)
@@ -649,10 +649,21 @@ func (w *debugWriter) frames(codes []*codeBuilder) {
 	}
 }
 
-// debugCIE is the entry of .debug_frame that the others refer to. It is of
-// version 4, which DWARF 5 has: an address is of 8 bytes, a place in the code
-// counts in bytes and one in the frame in units of -8, the return address is in
-// X30, and the caller's stack pointer is the stack pointer. An entry is as long
-// as a multiple of an address.
-var debugCIE = []byte{20, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 4, 0, 8, 0, 1, 0x78, unwindRegX30, cfaDefCFA, unwindRegSP, 0,
-	cfaNop, cfaNop, cfaNop, cfaNop, cfaNop, cfaNop}
+// frameEntry writes the entry of .debug_frame that the others refer to. It is
+// of version 4, which DWARF 5 has: an address is of 8 bytes, a place in the
+// code counts in bytes, and what holds where a function begins is the
+// target's. An entry is as long as a multiple of an address.
+func (o *debugOut) frameEntry() {
+	cfi := tgt.asm.cfi()
+	end := o.length()
+	o.u32(0xffffffff)
+	o.byte(4, 0, 8, 0, 1)
+	o.sleb(cfi.dataAlign)
+	o.uleb(uint64(cfi.column))
+	o.byte(cfiDefCFA(int(cfi.cfaReg), int(cfi.cfaOffset))...)
+	o.byte(cfi.start...)
+	for len(o.data)%8 != 0 {
+		o.byte(cfaNop)
+	}
+	end()
+}

@@ -41,8 +41,8 @@ type asmRow struct {
 // asmArgs are the operands of an instruction that has the form of a row.
 type asmArgs struct {
 	ops  []asmOpnd
-	wide bool      // the operands r and s have 64 bits
-	fix  *asmReloc // what an operand with a symbol asks for is put here
+	wide bool    // the operands r and s have 64 bits
+	fix  *asmFix // what an operand with a symbol asks for is put here
 }
 
 func (a asmArgs) r(i int) int { return a.ops[i].reg }
@@ -831,7 +831,7 @@ func (op *asmOpnd) matchVector(form string) bool {
 
 // encodeAsm returns the machine word of an instruction, and the relocation that
 // an operand with a symbol needs.
-func encodeAsm(inst asmInst) (uint32, *asmReloc, *asmError) {
+func encodeAsm(inst asmInst) (uint32, []asmFix, *asmError) {
 	rows := asmTable()[inst.name]
 	if rows == nil {
 		return 0, nil, asmErrorf(inst.pos, "unknown instruction '%s'", inst.name)
@@ -843,16 +843,17 @@ func encodeAsm(inst asmInst) (uint32, *asmReloc, *asmError) {
 		if !ok {
 			continue
 		}
-		a.fix = &asmReloc{}
+		var fix asmFix
+		a.fix = &fix
 		word, err := row.encode(a)
 		if err != nil {
 			reason = err.Error()
 			continue
 		}
-		if a.fix.typ == 0 {
+		if fix.rtype == 0 {
 			return word, nil, nil
 		}
-		return word, a.fix, nil
+		return word, []asmFix{fix}, nil
 	}
 	for _, op := range inst.ops {
 		if op.expr != nil && op.rel == "" && reason == "these operands are not supported" {

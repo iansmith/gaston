@@ -39,7 +39,7 @@ func longDoubleCType() *CType {
 func isSignedMem(t TypeKind) bool {
 	switch t {
 	case TypeChar:
-		return targetSystem.charSigned // unsigned in AAPCS64, signed on macOS
+		return tgt.facts.charSigned
 	case TypeSignedChar, TypeShort, TypeInt, TypeLong, TypeInt128:
 		return true
 	}
@@ -65,6 +65,15 @@ func scalarSize(t TypeKind) (size int, ok bool) {
 }
 
 var errTooLarge = errors.New("the type is larger than any object")
+
+// memSize is scalarSize of a kind that is a scalar.
+func memSize(kind TypeKind) int {
+	size, ok := scalarSize(kind)
+	if !ok {
+		panic(fmt.Sprintf("memory access of non-scalar kind %v", kind))
+	}
+	return size
+}
 
 // layoutOf returns the size and alignment of ct, or an error if ct is
 // incomplete. void has size 1, as in GNU C, so that void* arithmetic works.
@@ -356,7 +365,7 @@ func (sd *StructDef) bitAlignment(child *Node, align, pack int) int {
 	case sd.IsPacked || child.IsPacked:
 		align = 1
 	}
-	if child.Name != "" || !targetSystem.unnamedBitsNoAlign {
+	if child.Name != "" || tgt.facts.unnamedBits {
 		sd.Align = max(sd.Align, align, own)
 	}
 	return own
@@ -368,7 +377,7 @@ func (sd *StructDef) bitAlignment(child *Node, align, pack int) int {
 // of all members are already in defs.
 func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *StructDef {
 	ms := targetSystem.msBitfields && n.MSStruct
-	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Align: 1}
+	sd := &StructDef{Name: n.Name, IsUnion: n.IsUnion, IsPacked: n.IsPacked, Own: n.Own, Align: 1}
 	pos, bit := 0, 0 // next free bit: bit 0-7 of byte pos
 	end := 0         // largest end offset
 	bytes := func() int { return pos + (bit+7)/8 }
@@ -533,6 +542,14 @@ func buildStructDef(n *Node, errs *[]string, defs map[string]*StructDef) *Struct
 		defs[tag] = buildStructDef(&Node{Kind: KindStructDef, Name: tag, Children: []*Node{&first}, MSStruct: n.MSStruct, Pack: n.Pack}, errs, defs)
 	}
 	return sd
+}
+
+// structSize is the size in bytes of the struct named tag, 0 if unknown.
+func structSize(tag string, structDefs map[string]*StructDef) int {
+	if sd := structDefs[tag]; sd != nil {
+		return sd.mustSize()
+	}
+	return 0
 }
 
 // msAlign is the alignment of a member that is no bit-field under the

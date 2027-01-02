@@ -1,0 +1,11 @@
+--- a/dynlink.go
++++ b/dynlink.go
+@@ -85,7 +85,7 @@
+ 
+ // Relocations of the loader, and those of code that only this link knows.
+ const (
+-	rAArch64Copy          = 1024
++	rAArch64Copy          = 1029
+ 	rAArch64GlobDat       = 1025
+ 	rAArch64JumpSlot      = 1026
+ 	rAArch64Relative      = 1027

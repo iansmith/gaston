@@ -53,13 +53,6 @@ const (
 	classZero
 )
 
-const (
-	pltHeader    = 32
-	pltEntrySize = 16
-	gotPltHeader = 24
-	dynPageSize  = 0x10000
-)
-
 // layoutState is what the layout adds to a link.
 type layoutState struct {
 	phdrs      []elf.Prog64
@@ -147,13 +140,13 @@ func (l *dynLinker) placeChunks() {
 	for _, s := range l.order {
 		// Tentative definitions, and copies of objects of a library, each of
 		// which has all the names of the object.
-		if (s.common || s.obj == nil && s.chunk != nil && s.chunk != l.lseFlag) && s.chunk.out == nil {
+		if (s.common || s.obj == nil && s.chunk != nil && s.chunk != l.flag) && s.chunk.out == nil {
 			all = append(all, s.chunk)
 			s.chunk.out = &outSection{} // set below
 		}
 	}
-	if l.lseFlag != nil {
-		all = append(all, l.lseFlag)
+	if l.flag != nil {
+		all = append(all, l.flag)
 	}
 	// The sections of one name are one section: writable if any of them is.
 	classes := map[string]sectionClass{}
@@ -175,6 +168,8 @@ func (l *dynLinker) placeChunks() {
 		}
 		if ch.zero {
 			typ = elf.SHT_NOBITS
+		} else if ch.typ != 0 { // the first of a name decides, as with GNU ld
+			typ = ch.typ
 		}
 		for _, a := range pointerArraySections {
 			if a.name == name {
@@ -210,7 +205,7 @@ func (l *dynLinker) placeChunks() {
 // layout gives everything an address.
 func (l *dynLinker) layout() error {
 	d := l.d
-	l.pageSize = max(dynPageSize, d.pageSize)
+	l.pageSize = max(tgt.maxPage, d.pageSize)
 	l.strs, l.strOff = []byte{0}, map[string]uint32{"": 0}
 	if d.kind == kindExec {
 		l.base = linkerLoadBase
@@ -229,7 +224,7 @@ func (l *dynLinker) layout() error {
 			class = classRelro
 		}
 		l.gotPlt = l.section(".got.plt", class, elf.SHT_PROGBITS, write, 8)
-		l.gotPlt.size, l.gotPlt.entsize = gotPltHeader+8*uint64(len(l.pltSyms)), 8
+		l.gotPlt.size, l.gotPlt.entsize = tgt.link.plt().gotHeader+8*uint64(len(l.pltSyms)), 8
 	}
 	if err := l.dynamicTables(); err != nil {
 		return err
@@ -253,7 +248,9 @@ func (l *dynLinker) layout() error {
 	l.headerSize = 64 + 56*uint64(phnum)
 	l.codeOff = alignUp64(l.headerSize, 16)
 	l.codeBase = l.base + l.codeOff
-	l.layoutCode()
+	if err := l.layoutCode(); err != nil {
+		return err
+	}
 
 	// The sections in their order. .got.plt comes first behind the RELRO part,
 	// as close to it as can be.
@@ -287,7 +284,7 @@ func (l *dynLinker) layout() error {
 		return align
 	}
 	l.pageSize = max(l.pageSize, alignOf(classRead, classZero))
-	off := l.codeOff + uint64(len(l.cb.instrs))*4
+	off := l.codeOff + uint64(len(l.text.bytes))
 	put := func(addr uint64, lo, hi sectionClass) uint64 {
 		for _, o := range l.secs {
 			if o.class < lo || o.class > hi {
@@ -371,68 +368,23 @@ func (l *dynLinker) layout() error {
 
 func (d *dynOptions) interpreted() bool { return d.kind == kindPIE || d.kind == kindExec }
 
-// PLT is the code of the PLT of the ABI: its header, for a loader that binds a
-// function when it is called first, and an entry. The words that need an
-// address are completed by finishPLT.
-var (
-	pltHeaderCode = [pltHeader / 4]uint32{
-		0xa9bf7bf0, // stp x16, x30, [sp, #-16]!
-		0x90000010, // adrp x16, .got.plt+16
-		0xf9400211, // ldr x17, [x16, #:lo12:.got.plt+16]
-		0x91000210, // add x16, x16, #:lo12:.got.plt+16
-		0xd61f0220, // br x17
-		0xd503201f, 0xd503201f, 0xd503201f,
-	}
-	pltEntryCode = [pltEntrySize / 4]uint32{
-		0x90000010, // adrp x16, slot
-		0xf9400211, // ldr x17, [x16, #:lo12:slot]
-		0x91000210, // add x16, x16, #:lo12:slot
-		0xd61f0220, // br x17
-	}
-)
-
 // pltSize is the length of the PLT.
 func (l *dynLinker) pltSize() uint64 {
 	if len(l.pltSyms) == 0 {
 		return 0
 	}
-	return pltHeader + pltEntrySize*uint64(len(l.pltSyms))
+	return tgt.link.plt().header + tgt.link.plt().entry*uint64(len(l.pltSyms))
 }
 
 // layoutCode puts the code together: the PLT, the linker's routines and the
 // code of the objects, and room for the veneers of erratum.go.
-func (l *dynLinker) layoutCode() {
-	cb := newCodeBuilder(nil)
-	l.cb = cb
-	if len(l.pltSyms) > 0 {
-		cb.instrs = append(cb.instrs, pltHeaderCode[:]...)
-		for range l.pltSyms {
-			cb.instrs = append(cb.instrs, pltEntryCode[:]...)
-		}
+func (l *dynLinker) layoutCode() error {
+	l.text = newLinkText(l.codeBase, l.pltSize())
+	if err := l.text.addRoutines(l.routines); err != nil {
+		return err
 	}
-	for _, p := range l.prims {
-		cb.defineLabel(p.name)
-		for _, alias := range p.aliases {
-			cb.defineLabel(alias)
-		}
-		p.emit(cb)
-	}
-	l.own = cb.routines()
-	for _, obj := range l.objs {
-		for (l.codeBase+uint64(len(cb.instrs))*4)%max(obj.textAlign, 4) != 0 {
-			cb.instrs = append(cb.instrs, encNOP())
-		}
-		obj.textBaseWord = len(cb.instrs)
-		text := padText(obj.textData, 4)
-		for i := 0; i < len(text); i += 4 {
-			cb.instrs = append(cb.instrs, binary.LittleEndian.Uint32(text[i:]))
-		}
-	}
-	l.veneers = len(cb.instrs)
-	if l.a53 != a53Off {
-		sites := erratumSites(cb.instrs, l.codeBase, l.objs)
-		cb.instrs = append(cb.instrs, make([]uint32, veneerWords*len(sites))...)
-	}
+	l.text.addObjects(l.objs, l.repair)
+	return nil
 }
 
 // ── the tables of the loader ──────────────────────────────────────────────
@@ -720,8 +672,8 @@ const (
 
 // Tags that debug/elf has no names for.
 const (
-	dtRelaCount = 0x6ffffff9
-	dtFlags1    = 0x6ffffffb
+	dtRelaCount elf.DynTag = 0x6ffffff9
+	dtFlags1    elf.DynTag = 0x6ffffffb
 )
 
 // dynamicEntries makes the contents of .dynamic: pairs of a tag and a value.
@@ -824,7 +776,7 @@ func (l *dynLinker) dynamicEntries() [][2]uint64 {
 	}
 	relative := uint64(0)
 	for _, r := range l.rels {
-		if r.typ == rAArch64Relative {
+		if r.typ == tgt.link.dyn().relative {
 			relative++
 		}
 	}
@@ -879,11 +831,11 @@ func (l *dynLinker) special(name string) func() uint64 {
 	case "_DYNAMIC":
 		return start(".dynamic")
 	case "_GLOBAL_OFFSET_TABLE_":
-		return start(".got")
+		return func() uint64 { return l.gotBase().addr }
 	case "__ehdr_start", "__executable_start", "__dso_handle":
 		return func() uint64 { return l.base }
 	case "_etext", "etext", "__etext":
-		return func() uint64 { return l.codeBase + uint64(len(l.cb.instrs))*4 }
+		return func() uint64 { return l.text.end() }
 	case "_edata", "edata", "__bss_start", "__bss_start__":
 		return last(classData)
 	case "_end", "end", "__end__", "__bss_end__":
@@ -908,6 +860,14 @@ func (l *dynLinker) special(name string) func() uint64 {
 	return nil
 }
 
+// gotBase is the section that _GLOBAL_OFFSET_TABLE_ is the start of.
+func (l *dynLinker) gotBase() *outSection {
+	if tgt.link.plt().baseInPLT && l.gotPlt != nil {
+		return l.gotPlt
+	}
+	return l.gotSec
+}
+
 // ── apply ─────────────────────────────────────────────────────────────────
 
 func (l *dynLinker) apply() error {
@@ -917,21 +877,23 @@ func (l *dynLinker) apply() error {
 		}
 	}
 	// The code of the linker.
-	addrs := map[string]uint64{"_DYNAMIC": l.dynamicSec.addr}
-	if l.lseFlag != nil {
-		addrs[lseFlagName] = l.lseFlag.out.addr + l.lseFlag.off
-	} else if s := l.syms[lseFlagName]; s != nil && s.here() {
-		addrs[lseFlagName] = l.addr(s)
+	addrs, slots := map[string]uint64{"_DYNAMIC": l.dynamicSec.addr}, map[string]uint64{}
+	if l.flag != nil {
+		addrs[l.flagName] = l.flag.out.addr + l.flag.off
+	} else if s := l.syms[l.flagName]; s != nil && s.here() {
+		addrs[l.flagName] = l.addr(s)
 	}
-	if s := l.syms["getauxval"]; s != nil && s.got != 0 {
-		addrs["GOT:getauxval"] = l.gotSec.addr + s.got
+	for _, r := range l.routines {
+		for _, name := range r.slots {
+			slots[name] = l.gotEntry(l.syms[name])
+		}
 	}
-	if err := l.cb.resolveAddrs(l.codeBase, addrs); err != nil {
-		return fmt.Errorf("linker: runtime: %w", err)
+	if err := l.text.resolveVars(addrs, slots); err != nil {
+		return err
 	}
-	for _, p := range l.prims {
-		for _, ref := range p.refs {
-			if _, ok := l.cb.labels[ref]; ok {
+	for _, r := range l.routines {
+		for _, ref := range r.refs {
+			if _, ok := l.text.labels[ref]; ok {
 				continue
 			}
 			s := l.syms[ref]
@@ -939,11 +901,11 @@ func (l *dynLinker) apply() error {
 			if !s.here() {
 				at = l.pltEntry(s)
 			}
-			l.cb.labels[ref] = int((at - l.codeBase) / 4)
+			l.text.labels[ref] = at - l.codeBase
 		}
 	}
-	if err := l.cb.applyFixups(); err != nil {
-		return fmt.Errorf("linker: fixups: %w", err)
+	if err := l.text.resolveCalls(); err != nil {
+		return err
 	}
 	if err := l.finishPLT(); err != nil {
 		return err
@@ -951,21 +913,16 @@ func (l *dynLinker) apply() error {
 	if err := l.walk(); err != nil {
 		return err
 	}
-	if l.a53 != a53Off {
-		size := len(l.cb.instrs)
-		code, err := fixErratum843419(l.cb.instrs, l.codeBase, l.objs, l.veneers, l.a53)
-		if err != nil {
-			return fmt.Errorf("linker: %w", err)
-		}
-		// What follows has its place already.
-		for len(code) < size {
-			code = append(code, encNOP())
-		}
-		l.cb.instrs = code
+	size, err := l.text.repair(l.objs, l.repair)
+	if err != nil {
+		return fmt.Errorf("linker: %w", err)
 	}
+	// What follows has its place already.
+	rest := l.text.bytes[size:]
+	copy(rest, tgt.asm.nops(l.codeBase+size, len(rest)))
 
 	le := binary.LittleEndian
-	le.PutUint64(l.gotSec.data, l.dynamicSec.addr)
+	le.PutUint64(l.gotBase().data, l.dynamicSec.addr)
 	for _, g := range l.gotFill {
 		le.PutUint64(l.gotSec.data[g.off:], g.value())
 	}
@@ -987,7 +944,7 @@ func (l *dynLinker) apply() error {
 		if r.sym != nil {
 			index = uint64(r.sym.dynIndex)
 		}
-		out = append(out, rela{r.at(), index<<32 | uint64(r.typ), r.addend(), r.typ == rAArch64Relative})
+		out = append(out, rela{r.at(), index<<32 | uint64(r.typ), r.addend(), r.typ == tgt.link.dyn().relative})
 	}
 	slices.SortStableFunc(out, func(a, b rela) int {
 		if a.relative != b.relative {
@@ -1008,36 +965,24 @@ func (l *dynLinker) apply() error {
 	return l.fillEhFrameHdr()
 }
 
-// finishPLT completes the PLT and fills the part of the GOT that belongs to it.
-// Until a function is bound its slot leads to the header.
+// finishPLT writes the PLT and fills the part of the GOT that belongs to it. The
+// target says where the slot of a function leads until it is bound.
 func (l *dynLinker) finishPLT() error {
 	if len(l.pltSyms) == 0 {
 		return nil
 	}
 	le := binary.LittleEndian
-	set := func(at int, slot uint64) error {
-		for i, rtype := range []uint32{rAArch64AdrPrelPgHi21, rAArch64Ldst64AbsLo12NC, rAArch64AddAbsLo12NC} {
-			insn, err := relocInsn(l.cb.instrs[at+i], rtype, l.codeBase+uint64(at+i)*4, slot)
-			if err != nil {
-				return fmt.Errorf("linker: the PLT: %w", err)
-			}
-			l.cb.instrs[at+i] = insn
-		}
-		return nil
-	}
-	if err := set(1, l.gotPlt.addr+16); err != nil {
+	plt := tgt.link.plt()
+	if err := plt.write(l.text.bytes, l.codeBase, l.gotPlt.addr, len(l.pltSyms)); err != nil {
 		return err
 	}
 	rela := l.byName[".rela.plt"]
 	rela.info = uint32(l.gotPlt.index)
 	for i, s := range l.pltSyms {
-		off := gotPltHeader + 8*uint64(i)
-		if err := set((pltHeader+i*pltEntrySize)/4, l.gotPlt.addr+off); err != nil {
-			return err
-		}
-		le.PutUint64(l.gotPlt.data[off:], l.codeBase)
+		off := plt.gotHeader + 8*uint64(i)
+		le.PutUint64(l.gotPlt.data[off:], plt.lazy(l.codeBase, i))
 		le.PutUint64(rela.data[24*i:], l.gotPlt.addr+off)
-		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|rAArch64JumpSlot)
+		le.PutUint64(rela.data[24*i+8:], uint64(s.dynIndex)<<32|uint64(tgt.link.dyn().jumpSlot))
 	}
 	return nil
 }
@@ -1162,7 +1107,7 @@ func ehRecords(data []byte, reads func(ehCIE) bool, f func(fde, pc int)) (int, e
 				case 'L':
 					rest = rest[1:]
 				case 'P':
-					n := cfiPointerSize(rest[0])
+					n := encodedSize(rest[0])
 					if n == 0 || len(rest) < 1+n {
 						return at, errEHUnread
 					}
@@ -1186,7 +1131,24 @@ func ehRecords(data []byte, reads func(ehCIE) bool, f func(fde, pc int)) (int, e
 // elfReadsCIE: addresses that are relative to their place, in 32 bits, which
 // is all that gcc writes.
 func elfReadsCIE(c ehCIE) bool {
-	return c.begins == 0x1b && (!c.hasRoutine || c.routine&0xf == 0xb) // DW_EH_PE_pcrel | DW_EH_PE_sdata4
+	return c.begins == 0x1b && (!c.hasRoutine || !tgt.personality4 || c.routine&0xf == 0xb) // DW_EH_PE_pcrel | DW_EH_PE_sdata4
+}
+
+// encodedSize is the size of an address in an encoding of DWARF (DW_EH_PE_*), 0
+// if it has none that is fixed.
+func encodedSize(encoding byte) int {
+	if encoding&0x70 > 0x40 { // aligned, or omitted
+		return 0
+	}
+	switch encoding & 7 {
+	case 0:
+		if encoding&8 == 0 {
+			return 8
+		}
+	case 2, 3, 4: // unsigned, and signed with 8 more
+		return 1 << (encoding&7 - 1)
+	}
+	return 0
 }
 
 // countFDEs makes .eh_frame_hdr if there is unwind information, and ends that.
@@ -1238,12 +1200,12 @@ func (l *dynLinker) fillEhFrameHdr() error {
 
 func (l *dynLinker) write() error {
 	d := l.d
-	codeSize := uint64(len(l.cb.instrs)) * 4
+	codeSize := uint64(len(l.text.bytes))
 
 	entry := uint64(0)
 	if name := cmp.Or(d.entry, muslEntry); d.entry != "" || d.executable() {
-		if at, ok := l.cb.labels[name]; ok {
-			entry = l.codeBase + uint64(at)*4
+		if at, ok := l.text.labels[name]; ok {
+			entry = l.codeBase + at
 		} else if s := l.syms[name]; s != nil && s.here() {
 			entry = l.addr(s)
 		} else {
@@ -1326,9 +1288,9 @@ func (l *dynLinker) write() error {
 	const code = elf.SHF_ALLOC | elf.SHF_EXECINSTR
 	plt := l.pltSize()
 	if plt > 0 {
-		header(&outSection{name: ".plt", typ: elf.SHT_PROGBITS, flags: code, addr: l.codeBase, off: l.codeOff, size: plt, align: 16, entsize: 16})
+		header(&outSection{name: ".plt", typ: elf.SHT_PROGBITS, flags: code, addr: l.codeBase, off: l.codeOff, size: plt, align: 16, entsize: tgt.link.plt().entry})
 	}
-	textAlign := uint64(4)
+	textAlign := tgt.codeAlign
 	for _, obj := range l.objs {
 		for a := obj.textAlign; a > textAlign; a /= 2 {
 			if (l.codeBase+plt)%a == 0 {
@@ -1355,7 +1317,7 @@ func (l *dynLinker) write() error {
 	tail, shoff, shnum, shstrndx := fileTail(headers, names, debug, symbols, fileEnd)
 
 	file64 := elf.Header64{
-		Type: uint16(elf.ET_DYN), Machine: uint16(elf.EM_AARCH64), Version: uint32(elf.EV_CURRENT),
+		Type: uint16(elf.ET_DYN), Machine: uint16(tgt.machine), Version: uint32(elf.EV_CURRENT),
 		Entry: entry, Phoff: 64, Shoff: shoff, Ehsize: 64, Phentsize: 56, Phnum: uint16(len(l.phdrs)),
 		Shentsize: 64, Shnum: shnum, Shstrndx: shstrndx,
 	}
@@ -1374,7 +1336,7 @@ func (l *dynLinker) write() error {
 	}
 	put(0, file64)
 	put(64, l.phdrs)
-	put(l.codeOff, l.cb.instrs)
+	copy(out[l.codeOff:], l.text.bytes)
 	for _, o := range l.secs {
 		if o.typ != elf.SHT_NOBITS {
 			copy(out[o.off:], o.data)
@@ -1414,8 +1376,8 @@ func (l *dynLinker) writeMap() error {
 			real[key] = s.obj
 		}
 	}
-	if at, ok := l.cb.labels[muslEntry]; ok {
-		symVA[muslEntry] = l.codeBase + uint64(at)*4
+	if at, ok := l.text.labels[muslEntry]; ok {
+		symVA[muslEntry] = l.codeBase + at
 	}
 	return writeLinkMap(l.mapFile, l.objs, symVA, real, weak)
 }
