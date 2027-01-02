@@ -1,6 +1,6 @@
 # Phase 2: code for AMD64
 
-Status: a proposal of January 2, 2027, against master `38f5dba1`. Nothing is built. Phase 1 put the processor behind
+Status: a design of January 2, 2027, against master `38f5dba1`; the open questions are decided (last section). Nothing is built. Phase 1 put the processor behind
 `target.go` (`multiarch-plan.md`, `arch-integration/phase1.md`); this is the first real processor after arm64.
 
 **Goal.** `gaston --target=x86_64-linux-musl hello.c -o hello` makes an AMD64 Linux program with gaston's own code generator,
@@ -86,8 +86,8 @@ the README and a release archive.
   starts from, and the macOS jobs. Allowed are the messages and `--help` text that name the targets.
 - **The tests can fail:** for each hook of `target.go` at least one planted fault in the AMD64 code that they catch.
 
-The host has `qemu-x86_64` 8.2.2, and no compiler or binutils for AMD64. The packages `gcc-x86-64-linux-gnu` and
-`binutils-x86-64-linux-gnu` have to be installed before M1.
+The development host has `qemu-x86_64` 8.2.2, `x86_64-linux-gnu-gcc` 13.3.0 and its binutils 2.42, the versions of its gcc for
+arm64. A static program of that gcc, with a `long double`, runs there.
 
 ## Where the contract may not hold
 
@@ -103,10 +103,10 @@ The host has `qemu-x86_64` 8.2.2, and no compiler or binutils for AMD64. The pac
 
 A change of the contract is a commit of its own, with arm64 and the probe in it.
 
-## For Ian to decide
+## Decided by Ian on January 2, 2027
 
-1. **Scope:** `-musl` only, as above, or the small default C library too? *Proposed: `-musl` only.*
-2. **Default on an AMD64 host:** gaston makes arm64 programs there today. Should it make AMD64 programs once M4 is done?
-   *Proposed: yes, at the release that has M6, with `GASTON_TARGET` to go back.*
-3. **Decision 11,** no `__SSE2__`: acceptable for the first release? *Proposed: yes.*
-4. **The older bugs of #197** are in shared files. *Proposed: #198, #199 and #200 before M2, since they give wrong output; the others any time.*
+1. **Scope:** `-musl` only. The small default C library is left out.
+2. **Default on an AMD64 host:** AMD64 programs, from the release that has M6 on, with `GASTON_TARGET` to go back. Until then arm64, as today.
+3. **Decision 11:** the first release does not define `__SSE2__`. The README says so.
+4. **The older bugs of #197:** #198, #199 and #200 are mended before M2, since they give wrong output; the others any time.
+5. **The reference tools** are installed on the host (see above).
