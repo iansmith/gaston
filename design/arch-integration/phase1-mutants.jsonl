@@ -11,10 +11,10 @@
 {"name": "tpoffset-align", "file": "arm64link.go", "find": "return tcbSize + (vaddr-tcbSize)&(align-1)", "replace": "return tcbSize + 0*(vaddr+align)"}
 {"name": "globdat", "file": "dynlink.go", "find": "l.relocate(tgt.link.dyn().globDat, s", "replace": "l.relocate(tgt.link.dyn().jumpSlot, s"}
 {"name": "jumpslot", "file": "dynout.go", "find": "<<32|uint64(tgt.link.dyn().jumpSlot)", "replace": "<<32|uint64(tgt.link.dyn().globDat)"}
-{"name": "copy-number", "file": "arm64reloc.go", "find": "rAArch64Copy          = 1024", "replace": "rAArch64Copy          = 1029"}
-{"name": "relative-number", "file": "arm64reloc.go", "find": "rAArch64Relative      = 1027", "replace": "rAArch64Relative      = 1032"}
-{"name": "tprel-number", "file": "arm64reloc.go", "find": "rAArch64TLSTPRel64    = 1030", "replace": "rAArch64TLSTPRel64    = 1029"}
-{"name": "tlsdesc-number", "file": "arm64reloc.go", "find": "rAArch64TLSDesc       = 1031", "replace": "rAArch64TLSDesc       = 1028"}
+{"name": "copy-number", "file": "arm64reloc.go", "find": "rAArch64Copy        = 1024", "replace": "rAArch64Copy        = 1029"}
+{"name": "relative-number", "file": "arm64reloc.go", "find": "rAArch64Relative    = 1027", "replace": "rAArch64Relative    = 1032"}
+{"name": "tprel-number", "file": "arm64reloc.go", "find": "rAArch64TLSTPRel64  = 1030", "replace": "rAArch64TLSTPRel64  = 1029"}
+{"name": "tlsdesc-number", "file": "arm64reloc.go", "find": "rAArch64TLSDesc     = 1031", "replace": "rAArch64TLSDesc     = 1028"}
 {"name": "rela-order", "file": "dynout.go", "find": "cmp.Or(cmp.Compare(a.info>>32, b.info>>32), cmp.Compare(a.at, b.at))", "replace": "cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.info>>32, b.info>>32))"}
 {"name": "static-tls-flag", "file": "dynlink.go", "find": "if !desc && l.d.kind == kindShared {", "replace": "if desc && l.d.kind == kindShared {"}
 {"name": "protected-preempted", "file": "dynlink.go", "find": "|| s.vis != elf.STV_DEFAULT {", "replace": "|| s.vis == elf.STV_HIDDEN {"}

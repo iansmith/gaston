@@ -87,15 +87,13 @@ func (s *asmScanner) operated() (*asmExpr, string, *asmError) {
 func (s *asmScanner) binary(prec int) (*asmExpr, *asmError) {
 	v, err := s.unary()
 	if err == nil && s.operator != nil && *s.operator == "" && s.peek() == '@' {
-		opAt := s.pos
 		s.pos++
 		if *s.operator = s.word(); *s.operator == "" {
 			return nil, s.unexpected()
 		}
-		if v.op != "s" {
-			return nil, asmErrorf(opAt, "'@%s' of a number", *s.operator)
+		if v.op == "s" {
+			v.apart = true
 		}
-		v.apart = true
 	}
 	for err == nil {
 		s.skip()

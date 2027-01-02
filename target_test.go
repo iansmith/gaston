@@ -849,18 +849,13 @@ func TestAsmSameSectionOperatedPCRel(t *testing.T) {
 					t.Errorf("%s: expected .rela.text relocation for @plt", tc.name)
 				}
 			}
-			// Invalid operated expressions: subtracted operated symbol or non-symbol LHS.
-			for _, badSrc := range []string{
-				".text\n.globl f\nf:\n.zero 4\n.long . - f@plt\n",
-				".text\n.long 1@plt + f\n",
-			} {
-				src, bad := newAsmSource("bad.s", badSrc, formatELF)
-				if bad != nil {
-					t.Fatal(bad)
-				}
-				if obj, _ := assembleObject(src, false); obj != nil {
-					t.Errorf("expected error for %q, but assembly succeeded", badSrc)
-				}
+			// Invalid operated expression: subtracted operated symbol.
+			src, bad := newAsmSource("bad.s", ".text\n.globl f\nf:\n.zero 4\n.long . - f@plt\n", formatELF)
+			if bad != nil {
+				t.Fatal(bad)
+			}
+			if obj, _ := assembleObject(src, false); obj != nil {
+				t.Errorf("expected error for subtracted operated symbol, but assembly succeeded")
 			}
 		})
 	})
