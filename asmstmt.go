@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -452,12 +453,19 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		taken[reg], clobbered[reg], bound[i] = name, true, true
 		p.reg = reg % vectorBase
 	}
-	// Then those that have few to choose from.
+	// Then those that have few to choose from, narrowest register class first.
+	var narrow []int
 	for i := range stmt.place {
 		p := &stmt.place[i]
-		if bound[i] || p.tied || p.kind != asmInReg || p.among == nil {
-			continue
+		if !bound[i] && !p.tied && p.kind == asmInReg && p.among != nil {
+			narrow = append(narrow, i)
 		}
+	}
+	slices.SortStableFunc(narrow, func(a, b int) int {
+		return cmp.Compare(len(stmt.place[a].among), len(stmt.place[b].among))
+	})
+	for _, i := range narrow {
+		p := &stmt.place[i]
 		k := slices.IndexFunc(p.among, func(reg int) bool { return !clobbered[reg] })
 		if k < 0 {
 			stmt.failed = "asm operand has impossible constraints: there are not enough registers"

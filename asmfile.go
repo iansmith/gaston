@@ -39,6 +39,7 @@ type assembler struct {
 	expands int  // macro calls so far, the value of \@
 	final   bool // every symbol is as defined as it will be
 	ended   bool // .end
+	apart   bool // do not cancel two symbols in distance (operated expressions)
 
 	unit       bool // the text of a C file (asmunit.go)
 	statements int  // 1 in an asm statement of it
@@ -676,6 +677,9 @@ func (s *asmSym) distance(t *asmSym) (d int64, known, same bool) {
 			return 0, false, true // which may be a label yet
 		}
 	}
+	if s.asm.apart {
+		return 0, false, false
+	}
 	if a == b {
 		return n - m, true, true
 	}
@@ -1059,7 +1063,11 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 	if a.mac != nil {
 		return a.completeMac(f)
 	}
+	if f.operator != "" {
+		a.apart = true
+	}
 	v, state := f.expr.eval()
+	a.apart = false
 	if state != asmEvalDone {
 		return asmErrorf(0, "%s", f.expr.problem())
 	}

@@ -73,9 +73,13 @@ func (s *asmScanner) operated() (*asmExpr, string, *asmError) {
 	s.skip()
 	at, name := s.pos, ""
 	before := s.operator
+	wasApart := s.asm != nil && s.asm.apart
 	s.operator = &name
 	e, err := s.expression()
 	s.operator = before
+	if s.asm != nil {
+		s.asm.apart = wasApart
+	}
 	if err == nil && name != "" && e.op == "" {
 		err = asmErrorf(at, "'@%s' of a number", name)
 	}
@@ -88,6 +92,9 @@ func (s *asmScanner) binary(prec int) (*asmExpr, *asmError) {
 		s.pos++
 		if *s.operator = s.word(); *s.operator == "" {
 			return nil, s.unexpected()
+		}
+		if s.asm != nil {
+			s.asm.apart = true
 		}
 	}
 	for err == nil {

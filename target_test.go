@@ -794,3 +794,97 @@ func TestAsmDebugMissingDataReloc(t *testing.T) {
 		})
 	})
 }
+
+// TestAsmSameSectionOperatedPCRel verifies PC-relative @operator data
+// expressions (e.g. f@plt - .) do not fold away when f is in the same section.
+func TestAsmSameSectionOperatedPCRel(t *testing.T) {
+	withProbe(func() {
+		withTarget(func(t *target) {
+			t.syntax.operator = func(op string, size int, pcrel bool) (uint32, bool) {
+				if op == "plt" && size == 4 && pcrel {
+					return rProbePLT32, true
+				}
+				return 0, false
+			}
+		}, func() {
+			for _, tc := range []struct {
+				name, src string
+			}{
+				{"before", ".text\n.globl f\nf:\n.insn 0\n.long f@plt - .\n"},
+				{"after", ".text\n.long f@plt - .\n.globl f\nf:\n.insn 0\n"},
+				{"same_sym", ".text\n.globl f\nf:\n.long f@plt - f\n"},
+			} {
+				src, bad := newAsmSource(tc.name+".s", tc.src, formatELF)
+				if bad != nil {
+					t.Fatalf("%s: %v", tc.name, bad)
+				}
+				obj, msg := assembleObject(src, false)
+				if obj == nil {
+					t.Fatalf("%s: assemble failed: %s", tc.name, msg)
+				}
+				f, err := elf.NewFile(bytes.NewReader(obj))
+				if err != nil {
+					t.Fatalf("%s: %v", tc.name, err)
+				}
+				rela := f.Section(".rela.text")
+				if rela == nil || rela.Size == 0 {
+					t.Errorf("%s: expected .rela.text relocation for f@plt", tc.name)
+				}
+			}
+		})
+	})
+}
+
+type overlapRegOperands struct{ asmOperandRules }
+
+func (o overlapRegOperands) constraintLetter(a *asmAlt, ch byte) {
+	switch ch {
+	case 'q':
+		a.reg, a.among = true, []int{0, 1, 2, 3}
+		return
+	case 'a':
+		a.reg, a.among = true, []int{0}
+		return
+	}
+	o.asmOperandRules.constraintLetter(a, ch)
+}
+
+type overlapRegAsm struct{ asmArch }
+
+func (a overlapRegAsm) operands() asmOperandRules { return overlapRegOperands{a.asmArch.operands()} }
+
+// TestAsmNarrowConstraintOrder verifies checkAsm assigns narrower register
+// classes before broader overlapping ones (e.g. "=q" with "a").
+func TestAsmNarrowConstraintOrder(t *testing.T) {
+	withTarget(func(t *target) { t.asm = overlapRegAsm{t.asm} }, func() {
+		src := `long f(long y) { long x; __asm__("nop" : "=q"(x) : "a"(y)); return x; }` + "\n"
+		lex := newLexer(src, "t.c")
+		yyParse(lex)
+		if lex.errors > 0 {
+			t.Fatal(lex.firstError)
+		}
+		if err := semCheck(lex.result, false); err != nil {
+			t.Fatal(err)
+		}
+		var stmt *asmStmt
+		var walk func(*Node)
+		walk = func(n *Node) {
+			if n == nil {
+				return
+			}
+			if n.Kind == KindAsm {
+				stmt = n.Asm
+			}
+			for _, c := range n.Children {
+				walk(c)
+			}
+		}
+		walk(lex.result)
+		if stmt == nil || stmt.failed != "" {
+			t.Fatalf("asm failed: %v", stmt)
+		}
+		if stmt.place[1].reg != 0 || stmt.place[0].reg == 0 {
+			t.Errorf("got regs out=%d in=%d, want in=0 and out!=0", stmt.place[0].reg, stmt.place[1].reg)
+		}
+	})
+}
