@@ -99,7 +99,7 @@ type asmIndirect struct {
 // forMacOS makes a an assembler for macOS. The three sections that every
 // assembler begins with are __TEXT,__text, __DATA,__data and __DATA,__bss.
 func (a *assembler) forMacOS() {
-	a.mac, a.directives = &asmMac{}, asmMacDirectives
+	a.mac = &asmMac{}
 	for _, sec := range a.sections {
 		own := machoWriterSections[sec.name]
 		sec.setMac(machoStandard(own[0], own[1]))
@@ -514,11 +514,18 @@ func (a *assembler) namedByItself(s *asmSym) bool {
 // puts it into the object.
 func (a *assembler) relocateMac(f *asmFixup, word uint32, fix asmFix) (uint32, *asmError) {
 	sec, at := f.loc.frag.sec, f.loc.address()
-	if word, done, err := arm64WithoutSymbol(word, fix); done {
-		return word, err
+	if fix.val.sub != nil {
+		return word, asmErrorf(0, "the difference of two symbols cannot be a relocation")
 	}
-	near := asmPCRelative(fix.rtype)
+	near := arm64Link{}.classify(fix.rtype).near
 	if fix.val.add == nil {
+		if near {
+			word, bad := relocInsn(word, fix.rtype, 0, uint64(fix.val.n))
+			if bad != nil {
+				return word, asmErrorf(0, "%s", bad)
+			}
+			return word, nil
+		}
 		return word, asmErrorf(0, "'%s' is of a symbol, and this is the number %d", asmRelName(fix.operator), fix.val.n)
 	}
 	s, d := fix.val.add.aliased()

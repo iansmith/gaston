@@ -11,13 +11,15 @@ package main
 // instruction.
 //
 // One thing is not said: __builtin_longjmp and a goto out of a nested function
-// load the X29 of where they go a few instructions before they jump, and there
-// the caller is wrong. To say it would change what an object for macOS has.
+// load the frame pointer of where they go a few instructions before they jump,
+// and there the caller is wrong. To say it would change what an object for
+// macOS has.
 
 const (
 	// Of an expression of DWARF.
 	dwOpDeref = 0x06
 	dwOpBreg0 = 0x70
+	dwOpBregx = 0x92
 
 	cfaDefCFAExpression = 0x0f
 	cfaExpression       = 0x10
@@ -32,7 +34,10 @@ type frameStep struct {
 }
 
 func dwBreg(reg, off int) []byte {
-	return append([]byte{dwOpBreg0 + byte(reg)}, asmLEB(int64(off), true, 0)...)
+	if reg < 32 {
+		return append([]byte{dwOpBreg0 + byte(reg)}, asmLEB(int64(off), true, 0)...)
+	}
+	return append(uleb(dwOpBregx, int64(reg)), asmLEB(int64(off), true, 0)...)
 }
 
 func cfiDefCFA(reg, off int) []byte { return uleb(cfaDefCFA, int64(reg), int64(off)) }
@@ -54,9 +59,8 @@ func cfiRestore(reg int) []byte {
 }
 
 // frameSteps are the steps of a function in the order of its code. At its
-// start the caller's stack pointer is the stack pointer. After the prologue it
-// is as many bytes above X29 as the frame has, or, if the frame is aligned to
-// more than 16 bytes, in the slot entrySP of the frame.
+// start the caller's stack pointer is the stack pointer; each target's code
+// generator appends the steps for its prologue, epilogues and saved registers.
 type frameSteps []frameStep
 
 // instructions are the call frame instructions of the function.

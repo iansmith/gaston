@@ -86,9 +86,6 @@ const (
 	regX19 = 19 // callee-saved (used inside helper functions)
 	regX20 = 20
 	regX21 = 21
-	regX22 = 22
-	regX23 = 23
-	regX24 = 24
 	regFP  = 29 // X29 — frame pointer
 	regLR  = 30 // X30 — link register
 	regXZR = 31 // zero register (source / result-discard context)
@@ -441,19 +438,9 @@ func encFABSD(rd, rn int) uint32 {
 	return 0x1E60C000 | reg(rn)<<5 | reg(rd)
 }
 
-// encFMOVDD encodes FMOV Dd, Dn (FP register copy).
-func encFMOVDD(rd, rn int) uint32 {
-	return 0x1E604000 | reg(rn)<<5 | reg(rd)
-}
-
 // encFCMPD encodes FCMP Dn, Dm (sets flags; V=1 if either is NaN).
 func encFCMPD(rn, rm int) uint32 {
 	return 0x1E602000 | reg(rm)<<16 | reg(rn)<<5
-}
-
-// encFCMPDzero encodes FCMP Dn, #0.0.
-func encFCMPDzero(rn int) uint32 {
-	return 0x1E602008 | reg(rn)<<5
 }
 
 // encSCVTFD encodes SCVTF Dd, Xn (signed int64 → double).

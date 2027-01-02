@@ -108,7 +108,8 @@ func (t *linkText) addObjects(objs []*objFile, mode repairMode) {
 		// start on a page boundary.
 		t.align(max(obj.textAlign, tgt.codeAlign))
 		obj.textOff = uint64(len(t.bytes))
-		t.bytes = padText(append(t.bytes, obj.textData...), tgt.codeAlign)
+		t.bytes = append(t.bytes, obj.textData...)
+		t.align(tgt.codeAlign)
 	}
 	// No relocation makes a fault that is not there before it is applied.
 	t.spare = uint64(len(t.bytes))

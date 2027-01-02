@@ -13,8 +13,7 @@ package main
 //	X19 = increment (saved)
 //	X20 = &sbrk_cur_brk
 //	X21 = old_brk
-func (g *elfGen) emitSbrkFn() {
-	cb := g.cb
+func emitSbrkFn(cb *codeBuilder) {
 	cb.defineLabel("sbrk")
 	cb.defineLabel("__sys_sbrk")
 
@@ -86,9 +85,7 @@ func (g *elfGen) emitSbrkFn() {
 // with libgastonc.a.  Each is a leaf function that loads
 // the syscall number into X8 and executes SVC #0.  Arguments are already in
 // X0-X2 per the AAPCS64 calling convention, matching the Linux syscall ABI.
-func (g *elfGen) emitPosixSyscalls() {
-	cb := g.cb
-
+func emitPosixSyscalls(cb *codeBuilder) {
 	// ssize_t read(int fd, void *buf, size_t count)  — syscall 63
 	cb.defineLabel("read")
 	cb.defineLabel("__sys_read")
@@ -181,9 +178,7 @@ func (g *elfGen) emitPosixSyscalls() {
 //	96: SP
 //
 // See also: libc/setjmp_arm64.s — the canonical Plan 9 assembly source for this code.
-func (g *elfGen) emitSetjmpFns() {
-	cb := g.cb
-
+func emitSetjmpFns(cb *codeBuilder) {
 	// setjmp(jmp_buf *env) → int
 	// X0 = env pointer on entry; returns 0.
 	cb.defineLabel("setjmp")
@@ -294,10 +289,6 @@ func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
 	// (linkText.resolveVars): sbrk's current-break pointer sbrk_cur_brk, which lives
 	// in BSS, and the thread pointer.
 	cb := newCodeBuilder(nil)
-	gen := &elfGen{
-		cb:            cb,
-		pendingParams: make([]paramArg, 0, 8),
-	}
 
 	// _start: environ = envp; __posix_stdio_init(); the constructors
 	// (initfini.go); exit(main(argc, argv, envp)). At entry SP points at argc,
@@ -327,9 +318,9 @@ func emitPicolibcRuntime(setTP, lseFlag, setEnviron bool) *codeBuilder {
 	cb.emit(encRET())
 	emitExitFini(cb)
 
-	gen.emitSbrkFn()
-	gen.emitPosixSyscalls()
-	gen.emitSetjmpFns()
+	emitSbrkFn(cb)
+	emitPosixSyscalls(cb)
+	emitSetjmpFns(cb)
 	return cb
 }
 

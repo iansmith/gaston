@@ -27,9 +27,7 @@ type elfGen struct {
 	functionLayout
 	named      argAllocator          // state after the named arguments
 	structDefs map[string]*StructDef // struct type definitions
-	// ET_REL object-file mode:
-	isObjMode  bool
-	localFuncs map[string]bool // functions defined in this compilation unit
+	localFuncs map[string]bool       // functions defined in this compilation unit
 	unit       *asmUnit        // the assembler of the text in the file, nil if there is none
 	asms       []*asmText      // of the statements that go to it
 	asmLoad    bool            // loading the operands of an asm: X14 and X15 may hold some
@@ -383,7 +381,7 @@ func (g *elfGen) emitAddSP(imm int) {
 }
 
 func (g *elfGen) emitEpilogue() {
-	g.lineOfEnd()
+	g.fn.Debug.lineOfEnd(&g.made, g.here())
 	g.unwindEpilogueStart()
 	if g.fr.hasVLA {
 		// SP may have moved below FP due to VLA allocation.
@@ -418,7 +416,7 @@ func (g *elfGen) emitFunction(fn *IRFunc, label string, align int, far bool) (bo
 	g.cb.funcEnds[label] = len(g.cb.instrs)
 	if g.record {
 		g.made.end = g.here()
-		g.placeVars()
+		g.fn.Debug.placeVars(g.fn, g.fr, g.quadAt, g.made.end)
 		g.cb.funcs = append(g.cb.funcs, g.made)
 	}
 	return false, nil
@@ -434,13 +432,14 @@ func (g *elfGen) genFuncBody(fn *IRFunc, label string) {
 	g.made = codeFunc{fn: fn, start: g.here()}
 	g.asmSaves, g.asmPhase, g.asmRestored, g.asmRestoreNeed = nil, 0, 0, 0
 	g.emitPrologue(fn)
-	g.startLines(fn)
+	g.nextLine = 0
+	fn.Debug.startLines(&g.made, g.here())
 	g.quadAt = g.quadAt[:0]
 
 	for i, q := range fn.Quads {
 		if fn.Debug != nil {
 			g.quadAt = append(g.quadAt, g.here())
-			g.lineBefore(i)
+			fn.Debug.lineBefore(&g.made, &g.nextLine, i, g.here())
 		}
 		g.unwindBefore(q)
 		switch q.Op {

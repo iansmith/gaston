@@ -51,10 +51,6 @@ func (arm64Link) classify(rtype uint32) relocInfo {
 	return info
 }
 
-// rAArch64TLSDTPRel64 (R_AARCH64_TLS_DTPREL64) is how far a thread-local
-// variable is from the start of the storage of its file.
-const rAArch64TLSDTPRel64 = 1029
-
 func (arm64Link) debugReloc(rtype uint32) relocInfo {
 	plain := func(class relocClass, size uint64) relocInfo {
 		return relocInfo{class: class, size: size, align: 1, plain: true}
@@ -84,22 +80,18 @@ func (arm64Link) relocName(rtype uint32) string { return relocName(rtype) }
 
 // No relocation covers another: each has an instruction of its own.
 func (l arm64Link) canApply(_ []byte, _ uint64, use relocUse) (bool, int) {
-	return l.hasForm(use.rtype, use.form), 0
-}
-
-func (l arm64Link) hasForm(rtype uint32, form linkForm) bool {
-	class := l.classify(rtype).class
-	switch form {
+	class := l.classify(use.rtype).class
+	switch use.form {
 	case formDirect:
-		return class == relocGOT
+		return class == relocGOT, 0
 	case formTPLocal:
-		return class == relocTPLocal || class == relocTPSlot || class == relocTLSDesc
+		return class == relocTPLocal || class == relocTPSlot || class == relocTLSDesc, 0
 	case formTPSlot:
-		return class == relocTLSDesc
+		return class == relocTLSDesc, 0
 	case formNothing:
-		return class == relocCall || class == relocBranch || rtype == rAArch64AdrPrelPgHi21 || rtype == rAArch64AdrPrelPgHi21NC
+		return class == relocCall || class == relocBranch || use.rtype == rAArch64AdrPrelPgHi21 || use.rtype == rAArch64AdrPrelPgHi21NC, 0
 	}
-	return class != relocUnknown
+	return class != relocUnknown, 0
 }
 
 func (arm64Link) apply(text []byte, off uint64, use relocUse, place, sym uint64) error {
@@ -173,7 +165,7 @@ func arm64Apply(insn, rtype uint32, form linkForm, place, target uint64) (uint32
 var arm64Dyn = dynRelocs{
 	abs: rAArch64Abs64, globDat: rAArch64GlobDat, jumpSlot: rAArch64JumpSlot, relative: rAArch64Relative,
 	copy: rAArch64Copy, tpOffset: rAArch64TLSTPRel64, tlsDesc: rAArch64TLSDesc,
-	dtpMod: uint32(elf.R_AARCH64_TLS_DTPMOD64), dtpOff: uint32(elf.R_AARCH64_TLS_DTPREL64),
+	dtpMod: uint32(elf.R_AARCH64_TLS_DTPMOD64), dtpOff: rAArch64TLSDTPRel64,
 }
 
 func (arm64Link) dyn() *dynRelocs { return &arm64Dyn }
@@ -237,7 +229,7 @@ func (arm64Link) routines(set routineSet) []linkRoutine {
 		// What <fenv.h> needs to reach FPCR and FPSR.
 		for _, p := range muslPrims {
 			if fenvPrims[p.name] {
-				add("", []muslPrim{p})
+				out = append(out, p.routine())
 			}
 		}
 	case routinesMusl:
@@ -286,6 +278,11 @@ func (p muslPrim) routine() linkRoutine {
 	}}
 }
 
+var linkedFixupTypes = map[fixupKind]uint32{
+	fixB: rAArch64Jump26, fixBL: rAArch64Call26,
+	fixBcond: rAArch64CondBr19, fixCBZ: rAArch64CondBr19, fixCBNZ: rAArch64CondBr19,
+}
+
 // linked is result for a routine of the linker: a branch to what it does not
 // define itself is a relocation.
 func (cb *codeBuilder) linked() (*codeResult, error) {
@@ -296,11 +293,11 @@ func (cb *codeBuilder) linked() (*codeResult, error) {
 			inside = append(inside, fx)
 			continue
 		}
-		types := map[fixupKind]uint32{fixB: rAArch64Jump26, fixBL: rAArch64Call26, fixBcond: rAArch64CondBr19, fixCBZ: rAArch64CondBr19, fixCBNZ: rAArch64CondBr19}
-		if types[fx.kind] == 0 {
+		rtype := linkedFixupTypes[fx.kind]
+		if rtype == 0 {
 			return nil, fmt.Errorf("undefined label %q", fx.label)
 		}
-		outside = append(outside, codeRef{off: uint64(fx.at) * 4, rtype: types[fx.kind], kind: refCall, name: fx.label})
+		outside = append(outside, codeRef{off: uint64(fx.at) * 4, rtype: rtype, kind: refCall, name: fx.label})
 	}
 	cb.fixups = inside
 	if err := cb.applyFixups(); err != nil {

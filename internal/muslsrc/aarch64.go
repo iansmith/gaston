@@ -1,8 +1,6 @@
 package muslsrc
 
 import (
-	"path"
-	"sort"
 	"strings"
 )
 
@@ -46,12 +44,15 @@ var asmExceptions = withMath(map[string]asmException{
 	"src/ldso/aarch64/tlsdesc.s":             {LinkerEmitted, true, reasonDynamic},
 })
 
+// mathStems are the functions of src/math/aarch64, in sorted order.
+var mathStems = []string{
+	"ceil", "fabs", "floor", "fma", "fmax", "fmin", "llrint", "llround", "lrint", "lround",
+	"nearbyint", "rint", "round", "sqrt", "trunc",
+}
+
 // withMath adds src/math/aarch64, one inline asm per function, to m.
 func withMath(m map[string]asmException) map[string]asmException {
-	for _, fn := range []string{
-		"ceil", "fabs", "floor", "fma", "fmax", "fmin", "llrint", "llround", "lrint", "lround",
-		"nearbyint", "rint", "round", "sqrt", "trunc",
-	} {
+	for _, fn := range mathStems {
 		for _, suffix := range []string{"", "f"} {
 			m["src/math/aarch64/"+fn+suffix+".c"] = asmException{LinkerEmitted, false, reasonPrimitive}
 		}
@@ -66,10 +67,9 @@ var SharedExports = append(strings.Fields(`setjmp _setjmp __setjmp longjmp _long
 
 // mathFunctions names the functions of src/math/aarch64.
 func mathFunctions() []string {
-	var out []string
-	for p := range withMath(map[string]asmException{}) {
-		out = append(out, stem(path.Base(p)))
+	out := make([]string, 0, 2*len(mathStems))
+	for _, fn := range mathStems {
+		out = append(out, fn, fn+"f")
 	}
-	sort.Strings(out)
 	return out
 }

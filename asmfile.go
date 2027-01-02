@@ -43,7 +43,6 @@ type assembler struct {
 	unit       bool // the text of a C file (asmunit.go)
 	statements int  // 1 in an asm statement of it
 
-	directives map[string]asmDirective
 	local      string    // what the name of a label begins with that only its file sees
 	mac        *asmMac   // what the text has for macOS, nil for Linux (asmmacho.go)
 	seq        int       // of the labels and instructions so far
@@ -989,9 +988,13 @@ func (a *assembler) lengthen() bool {
 				}
 				insn := f.tail.insn
 				for _, size := range insn.insn.sizes() {
-					if size > insn.size && !insn.reaches() {
-						insn.size, longer = size, true
+					if size <= insn.size {
+						continue
 					}
+					if insn.reaches() {
+						break
+					}
+					insn.size, longer = size, true
 				}
 			}
 		}
@@ -1094,7 +1097,7 @@ func (a *assembler) complete(f *asmFixup) *asmError {
 // What the assembler applies itself, which is one of those of instructions, has
 // no effect on the bytes there.
 func (a *assembler) relocateData(sec *asmSection, at uint64, rtype uint32, v asmValue) *asmError {
-	return a.relocate(sec, at, make([]byte, tgt.link.classify(rtype).size), asmFix{rtype: rtype, val: v})
+	return a.relocate(sec, at, nil, asmFix{rtype: rtype, val: v})
 }
 
 // relocate applies a relocation to code, which is at the address at, if the
@@ -1106,6 +1109,9 @@ func (a *assembler) relocate(sec *asmSection, at uint64, code []byte, r asmFix) 
 	at += uint64(r.off)
 	info := tgt.link.classify(r.rtype)
 	place, sym, addend, near := r.near(info, sec, at) // before the symbol counts as used
+	if near && code == nil {
+		code = make([]byte, info.size)
+	}
 	if r.val.add == nil {
 		if near {
 			return r.apply(code, place, sym, addend)

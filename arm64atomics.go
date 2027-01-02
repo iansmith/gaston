@@ -156,7 +156,7 @@ func (g *elfGen) emitCAS16() {
 
 // emitHelperCall emits the call of the helper name.
 func (g *elfGen) emitHelperCall(name string) {
-	if g.isObjMode && !g.localFuncs[name] {
+	if !g.localFuncs[name] {
 		g.cb.emitBLextern(name)
 	} else {
 		g.cb.emitBL(name)

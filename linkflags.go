@@ -134,8 +134,6 @@ func (o *options) linkerOptions(args []string) error {
 					return err
 				}
 				keyword = v
-			} else if joined {
-				keyword += "=" + value
 			}
 			if o.stackKeyword(keyword) {
 				continue

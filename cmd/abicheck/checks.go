@@ -53,16 +53,35 @@ var checks = []struct {
 // filesWith returns the files under a directory of the repository whose name
 // matches, in order.
 func (w *work) filesWith(dir, pattern string) []string {
-	var out []string
-	re := regexp.MustCompile(pattern)
-	check(filepath.WalkDir(filepath.Join(w.root, dir), func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() && re.MatchString(d.Name()) {
-			out = append(out, path)
-		}
-		return err
-	}))
+	out := w.walkMatching(dir, pattern, true)
 	if len(out) == 0 {
 		fatal("%s: no file in %s matches %s", w.name, dir, pattern)
+	}
+	return out
+}
+
+// filesWithout is filesWith for a directory that may have none.
+func (w *work) filesWithout(dir, pattern string) []string {
+	return w.walkMatching(dir, pattern, false)
+}
+
+func (w *work) walkMatching(dir, pattern string, strict bool) []string {
+	var out []string
+	re := regexp.MustCompile(pattern)
+	err := filepath.WalkDir(filepath.Join(w.root, dir), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if strict {
+				return err
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && re.MatchString(d.Name()) {
+			out = append(out, path)
+		}
+		return nil
+	})
+	if strict {
+		check(err)
 	}
 	return out
 }
@@ -178,21 +197,21 @@ func programs(w *work) {
 
 // must compiles or links what the commands after it use. It is a line too, and
 // has to succeed: the ones that follow would say nothing.
-func (w *work) must(dir string, command string, files ...string) {
+func (w *work) must(dir string, command string) {
 	a := fields(command)
 	for i := range a {
 		if rest, ok := strings.CutPrefix(a[i], "@"); ok { // a file of the repository
 			a[i] = filepath.Join(w.root, rest)
 		}
 	}
-	if !w.do(dir, command, a, files...) {
+	if !w.do(dir, command, a) {
 		status, text := w.gastonIn(dir, a...)
 		fatal("%s: gaston %s: exit status %d: %s", w.name, command, status, text)
 	}
 }
 
 // links runs link commands in a directory, each with an output of its own.
-func (w *work) links(dir string, commands []string, files ...string) {
+func (w *work) links(dir string, commands []string) {
 	w.each(len(commands), func(i int) {
 		out := fmt.Sprint("out", i)
 		a := append(fields(commands[i]), "-o", out)
@@ -203,7 +222,7 @@ func (w *work) links(dir string, commands []string, files ...string) {
 			}
 			more = []string{out + ".map"}
 		}
-		w.do(dir, commands[i], a, append(more, files...)...)
+		w.do(dir, commands[i], a, more...)
 		os.Remove(filepath.Join(dir, out))
 	})
 }
@@ -228,8 +247,6 @@ var dynOptions = []string{
 	"-Wl,-dynamic-linker,/lib/other.so.1", "-Wl,-no-dynamic-linker", "-Wl,-m,aarch64linux", "-Wl,-m,elf_x86_64", "-static", "-Wl,--gc-sections", "-Wl,--build-id",
 }
 
-// dynamicLinks links the library and the program of testdata/dyn, from code of
-// every mode, with every option.
 // otherLoader makes dir a sysroot that names a loader of its own.
 func otherLoader(w *work, dir string) {
 	names := func(dir string) (out []string) {
@@ -252,6 +269,8 @@ func otherLoader(w *work, dir string) {
 	write(dir, "lib/gaston/dynamic-linker", "/opt/ld-other.so.1\n")
 }
 
+// dynamicLinks links the library and the program of testdata/dyn, from code of
+// every mode, with every option.
 func dynamicLinks(w *work) {
 	dir := w.dir
 	scripts(dir)
@@ -511,7 +530,6 @@ func (w *work) gastonProbe(text string) (int, string) {
 	return w.gastonIn(w.dir, "-c", "-o", "probe.o", "probe.s")
 }
 
-// relocationNames has every relocation that .reloc can name, and links it.
 // absoluteSymbols are relocations against numbers that another object defines:
 // near zero, where a page is still in reach of the code, and beyond the range
 // of one instruction after the other.
@@ -548,6 +566,7 @@ func farCode(w *work) {
 	w.each(len(modes), func(i int) { w.do(dir, modes[i], args(modes[i], fmt.Sprintf("-c -o far%d.o far.c", i))) })
 }
 
+// relocationNames has every relocation that .reloc can name, and links it.
 func relocationNames(w *work) {
 	var names []string
 	for i := range 1100 {
@@ -754,24 +773,11 @@ func assemblerFiles(w *work) {
 		fatal("%s: only %d files", w.name, len(files))
 	}
 	w.each(len(files), func(i int) {
+		dir := w.sub(fmt.Sprint(i))
 		for _, o := range []string{"-w", "-w -fPIC -DPIC -DSHARED"} {
-			dir := w.sub(fmt.Sprint(i))
 			w.do(dir, o+" "+w.rel(files[i]), args(o, "-I", filepath.Dir(files[i]), "-I", filepath.Dir(files[i])+"/../../include", "-c -o out.o", files[i]))
 		}
 	})
-}
-
-// filesWithout is filesWith for a directory that may have none.
-func (w *work) filesWithout(dir, pattern string) []string {
-	var out []string
-	re := regexp.MustCompile(pattern)
-	filepath.WalkDir(filepath.Join(w.root, dir), func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() && re.MatchString(d.Name()) {
-			out = append(out, path)
-		}
-		return nil
-	})
-	return out
 }
 
 // asmStatements are asm statements that are errors, most of them, and in
@@ -853,15 +859,16 @@ func targetFacts(w *work) {
 	})
 	// Which names there are: __has_builtin, __has_attribute and __has_include.
 	var ask strings.Builder
+	ask.WriteString("#define HAS(x) x\n")
 	for _, file := range []string{"gcc_builtins.txt", "gcc_attributes.txt"} {
 		data, err := os.ReadFile(filepath.Join(w.root, "testdata/hasop", file))
 		check(err)
 		op := map[string]string{"gcc_builtins.txt": "__has_builtin", "gcc_attributes.txt": "__has_attribute"}[file]
 		for _, name := range regexp.MustCompile(`(?m)^\w+`).FindAllString(string(data), -1) {
-			fmt.Fprintf(&ask, "%s %s(%s)\n", "HAS_"+name, op, name)
+			fmt.Fprintf(&ask, "#if %s(%s)\nyes %s\n#endif\n", op, name, name)
 		}
 	}
-	write(dir, "has.c", "#define HAS(x) x\n"+regexp.MustCompile(`(?m)^HAS_(\w+) (.*)$`).ReplaceAllString(ask.String(), "#if $2\nyes $1\n#endif"))
+	write(dir, "has.c", ask.String())
 	w.do(dir, "names", args("-E has.c"))
 	for _, h := range fields("arm_neon.h arm_acle.h arm_fp16.h arm_bf16.h arm_sve.h stdarg.h float.h stdatomic.h limits.h stddef.h stdint.h") {
 		write(dir, h+".c", "#include <"+h+">\nint v;\n")

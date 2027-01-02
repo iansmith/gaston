@@ -9,14 +9,18 @@ import (
 	"maps"
 )
 
+// fenvHeader is also installed as the <fenv.h> of the picolibc headers.
+//
 //go:embed libc/fenv.h
 var fenvHeader string
+
+var arm64MissingHeaders = map[string]string{"arm_sve.h": "SVE intrinsics are not supported"}
 
 func (arm64Front) headers() (texts, missing map[string]string) {
 	if targetSystem.macos {
 		return arm64CompilerHeaders, nil
 	}
-	return arm64Headers, map[string]string{"arm_sve.h": "SVE intrinsics are not supported"}
+	return arm64Headers, arm64MissingHeaders
 }
 
 var arm64CompilerHeaders = map[string]string{

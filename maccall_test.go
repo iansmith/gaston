@@ -304,3 +304,34 @@ func TestMacOSVariableBitFields(t *testing.T) {
 		}
 	}
 }
+
+// TestMacOSRawVAStart: __va_start and FP va_arg when va_list is char * (macOS).
+func TestMacOSRawVAStart(t *testing.T) {
+	requireProgRunner(t)
+	src := filepath.Join(t.TempDir(), "rawva.c")
+	code := `
+int puts(const char *);
+static long sum_raw_int(int n, ...) {
+    long *ap = __va_start();
+    return __builtin_va_arg(ap, long) + n;
+}
+static long sum_raw_fp(int n, ...) {
+    long *ap = __va_start();
+    double d = __builtin_va_arg(ap, double);
+    return (long)d + n;
+}
+int main(void) {
+    if (sum_raw_int(2, 10L) == 12 && sum_raw_fp(10, 32.0) == 42)
+        puts("ok");
+    else
+        puts("bad");
+    return 0;
+}
+`
+	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := runABIPaths(t, []string{src}, []abiCC{abiGastonMac()}); got != "ok\n" {
+		t.Errorf("got %q, want %q", got, "ok\n")
+	}
+}

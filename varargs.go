@@ -120,7 +120,7 @@ func (g *irGen) genVAArg(n *Node) IRAddr {
 			g.emit(Quad{Op: IRCopy, Dst: p, Src1: next})
 			return result
 		}
-		return g.emitVAArg(n, g.aggregatePtr(g.rawVAList()))
+		return g.emitVAArg(n, g.rawVAListAddr())
 	}
 	return g.emitVAArg(n, g.vaListAddr(ap))
 }
@@ -155,4 +155,15 @@ func (g *irGen) rawVAList() IRAddr {
 		g.addLocal(name, list, 0)
 	}
 	return IRAddr{Kind: AddrLocal, Name: name}
+}
+
+// rawVAListAddr returns the address of the hidden va_list slot.
+func (g *irGen) rawVAListAddr() IRAddr {
+	raw := g.rawVAList()
+	if vaListIsPointer() {
+		dst := g.newTemp()
+		g.emit(Quad{Op: IRAddrOf, Dst: dst, Src1: raw})
+		return dst
+	}
+	return g.aggregatePtr(raw)
 }

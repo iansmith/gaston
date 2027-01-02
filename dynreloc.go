@@ -199,7 +199,7 @@ func (l *dynLinker) scanCode(obj *objFile) error {
 	for i, rela := range obj.relas {
 		info := tgt.link.classify(rela.rtype)
 		if !info.code {
-			return l.unknown(obj, rela, ".text")
+			return obj.unknownReloc(rela, ".text")
 		}
 		if l.direct && !info.class.direct() || !l.direct && obj.forms[i] == formCovered {
 			continue
@@ -279,7 +279,7 @@ func (l *dynLinker) walk() error {
 	return nil
 }
 
-func (l *dynLinker) unknown(obj *objFile, rela lnkRela, section string) error {
+func (obj *objFile) unknownReloc(rela lnkRela, section string) error {
 	name := "?"
 	if rela.symIdx < uint32(len(obj.syms)) {
 		name = obj.syms[rela.symIdx].describe()
@@ -315,7 +315,7 @@ func (l *dynLinker) address(ch *dataChunk, s *dynSym, addend uint64, at func() u
 func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 	info := tgt.link.classify(rela.rtype)
 	if !info.plain || info.thread && info.class != relocDTPOff && info.class != relocTPLocal {
-		return l.unknown(obj, rela, ch.section)
+		return obj.unknownReloc(rela, ch.section)
 	}
 	isAddress := info.class == relocAbs && info.size == addressSize
 	if l.direct && (isAddress || info.thread) {
@@ -340,7 +340,7 @@ func (l *dynLinker) dataReloc(obj *objFile, ch *dataChunk, rela lnkRela) error {
 		return nil
 	}
 	if info.thread && s == nil {
-		return l.unknown(obj, rela, ch.section)
+		return obj.unknownReloc(rela, ch.section)
 	}
 	if info.class == relocTPLocal && (l.preempted(s) || l.d.kind == kindShared) {
 		// Only the loader knows it, and it writes a whole word.

@@ -86,29 +86,3 @@ func (a asmArgs) target(i int, typ uint32) {
 	}
 	*a.fix = asmFix{rtype: typ, val: val}
 }
-
-// arm64WithoutSymbol resolves a Mach-O instruction relocation when its
-// value is of no one symbol: a difference of two is an error, and a number
-// where a distance is expected is the distance, not an address, as with as.
-// done is false if the relocation is still to be made.
-func arm64WithoutSymbol(word uint32, r asmFix) (out uint32, done bool, err *asmError) {
-	switch {
-	case r.val.sub != nil:
-		return word, true, asmErrorf(0, "the difference of two symbols cannot be a relocation")
-	case r.val.add != nil || !asmPCRelative(r.rtype):
-		return word, false, nil
-	}
-	word, bad := relocInsn(word, r.rtype, 0, uint64(r.val.n))
-	if bad != nil {
-		return word, true, asmErrorf(0, "%s", bad)
-	}
-	return word, true, nil
-}
-
-func asmPCRelative(typ uint32) bool {
-	switch typ {
-	case rAArch64Call26, rAArch64Jump26, rAArch64CondBr19, rAArch64TstBr14, rAArch64LdPrelLo19, rAArch64AdrPrelLo21:
-		return true
-	}
-	return false
-}

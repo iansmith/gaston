@@ -76,6 +76,8 @@ func withProbe(f func()) {
 	keep(&saved, &asmOpts)
 	keep(&saved, &debugInfo)
 	keep(&saved, &debugBrief)
+	keep(&saved, &debugPrefixes)
+	keep(&saved, &macroPrefixes)
 	keep(&saved, &probeOption)
 	keep(&saved, &defaultLibcDir)
 	keep(&saved, &runtimeHint)
@@ -124,7 +126,7 @@ func (b *probeBench) gaston(args ...string) (err error) {
 	}
 	fcommon = opts.common
 	linking := linkOptions{musl: opts.musl, noStdLib: opts.noStdLib, noStartFiles: opts.noStartFiles, mapFile: opts.mapFile,
-		stack: opts.linkStack, noStackWarning: opts.noStackWarning, repair: opts.repair()}
+		stack: opts.linkStack, noStackWarning: opts.noStackWarning, noDebug: opts.noDebug(), repair: opts.repair()}
 	var archives []string
 	if opts.musl {
 		if _, err := opts.useSysroot(); err != nil {
@@ -159,7 +161,7 @@ func (b *probeBench) gaston(args ...string) (err error) {
 			if bad != nil {
 				return nil, errors.New(bad.msg)
 			}
-			out, messages := assembleObject(src, false)
+			out, messages := assembleObject(src, debugInfo || asmOpts.debug)
 			if out == nil {
 				return nil, errors.New(messages)
 			}

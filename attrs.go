@@ -219,8 +219,11 @@ func attrKindOf(name string) attrKind {
 // refusedAttr reports whether the attribute is one that gcc has for the target
 // and gaston cannot leave out.
 func refusedAttr(name string) bool {
-	_, own := tgt.front.attributes()[name]
-	return own && attrKindOf(name) == 0 || unsupportedAttrs[name]
+	if _, own := tgt.front.attributes()[name]; own {
+		on, _ := tgt.front.attribute(name, "")
+		return on == 0 && attrKinds[name] == 0
+	}
+	return unsupportedAttrs[name]
 }
 
 // attrLimits returns the least and the most number of arguments of an attribute.
@@ -270,10 +273,13 @@ func (l *lexer) argCount(name, arg string) bool {
 	if macosAttr(name) {
 		return true // its arguments are clang's to read
 	}
-	if attrKindOf(name) == 0 && !refusedAttr(name) && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
-		return true
+	limits, own := tgt.front.attributes()[name]
+	if !own {
+		if _, ok := attrKinds[name]; !ok && !unsupportedAttrs[name] && !ignoredAttrs[name] && name != "mode" && name != "vector_size" {
+			return true
+		}
+		limits = attrArgs[name]
 	}
-	limits := attrLimits(name)
 	if targetSystem.macos && (name == "deprecated" || name == "sentinel") {
 		// clang takes a second argument, which the headers of macOS give:
 		// the replacement, and where the sentinel is.

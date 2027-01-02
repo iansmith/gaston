@@ -954,15 +954,10 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 		})
 	}
 
-	// Build a map from alias name → alias target for chain resolution.
-	aliasTargetMap := make(map[string]string, len(irp.Aliases))
-	for _, a := range irp.Aliases {
-		aliasTargetMap[a.Name] = a.Target
-	}
 	resolveAliasTarget := func(target string) string {
 		seen := make(map[string]bool)
 		for {
-			next, ok := aliasTargetMap[target]
+			next, ok := aliasTargets[target]
 			if !ok || seen[target] {
 				break
 			}
@@ -1083,24 +1078,29 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 	}
 
 	// ── build .rela.text ──────────────────────────────────────────────────
+	serialiseRelas := func(recs []relaRec) []byte {
+		bs := make([]byte, len(recs)*24)
+		for i, r := range recs {
+			off := i * 24
+			binary.LittleEndian.PutUint64(bs[off:], r.off)
+			binary.LittleEndian.PutUint64(bs[off+8:], r.info)
+			binary.LittleEndian.PutUint64(bs[off+16:], uint64(r.addend))
+		}
+		return bs
+	}
+
 	relas, err := buildCodeRelas(text)
 	if err != nil {
 		return err
 	}
 
 	// Serialise .rela.text.
-	relaBytes := make([]byte, len(relas)*24)
-	for i, r := range relas {
-		off := i * 24
-		binary.LittleEndian.PutUint64(relaBytes[off:], r.off)
-		binary.LittleEndian.PutUint64(relaBytes[off+8:], r.info)
-		binary.LittleEndian.PutUint64(relaBytes[off+16:], uint64(r.addend))
-	}
+	relaBytes := serialiseRelas(relas)
 
 	// ── serialise .rela.data ──────────────────────────────────────────────
 	relaRecs := make(map[string][]relaRec) // by dataReloc.section
-	address, ok := tgt.asm.dataReloc(8, false)
-	if !ok && len(dataRelocs) > 0 {
+	address, okAddr := tgt.asm.dataReloc(8, false)
+	if !okAddr && (len(dataRelocs) > 0 || len(debugList) > 0) {
 		return fmt.Errorf("genObjectFile: there is no relocation for an address in data")
 	}
 	for _, dr := range dataRelocs {
@@ -1159,16 +1159,6 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 		}
 		relaRecs[dr.section] = append(relaRecs[dr.section], mkRela(dr.offset, symIdx, address, dr.addend))
 	}
-	serialiseRelas := func(recs []relaRec) []byte {
-		bs := make([]byte, len(recs)*24)
-		for i, r := range recs {
-			off := i * 24
-			binary.LittleEndian.PutUint64(bs[off:], r.off)
-			binary.LittleEndian.PutUint64(bs[off+8:], r.info)
-			binary.LittleEndian.PutUint64(bs[off+16:], uint64(r.addend))
-		}
-		return bs
-	}
 	relaDataBytes := serialiseRelas(relaRecs[""])
 	relaRodataBytes := serialiseRelas(relaRecs[stdRodata])
 	for _, cds := range customDataList {
@@ -1186,17 +1176,13 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 		if err != nil {
 			return err
 		}
-		bs := make([]byte, len(secRelas)*24)
-		for i, r := range secRelas {
-			off := i * 24
-			binary.LittleEndian.PutUint64(bs[off:], r.off)
-			binary.LittleEndian.PutUint64(bs[off+8:], r.info)
-			binary.LittleEndian.PutUint64(bs[off+16:], uint64(r.addend))
-		}
-		customRelaList = append(customRelaList, customRelaBytes{ces, bs})
+		customRelaList = append(customRelaList, customRelaBytes{ces, serialiseRelas(secRelas)})
 	}
 
-	distance, _ := tgt.asm.dataReloc(4, false) // in another debug section
+	distance, okDist := tgt.asm.dataReloc(4, false) // in another debug section
+	if !okDist && len(debugList) > 0 {
+		return fmt.Errorf("genObjectFile: there is no 4-byte relocation for debug information")
+	}
 	for _, d := range debugList {
 		var recs []relaRec
 		for _, r := range d.relas {
@@ -1272,7 +1258,6 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 
 	const elfHdr = 64
 	const shdrSize = 64
-	shdrTableSize := totalSections * shdrSize
 
 	off := uint64(elfHdr)
 	textOff := off
@@ -1515,6 +1500,5 @@ func genCObject(irp *IRProgram, unit *asmUnit, frames map[string]frameSteps, w i
 	if werr != nil {
 		return fmt.Errorf("genObjectTo: write: %w", werr)
 	}
-	_ = shdrTableSize
 	return nil
 }

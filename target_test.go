@@ -406,3 +406,119 @@ func TestAsmResolveAgain(t *testing.T) {
 		b.n++
 	}
 }
+
+// TestPlainCharOptionForTarget verifies -f[un]signed-char is evaluated against
+// the target's system facts (e.g. macOS signed char) and selectedTarget honors
+// GASTON_TARGET when no explicit --target= or -musl is given.
+func TestPlainCharOptionForTarget(t *testing.T) {
+	restore := func() {
+		tgt = targets[0]
+		targetSystem = linuxSystem
+		tgt.front.reset()
+	}
+	defer restore()
+
+	if _, err := parseArgs([]string{"--target=arm64-apple-macos", "-fsigned-char", "a.c"}); err != nil {
+		t.Fatalf("macOS -fsigned-char failed: %v", err)
+	}
+	if !tgt.facts.charSigned {
+		t.Errorf("macOS -fsigned-char: charSigned = false, want true")
+	}
+	if _, err := parseArgs([]string{"--target=arm64-apple-macos", "-funsigned-char", "a.c"}); err == nil || !strings.Contains(err.Error(), "char is signed") {
+		t.Errorf("macOS -funsigned-char: err = %v, want 'char is signed'", err)
+	}
+	if _, err := parseArgs([]string{"--target=arm64-apple-macos", "-fsigned-char-bogus", "a.c"}); err == nil || !strings.Contains(err.Error(), "unrecognized command-line option") {
+		t.Errorf("macOS -fsigned-char-bogus: err = %v, want unrecognized option", err)
+	}
+	restore()
+
+	withProbe(func() {
+		t.Setenv(targetVariable, "probe-linux-gnu")
+		if _, err := parseArgs([]string{"-mturbo", "a.c"}); err != nil {
+			t.Fatalf("GASTON_TARGET=probe-linux-gnu -mturbo failed: %v", err)
+		}
+		if tgt.name != "probe" || !probeOption.turbo {
+			t.Errorf("got target %q turbo=%v, want probe true", tgt.name, probeOption.turbo)
+		}
+		// -musl ignores GASTON_TARGET and selects the default Linux target.
+		if _, err := parseArgs([]string{"-musl", "-march=armv8-a", "a.c"}); err != nil {
+			t.Fatalf("-musl with GASTON_TARGET=probe-linux-gnu failed: %v", err)
+		}
+		if tgt.name != targets[0].name {
+			t.Errorf("-musl selected %q, want %q", tgt.name, targets[0].name)
+		}
+	})
+}
+
+// TestEHRecordsEncodedSize verifies ehRecords uses encodedSize (rejecting
+// invalid DW_EH_PE_aligned / signed-absptr personality encodings).
+func TestEHRecordsEncodedSize(t *testing.T) {
+	makeCIE := func(personEnc byte) []byte {
+		body := []byte{
+			0, 0, 0, 0, // CIE_id = 0
+			1,                 // version = 1
+			'z', 'P', 'R', 0, // augmentation
+			1,    // code_alignment_factor
+			0x78, // data_alignment_factor (-8)
+			30,   // return_address_register
+			11,   // aug data length
+			personEnc,
+			0, 0, 0, 0, 0, 0, 0, 0, // 8-byte personality placeholder
+			0x1b, // R encoding
+		}
+		rec := make([]byte, 4+len(body))
+		binary.LittleEndian.PutUint32(rec, uint32(len(body)))
+		copy(rec[4:], body)
+		return append(rec, 0, 0, 0, 0) // terminator
+	}
+	for _, enc := range []byte{0x08, 0x50} {
+		if _, err := ehRecords(makeCIE(enc), func(ehCIE) bool { return true }, func(int, int) {}); !errors.Is(err, errEHUnread) {
+			t.Errorf("personality encoding %#x: err = %v, want errEHUnread", enc, err)
+		}
+	}
+}
+
+// TestDynLinkerClearsStaleFlag verifies selectRoutines clears l.flag if a later
+// object defines the helper flag symbol.
+func TestDynLinkerClearsStaleFlag(t *testing.T) {
+	flag := selectHelpers(nil).flag
+	if flag == "" {
+		t.Skip("target has no helper flag")
+	}
+	refObj := &objFile{syms: []lnkSym{{name: flag, secName: "", binding: elf.STB_GLOBAL}}}
+	defObj := &objFile{syms: []lnkSym{{name: flag, secName: ".bss", binding: elf.STB_GLOBAL}}}
+	l := &dynLinker{d: &dynOptions{kind: kindExec}, objs: []*objFile{refObj}}
+	l.selectRoutines(nil)
+	if l.flag == nil {
+		t.Fatal("expected linker to supply helper flag when undefined")
+	}
+	l.objs = append(l.objs, defObj)
+	l.selectRoutines(nil)
+	if l.flag != nil {
+		t.Errorf("expected l.flag to be cleared after object defines %q", flag)
+	}
+}
+
+// TestLinkTextAddObjectsAlignsAddress verifies addObjects pads to an aligned
+// virtual address (t.end()) rather than slice length.
+func TestLinkTextAddObjectsAlignsAddress(t *testing.T) {
+	lt := linkText{base: 2}
+	lt.addObjects([]*objFile{{textAlign: 1, textData: []byte{0x11}}}, 0)
+	if lt.end()%tgt.codeAlign != 0 {
+		t.Errorf("t.end() = %d, not aligned to codeAlign=%d (len=%d)", lt.end(), tgt.codeAlign, len(lt.bytes))
+	}
+}
+
+// TestDwBregExtended verifies dwBreg uses DW_OP_breg0..31 for regs < 32 and
+// DW_OP_bregx for regs >= 32.
+func TestDwBregExtended(t *testing.T) {
+	if got, want := dwBreg(29, -16), []byte{dwOpBreg0 + 29, 0x70}; !bytes.Equal(got, want) {
+		t.Errorf("dwBreg(29, -16) = %x, want %x", got, want)
+	}
+	if got, want := dwBreg(32, -16), []byte{dwOpBregx, 32, 0x70}; !bytes.Equal(got, want) {
+		t.Errorf("dwBreg(32, -16) = %x, want %x", got, want)
+	}
+	if got, want := dwBreg(64, 8), []byte{dwOpBregx, 64, 8}; !bytes.Equal(got, want) {
+		t.Errorf("dwBreg(64, 8) = %x, want %x", got, want)
+	}
+}

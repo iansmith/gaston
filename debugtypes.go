@@ -159,15 +159,15 @@ type debugVar struct {
 	other  bool
 	alias  bool
 
-	// Of one in the frame: where it is, from X29 on, and whether its address
-	// is there instead. placed is false if it has no place.
+	// Of one in the frame: where it is, from the frame base on, and whether its
+	// address is there instead. placed is false if it has no place.
 	off       int
 	byAddress bool
 	placed    bool
 }
 
 // debugBlock is a block of a function with what it declares. The numbers are
-// those of quads, and of instructions once the code is generated.
+// those of quads, and of bytes once the code is generated.
 type debugBlock struct {
 	enums      []*CType // for their constants
 	tags       []string // of the structs and unions that it defines
@@ -664,7 +664,7 @@ func (d *funcDebug) size(name string) []byte {
 	return nil
 }
 
-// dwFrameVar is the expression for the place off bytes from X29.
+// dwFrameVar is the expression for the place off bytes from the frame base.
 func dwFrameVar(off int) []byte { return append([]byte{dwOpFbreg}, asmLEB(int64(off), true, 0)...) }
 
 // structure makes the entry for a struct or union, a vector or a complex type.

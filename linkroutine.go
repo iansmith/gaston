@@ -54,6 +54,10 @@ func (r linkRoutine) symbols() []string {
 // always referenced if startFiles is set.
 func selectRoutines(table []linkRoutine, objs []*objFile, startFiles bool) []linkRoutine {
 	defined, referenced := linkNames(objs)
+	return selectRoutinesFrom(table, defined, referenced, startFiles)
+}
+
+func selectRoutinesFrom(table []linkRoutine, defined, referenced map[string]bool, startFiles bool) []linkRoutine {
 	work := slices.Collect(maps.Keys(referenced))
 	// The shim is wanted unless there are to be no start files, and then still
 	// for a crt1.o that was named.
@@ -115,9 +119,9 @@ func selectHelpers(objs []*objFile) helperRoutines {
 			table = append(table, r)
 		}
 	}
-	h.routines = selectRoutines(table, objs, false)
-	h.calls = slices.ContainsFunc(h.routines, func(r linkRoutine) bool { return r.flag != "" })
 	defined, referenced := linkNames(objs)
+	h.routines = selectRoutinesFrom(table, defined, referenced, false)
+	h.calls = slices.ContainsFunc(h.routines, func(r linkRoutine) bool { return r.flag != "" })
 	h.supply = h.flag != "" && !defined[h.flag] && (h.calls || referenced[h.flag])
 	return h
 }

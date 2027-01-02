@@ -72,8 +72,9 @@ type options struct {
 	keepComments   bool   // -C
 	macroComments  bool   // -CC
 	deps           depOptions
-	link           linkRequest   // dynopt.go
-	target         targetOptions // system.go
+	link           linkRequest    // dynopt.go
+	target         targetOptions  // system.go
+	plainChar      []plainCharArg // -f[un]signed-char, checked after chooseTarget
 	plan           *linkPlan
 	macPlan        macLinkOptions // the link of a command for macOS (macldrive.go)
 }
@@ -277,6 +278,13 @@ next:
 	if err := o.chooseTarget(); err != nil {
 		return nil, err
 	}
+	for _, pc := range o.plainChar {
+		if known, refused := plainCharOption(pc.rest); refused != "" {
+			return nil, fmt.Errorf("%s: not supported: %s", pc.arg, refused)
+		} else if !known {
+			return nil, fmt.Errorf("unrecognized command-line option '%s'", pc.arg)
+		}
+	}
 	if !o.musl && !wasNoStdInc || targetSystem.macos {
 		// The default runtime has no threads, and so no <threads.h>: C11 lets
 		// an implementation without them say so. musl has them, with -musl or
@@ -328,6 +336,10 @@ func selectedTarget(args []string) *target {
 	var scan options
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		if arg == "-musl" || arg == "--musl" {
+			scan.musl = true
+			continue
+		}
 		if arg == "--sysroot" || arg == "--param" ||
 			slices.ContainsFunc(valueOptions, func(v valueOption) bool { return v.name == arg }) {
 			i++
@@ -341,7 +353,11 @@ func selectedTarget(args []string) *target {
 			return args[i], nil
 		})
 	}
-	arch, _, _ := strings.Cut(scan.target.target, "-")
+	name := scan.target.target
+	if name == "" && !scan.musl {
+		name = defaultTarget()
+	}
+	arch, _, _ := strings.Cut(name, "-")
 	for _, t := range targets {
 		if t.matchesArch(arch) {
 			return t

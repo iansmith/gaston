@@ -4,12 +4,15 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// asmImmediateFits reports whether v satisfies the constraint letter.
-func asmImmediateFits(letter rune, v int64) bool {
+type arm64Operands struct{}
+
+// fits reports whether v satisfies the constraint letter.
+func (arm64Operands) fits(letter rune, v int64) bool {
 	add := func(v int64) bool { return v&^0xFFF == 0 || v&^0xFFF000 == 0 }
 	mov := func(wide bool) bool {
 		_, err := asmRow{enc: movImm}.encode(asmArgs{ops: []asmOpnd{{}, {imm: v}}, wide: wide})
@@ -42,7 +45,7 @@ func asmImmediateFits(letter rune, v int64) bool {
 const asmModifiers = "lxwcabhsdq"
 
 // text writes the operand in place p as the instruction has it.
-func (p asmPlace) text(modifier byte) (string, bool) {
+func (arm64Operands) text(p asmPlace, modifier byte) (string, bool) {
 	narrow := modifier == 'w'
 	switch {
 	case modifier != 0 && strings.IndexByte(asmModifiers, modifier) < 0:
@@ -90,14 +93,29 @@ var asmRegs = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 2
 // instruction with an element is short of.
 var asmVecs = []int{16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 0, 1, 2, 3, 4, 5, 6, 7}
 
-// boundRegister is the number of the register that a variable is bound to.
-func boundRegister(name string) (int, bool) {
+// register is the number of the register that a variable is bound to.
+func (arm64Operands) register(name string) (int, bool) {
 	name = strings.TrimPrefix(name, "%")
 	if reg, ok := asmRegister(name); ok {
 		return reg.reg, reg.reg != 31
 	}
 	return vecRegister(name)
 }
+
+func (arm64Operands) reserved(name string) bool {
+	reg, ok := asmRegister(name)
+	return ok && reg.reg == 31
+}
+
+func (arm64Operands) special() (frame, chain int) { return regFP, platformReg }
+
+func (arm64Operands) bindable(reg int) bool {
+	return slices.Contains(asmRegs, reg) || reg == platformReg || reg == regLR
+}
+
+func (arm64Operands) choice() (general, vector []int) { return asmRegs, asmVecs }
+
+func (arm64Operands) preserved(reg int) bool { return calleeSaved(reg) }
 
 // platformReg is X18, the platform's register, which the generated code neither
 // uses nor changes.

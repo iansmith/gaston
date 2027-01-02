@@ -131,10 +131,10 @@ func (a *assembler) statementOf(s *asmScanner) *asmError {
 			return a.call(m, s)
 		}
 		if name[0] == '.' {
-			d := a.own[name]
+			var d asmDirective
 			if a.mac != nil {
-				d = a.directives[name]
-			} else if d == nil {
+				d = asmMacDirectives[name]
+			} else if d = a.own[name]; d == nil {
 				d = asmDirectives[name]
 			}
 			if d == nil {
@@ -1033,10 +1033,6 @@ func (s *asmScanner) floatBytes(size int) ([]byte, *asmError) {
 		return binary.LittleEndian.AppendUint64(nil, n)[:size], nil
 	}
 	word = strings.Replace(word, "infinity", "inf", 1)
-	f, isBig := new(big.Float).SetPrec(200), true
-	if _, _, err := f.Parse(word, 10); err != nil || word == "" {
-		isBig = false
-	}
 	v, err := strconv.ParseFloat(word, 64)
 	if err != nil && !math.IsInf(v, 0) {
 		return nil, asmErrorf(at, "'%s' is not a number", word)
@@ -1062,7 +1058,6 @@ func (s *asmScanner) floatBytes(size int) ([]byte, *asmError) {
 		}
 		return binary.LittleEndian.AppendUint32(nil, b), nil
 	}
-	_ = isBig
 	return binary.LittleEndian.AppendUint16(nil, float16bits(v)), nil
 }
 

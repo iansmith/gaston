@@ -1107,7 +1107,7 @@ func ehRecords(data []byte, reads func(ehCIE) bool, f func(fde, pc int)) (int, e
 				case 'L':
 					rest = rest[1:]
 				case 'P':
-					n := cfiPointerSize(rest[0])
+					n := encodedSize(rest[0])
 					if n == 0 || len(rest) < 1+n {
 						return at, errEHUnread
 					}

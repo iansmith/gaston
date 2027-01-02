@@ -1235,7 +1235,7 @@ func (g *irGen) genCall(n *Node) IRAddr {
 		return dst
 	case "__va_start":
 		dst := g.newTemp()
-		g.emit(Quad{Op: IRVAStart, Dst: dst, Src1: g.aggregatePtr(g.rawVAList())})
+		g.emit(Quad{Op: IRVAStart, Dst: dst, Src1: g.rawVAListAddr()})
 		return dst
 	case "__builtin_va_start":
 		g.emit(Quad{Op: IRVAStart, Src1: g.vaListAddr(n.Children[0])})

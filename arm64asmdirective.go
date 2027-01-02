@@ -13,8 +13,8 @@ import (
 var arm64Directives = map[string]asmDirective{
 	".word": integers(4), ".xword": integers(8), ".inst": (*assembler).directiveInst,
 	".ltorg": (*assembler).directivePool, ".pool": (*assembler).directivePool,
-	".tlsdesccall": relocating(elfR(elf.R_AARCH64_TLSDESC_CALL)), ".tlsdescldr": relocating(elfR(elf.R_AARCH64_TLSDESC_LDR)),
-	".tlsdescadd": relocating(elfR(elf.R_AARCH64_TLSDESC_ADD)),
+	".tlsdesccall": relocating(uint32(elf.R_AARCH64_TLSDESC_CALL)), ".tlsdescldr": relocating(uint32(elf.R_AARCH64_TLSDESC_LDR)),
+	".tlsdescadd": relocating(uint32(elf.R_AARCH64_TLSDESC_ADD)),
 	".arch":       archDirective("architecture", asmArchitectures), ".cpu": archDirective("cpu", asmCPUs), ".arch_extension": extensionDirective,
 	".cfi_negate_ra_state": cfiSimple(func(fr *asmFrame) []byte { return []byte{cfaWindowSave} }),
 	".cfi_b_key_frame":     cfiSimple(func(fr *asmFrame) []byte { fr.letters = "B"; return nil }),
@@ -180,5 +180,3 @@ func checkExtension(at int, name string) *asmError {
 	}
 	return nil
 }
-
-func elfR(r elf.R_AARCH64) uint32 { return uint32(r) }

@@ -83,12 +83,26 @@ func (arm64Asm) predefined() []string {
 func (arm64Asm) directives() map[string]asmDirective { return arm64Directives }
 
 func (arm64Asm) dataReloc(size int, pcrel bool) (uint32, bool) {
-	types := map[int]elf.R_AARCH64{2: elf.R_AARCH64_ABS16, 4: elf.R_AARCH64_ABS32, 8: elf.R_AARCH64_ABS64}
 	if pcrel {
-		types = map[int]elf.R_AARCH64{2: elf.R_AARCH64_PREL16, 4: elf.R_AARCH64_PREL32, 8: elf.R_AARCH64_PREL64}
+		switch size {
+		case 2:
+			return uint32(elf.R_AARCH64_PREL16), true
+		case 4:
+			return uint32(elf.R_AARCH64_PREL32), true
+		case 8:
+			return uint32(elf.R_AARCH64_PREL64), true
+		}
+		return 0, false
 	}
-	typ, ok := types[size]
-	return uint32(typ), ok
+	switch size {
+	case 2:
+		return uint32(elf.R_AARCH64_ABS16), true
+	case 4:
+		return uint32(elf.R_AARCH64_ABS32), true
+	case 8:
+		return uint32(elf.R_AARCH64_ABS64), true
+	}
+	return 0, false
 }
 
 func (arm64Asm) relocNamed(name string) (uint32, bool) {
@@ -100,10 +114,8 @@ func (arm64Asm) relocNamed(name string) (uint32, bool) {
 	return 0, name == "R_AARCH64_NONE"
 }
 
-func (arm64Asm) nops(from uint64, n int) []byte { return asmNops(from, n) }
-
-// asmNops is n bytes from an address on: zeros up to a multiple of 4, then NOPs.
-func asmNops(from uint64, n int) []byte {
+// nops returns n bytes from an address on: zeros up to a multiple of 4, then NOPs.
+func (arm64Asm) nops(from uint64, n int) []byte {
 	out := make([]byte, n)
 	for i := int(-from & 3); i+4 <= n; i += 4 {
 		binary.LittleEndian.PutUint32(out[i:], encNOP())

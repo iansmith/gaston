@@ -446,7 +446,9 @@ func (l *dynLinker) selectRoutines(libs []*sharedLib) {
 	loader := l.d.entry == ldsoEntry
 	helpers := selectHelpers(l.objs)
 	l.flagName = helpers.flag
-	if helpers.supply && l.flag == nil {
+	if !helpers.supply {
+		l.flag = nil
+	} else if l.flag == nil {
 		l.flag = &dataChunk{section: ".bss", size: 1, align: 1, zero: true}
 	}
 	needs := routineNeeds{noStart: l.noStartFiles, flag: l.flag != nil, dynamic: true}

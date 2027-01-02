@@ -1,95 +1,14 @@
-// arm64debug.go — what the code generator notes of each function for a debugger
-// and an unwinder while it makes the code: the lines, the places of the
-// variables and the steps of the frame (debugline.go, debugtypes.go,
-// funcframe.go).
+// arm64debug.go — what the ARM64 code generator notes of each function for an
+// unwinder while it makes the code (funcframe.go).
 package main
 
-import "strings"
+import "slices"
 
 // The registers that hold the frame, as DWARF numbers them.
 const unwindRegX16, unwindRegX29, unwindRegX30, unwindRegSP = 16, 29, 30, 31
 
 // here is the place of the next instruction in the code of the section, in bytes.
 func (g *elfGen) here() int { return len(g.cb.instrs) * 4 }
-
-// startLines begins the lines of fn, whose prologue has just been generated.
-func (g *elfGen) startLines(fn *IRFunc) {
-	g.nextLine = 0
-	if fn.Debug == nil {
-		return
-	}
-	g.made.lines = append(g.made.lines, codeLine{at: g.made.start, linePos: fn.Debug.decl})
-	if fn.Debug.entry == 0 {
-		g.startBody()
-	}
-}
-
-// startBody notes that a debugger stops here for the function.
-func (g *elfGen) startBody() {
-	g.made.lines = append(g.made.lines, codeLine{at: g.here(), linePos: g.fn.Debug.decl, body: true})
-}
-
-// lineBefore notes the source line of the quad i, whose code comes next. Of
-// two lines at one place the second stands: no code is of the first.
-func (g *elfGen) lineBefore(i int) {
-	if i > 0 && i == g.fn.Debug.entry {
-		g.startBody()
-	}
-	lines := g.fn.Debug.lines
-	for ; g.nextLine < len(lines) && lines[g.nextLine].quad <= i; g.nextLine++ {
-		at, pos := g.here(), lines[g.nextLine].linePos
-		if last := &g.made.lines[len(g.made.lines)-1]; last.at == at {
-			last.linePos = pos
-		} else {
-			g.made.lines = append(g.made.lines, codeLine{at: at, linePos: pos})
-		}
-	}
-}
-
-// lineOfEnd puts the epilogue that comes next on the line of the closing brace,
-// as gcc does: a debugger that stops there shows the variables at the end of
-// the function. What the line of a return has no code for keeps its place.
-func (g *elfGen) lineOfEnd() {
-	d := g.fn.Debug
-	if d == nil || d.end.line == 0 {
-		return
-	}
-	if at, last := g.here(), g.made.lines[len(g.made.lines)-1]; last.at != at && last.linePos != d.end {
-		g.made.lines = append(g.made.lines, codeLine{at: at, linePos: d.end})
-	}
-}
-
-// placeVars says where the variables of the function are whose code has just
-// been generated.
-func (g *elfGen) placeVars() {
-	d := g.fn.Debug
-	if d == nil {
-		return
-	}
-	at := func(quad int) int {
-		if quad < len(g.quadAt) {
-			return g.quadAt[quad]
-		}
-		return g.here()
-	}
-	place := func(v *debugVar) { v.off, v.placed = g.fr.offsets[v.made] }
-	for _, p := range d.params {
-		place(p)
-	}
-	d.body.each(func(b *debugBlock) {
-		b.start, b.end = at(b.from), at(b.to)
-		for _, v := range b.vars {
-			place(v) // one with static storage has no place here
-		}
-	})
-	d.sizes = map[string]int{}
-	for i := range g.fn.Locals {
-		if name := g.fn.Locals[i].Name; strings.HasPrefix(name, sizeVarPrefix) {
-			d.sizes[name] = g.fr.offsets[name]
-		}
-	}
-	d.chain, d.chained = g.fr.offsets[nestChain]
-}
 
 // savedReg is a register that an asm statement saved, and the slot it is in.
 // reg is gaston's number: 0–30 for X, vectorBase+n for Dn.
@@ -263,12 +182,7 @@ func (g *elfGen) asmRestores(q Quad) bool {
 	if q.Op == IRVecLoad {
 		reg += vectorBase
 	}
-	for _, s := range g.asmSaves {
-		if s.reg == reg {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(g.asmSaves, func(s savedReg) bool { return s.reg == reg })
 }
 
 func (g *elfGen) asmSaveOff(i int, q Quad) int {

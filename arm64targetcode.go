@@ -30,7 +30,6 @@ func (arm64Code) genCode(in *codeInput) (*codeResult, error) {
 		record:         in.record,
 		pendingParams:  make([]paramArg, 0, 8),
 		functionLayout: functionLayout{globalKind: tables.globalKind},
-		isObjMode:      true,
 		localFuncs:     in.local,
 		structDefs:     in.irp.StructDefs,
 		unit:           in.unit,

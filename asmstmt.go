@@ -111,11 +111,6 @@ type asmAlt struct {
 	other string // a letter that gaston does not know
 }
 
-type asmConstraint struct {
-	readWrite bool
-	alts      []asmAlt
-}
-
 // ── the template ────────────────────────────────────────────────────────────
 
 // asmPiece is a part of the template: text, or an operand with a modifier.
@@ -359,7 +354,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		return i
 	}
 	operands := n.Children[:len(n.Children)-stmt.labels]
-	constraints := make([]asmConstraint, len(operands))
+	constraints := make([][]asmAlt, len(operands))
 	for i, o := range operands {
 		checkExpr(o.Children[0], st, errs)
 		if i < stmt.outputs {
@@ -372,7 +367,7 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		var err string
 		if constraints[i], err = parseConstraint(o.Name, i < stmt.outputs, output); err != "" {
 			fail("%s", err)
-		} else if len(constraints[i].alts) != len(constraints[0].alts) {
+		} else if len(constraints[i]) != len(constraints[0]) {
 			fail("the operand constraints of an asm differ in the number of alternatives")
 		}
 	}
@@ -399,17 +394,17 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 	var why string
 	alternatives := 1
 	if len(constraints) > 0 {
-		alternatives = len(constraints[0].alts)
+		alternatives = len(constraints[0])
 	}
 	for k := range alternatives {
 		stmt.place = make([]asmPlace, len(operands))
 		reason := ""
 		for i, o := range operands {
-			if stmt.place[i], reason = st.asmPlaceOf(o, constraints[i].alts[k], i < stmt.outputs, modifiers[i]); reason != "" {
+			if stmt.place[i], reason = st.asmPlaceOf(o, constraints[i][k], i < stmt.outputs, modifiers[i]); reason != "" {
 				break
 			}
-			stmt.place[i].among = constraints[i].alts[k].among
-			if tie := constraints[i].alts[k].tie; tie >= 0 && stmt.place[i].tied {
+			stmt.place[i].among = constraints[i][k].among
+			if tie := constraints[i][k].tie; tie >= 0 && stmt.place[i].tied {
 				if reason = st.asmTie(o, operands[tie], &stmt, i, tie); reason != "" {
 					break
 				}
@@ -828,19 +823,15 @@ func (g *irGen) genAsm(n *Node) {
 }
 
 // parseConstraint reads alternatives, operand matching and generic letters.
-func parseConstraint(text string, isOutput bool, output func(name string) int) (c asmConstraint, err string) {
-	rest := text
+func parseConstraint(text string, isOutput bool, output func(name string) int) (alts []asmAlt, err string) {
 	if isOutput {
-		switch {
-		case strings.Contains(rest, "+"):
-			c.readWrite = true
-		case !strings.Contains(rest, "="):
-			return c, fmt.Sprintf("asm output constraint \"%s\" lacks '='", text)
+		if !strings.ContainsAny(text, "+=") {
+			return nil, fmt.Sprintf("asm output constraint \"%s\" lacks '='", text)
 		}
-	} else if strings.ContainsAny(rest, "=+&") {
-		return c, fmt.Sprintf("asm input operand has output constraint \"%s\"", text)
+	} else if strings.ContainsAny(text, "=+&") {
+		return nil, fmt.Sprintf("asm input operand has output constraint \"%s\"", text)
 	}
-	for _, alt := range strings.Split(rest, ",") {
+	for _, alt := range strings.Split(text, ",") {
 		a := asmAlt{tie: -1}
 		for i := 0; i < len(alt); i++ {
 			switch ch := alt[i]; {
@@ -865,17 +856,17 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 					}
 				}
 				if end <= i || isOutput {
-					return c, fmt.Sprintf("invalid asm constraint \"%s\"", text)
+					return nil, fmt.Sprintf("invalid asm constraint \"%s\"", text)
 				}
 				if a.tie = output(alt[i:end]); a.tie < 0 {
-					return c, fmt.Sprintf("asm input constraint \"%s\" matches no write-only output operand", text)
+					return nil, fmt.Sprintf("asm input constraint \"%s\" matches no write-only output operand", text)
 				}
 				i = end - 1
 			default:
 				tgt.asm.operands().constraintLetter(&a, ch)
 			}
 		}
-		c.alts = append(c.alts, a)
+		alts = append(alts, a)
 	}
-	return c, ""
+	return alts, ""
 }

@@ -5,7 +5,19 @@ package main
 // asmVec moves an object between memory and a SIMD&FP register.
 func (g *elfGen) asmVec(q Quad) {
 	size, _ := scalarSize(q.TypeHint)
-	word := map[int]uint32{1: 0x3D400000, 2: 0x7D400000, 4: 0xBD400000, 8: 0xFD400000, 16: 0x3DC00000}[size] // LDR, unsigned offset 0
+	var word uint32 // LDR, unsigned offset 0
+	switch size {
+	case 1:
+		word = 0x3D400000
+	case 2:
+		word = 0x7D400000
+	case 4:
+		word = 0xBD400000
+	case 8:
+		word = 0xFD400000
+	case 16:
+		word = 0x3DC00000
+	}
 	if q.Op == IRVecStore {
 		word -= 0x400000
 	}

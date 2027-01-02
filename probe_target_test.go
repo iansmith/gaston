@@ -513,6 +513,8 @@ func (probeAsm) directives() map[string]asmDirective {
 	return map[string]asmDirective{
 		".word": integers(2), // as on x86-64
 		".insn": func(a *assembler, s *asmScanner) *asmError { // the bytes of an instruction
+			a.beginCode()
+			a.noteLine()
 			a.mark('x')
 			for {
 				n, err := s.constant()

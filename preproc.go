@@ -130,8 +130,6 @@ type libFlags []string
 func (f *libFlags) String() string     { return strings.Join(*f, " ") }
 func (f *libFlags) Set(v string) error { *f = append(*f, v); return nil }
 
-// fenvHeader is also installed as the <fenv.h> of the picolibc headers.
-//
 // The headers that are both in libc/ and built in have one text, so that they
 // declare the same from every build. <float.h> is the exception: its two forms
 // differ on long double.

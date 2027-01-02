@@ -44,7 +44,6 @@ type arm64Gen struct {
 	globalKind    map[string]TypeKind   // declared kind of each global scalar
 }
 
-// genARM64 is the entry point: writes a complete .s file to w.
 // checkPlan9 reports the first construct whose calling convention this backend
 // does not implement: it has no variadic functions, stack arguments or
 // homogeneous floating-point aggregates, and no struct results of calls
@@ -201,8 +200,6 @@ func (g *arm64Gen) newCmpLabel(fn *IRFunc) string {
 	g.localLabelN++
 	return l
 }
-
-// ── frame layout ─────────────────────────────────────────────────────────────
 
 // ── function emission ─────────────────────────────────────────────────────────
 

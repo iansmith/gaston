@@ -122,5 +122,29 @@ func TestProbeDebug(t *testing.T) {
 		if n := f.ByteOrder.Uint32(frames); (n+4)%8 != 0 {
 			t.Errorf("the common entry has %d bytes", n+4)
 		}
+
+		// Assembly -g (.insn calls beginCode/noteLine) and -Wl,-S debug stripping.
+		asmObj := b.path("a.o")
+		if err := b.probe("-g", "-c", "-o", asmObj, b.write("a.s", ".text\n.globl leaf\n.type leaf, %function\nleaf:\n.insn 0\n.size leaf, .-leaf\n")); err != nil {
+			t.Fatal(err)
+		}
+		af, err := elf.NewFile(bytes.NewReader(b.read("a.o")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if af.Section(".debug_line") == nil || af.Section(".debug_info") == nil {
+			t.Errorf("probe asm -g missing debug sections")
+		}
+		stripped := b.path("stripped")
+		if err := b.probe("-g", "-Wl,-S", "-nostdlib", "-o", stripped, b.path("prog.c")); err != nil {
+			t.Fatal(err)
+		}
+		sf, err := elf.NewFile(bytes.NewReader(b.read("stripped")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sf.Section(".debug_info") != nil || sf.Section(".debug_line") != nil {
+			t.Errorf("probe -Wl,-S kept debug sections")
+		}
 	})
 }

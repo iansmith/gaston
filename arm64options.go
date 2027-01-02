@@ -41,7 +41,15 @@ var harmlessM = regexp.MustCompile(`^(little-endian|cmodel=(tiny|small|large)|br
 // alignStrictly says that the command asks for -mstrict-align.
 var alignStrictly bool
 
-func (o *options) machineOption(arg, rest string) error {
+func (arm64Front) machineOption(o *options, arg, rest string) error {
+	switch rest { // these are the linker's (erratum.go)
+	case "fix-cortex-a53-843419":
+		o.machineRepair = a53Full
+		return nil
+	case "no-fix-cortex-a53-843419":
+		o.machineRepair = a53Off
+		return nil
+	}
 	if harmlessM.MatchString(rest) {
 		return nil
 	}

@@ -13,7 +13,6 @@ type stackLayout struct {
 // frame holds the computed stack layout for one function.
 type frame struct {
 	offsets   map[string]int      // name → byte offset from the frame base
-	isArrPtr  map[string]bool     // true if the name is a VLA: its slot holds the array's address
 	isArrBase map[string]bool     // true if the slot is an aggregate or 128-bit integer
 	kind      map[string]TypeKind // declared kind of a scalar variable; a temporary has none and uses one slot
 	hasVLA    bool                // true if function contains any VLA — use FP-relative addressing
@@ -40,7 +39,6 @@ type paramArg struct {
 func buildFrame(fn *IRFunc) *frame {
 	f := &frame{
 		offsets:   make(map[string]int),
-		isArrPtr:  make(map[string]bool),
 		isArrBase: make(map[string]bool),
 		kind:      make(map[string]TypeKind),
 		hasVLA:    fn.HasVLA,
@@ -91,7 +89,7 @@ func buildFrame(fn *IRFunc) *frame {
 		}
 		switch {
 		case loc.IsVLA:
-			f.isArrPtr[loc.Name] = true
+			// VLA slot holds the array's address; leave out of f.kind.
 		case loc.Inline:
 			f.isArrBase[loc.Name] = true
 		default:

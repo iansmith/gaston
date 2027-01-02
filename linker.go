@@ -1089,14 +1089,6 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			}
 			return fileSymVA[rela.symIdx], true, nil
 		}
-		// unknown is the error for a relocation of a type that is not applied.
-		unknown := func(rela lnkRela, section string) error {
-			name := "?"
-			if rela.symIdx < uint32(len(obj.syms)) {
-				name = obj.syms[rela.symIdx].describe()
-			}
-			return fmt.Errorf("linker: %s: unsupported relocation type %s against %s in .rela%s", obj.path, tgt.link.relocName(rela.rtype), name, section)
-		}
 
 		covered := 0 // so many of the next relocations are done already
 		for _, rela := range obj.relas {
@@ -1108,10 +1100,10 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			form, known := staticForm(info.class)
 			at := obj.textOff + rela.offset
 			if !info.code || !known {
-				return unknown(rela, ".text")
+				return obj.unknownReloc(rela, ".text")
 			}
-			if n := uint64(len(obj.textData)); rela.offset%max(info.align, tgt.codeAlign) != 0 || rela.offset > n || n-rela.offset < info.size {
-				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, n)
+			if !codeFits(obj, rela, info) {
+				return fmt.Errorf("linker: %s: relocation at offset %d of .text, which has %d bytes", obj.path, rela.offset, len(obj.textData))
 			}
 			va, ok, err := resolve(rela, ".text")
 			if err != nil {
@@ -1133,7 +1125,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			}
 			// The layout does not depend on the form, so this is soon enough to ask.
 			if ok, covered = tgt.link.canApply(text.bytes, at, use); !ok {
-				return unknown(rela, ".text")
+				return obj.unknownReloc(rela, ".text")
 			}
 			if err := tgt.link.apply(text.bytes, at, use, lnkCodeBase+at, va); err != nil {
 				return fmt.Errorf("linker: %s: %s at offset %d of .text: %w", obj.path, obj.syms[rela.symIdx].describe(), rela.offset, err)
@@ -1146,7 +1138,7 @@ func linkWithOptions(outpath string, preObjs []*objFile, inputpaths []string, op
 			for _, rela := range relas {
 				info := tgt.link.classify(rela.rtype)
 				if !info.plain || info.thread && (info.class != relocDTPOff && info.class != relocTPLocal || rela.symIdx == 0) {
-					return unknown(rela, section)
+					return obj.unknownReloc(rela, section)
 				}
 				if rela.offset > size || size-rela.offset < info.size {
 					return fmt.Errorf("linker: %s: relocation at offset %d of %s, which has %d bytes", obj.path, rela.offset, section, size)

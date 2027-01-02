@@ -843,17 +843,17 @@ func encodeAsm(inst asmInst) (uint32, []asmFix, *asmError) {
 		if !ok {
 			continue
 		}
-		fix := make([]asmFix, 1)
-		a.fix = &fix[0]
+		var fix asmFix
+		a.fix = &fix
 		word, err := row.encode(a)
 		if err != nil {
 			reason = err.Error()
 			continue
 		}
-		if a.fix.rtype == 0 {
+		if fix.rtype == 0 {
 			return word, nil, nil
 		}
-		return word, fix, nil
+		return word, []asmFix{fix}, nil
 	}
 	for _, op := range inst.ops {
 		if op.expr != nil && op.rel == "" && reason == "these operands are not supported" {

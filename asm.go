@@ -152,11 +152,11 @@ func emptyAsmNode(l *lexer, outputs, inputs []*Node) *Node {
 // onlyMemory reports whether the letter of a constraint is for operands in
 // memory and no others.
 func onlyMemory(letter rune) bool {
-	c, err := parseConstraint("="+string(letter), true, func(string) int { return -1 })
-	if err != "" || len(c.alts) != 1 {
+	alts, err := parseConstraint("="+string(letter), true, func(string) int { return -1 })
+	if err != "" || len(alts) != 1 {
 		return false
 	}
-	a := c.alts[0]
+	a := alts[0]
 	return a.mem && !a.reg && a.vec == 0 && a.imms == "" && a.other == ""
 }
 

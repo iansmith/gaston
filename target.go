@@ -307,7 +307,8 @@ type asmOperandRules interface {
 	register(name string) (int, bool)
 	reserved(name string) bool
 	// special returns the frame pointer, which no asm may change, and the register
-	// that has the static chain when a nested function is called.
+	// that holds the static chain (or platform register reserved from asm) when a
+	// nested function is called.
 	special() (frame, chain int)
 	// bindable reports whether an operand can be a variable that the program has
 	// bound to a general register.

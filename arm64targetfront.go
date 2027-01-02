@@ -8,18 +8,6 @@ type arm64Front struct{}
 
 func (arm64Front) reset() { commandTarget, alignStrictly = archTarget("armv8-a"), false }
 
-func (arm64Front) machineOption(o *options, arg, rest string) error {
-	switch rest { // these are the linker's (erratum.go)
-	case "fix-cortex-a53-843419":
-		o.machineRepair = a53Full
-		return nil
-	case "no-fix-cortex-a53-843419":
-		o.machineRepair = a53Off
-		return nil
-	}
-	return o.machineOption(arg, rest)
-}
-
 func (arm64Front) features() targetFeatures { return commandTarget }
 
 func (arm64Front) featuresOf(text string) (targetFeatures, bool) { return parseTarget(text) }
@@ -38,14 +26,20 @@ func armFeaturesOf(f targetFeatures) armTarget {
 	return t
 }
 
-func (arm64Front) pragmas() []string { return []string{"aarch64"} }
-
-func (arm64Front) attributes() map[string][2]int {
-	return map[string][2]int{
+var (
+	arm64Pragmas    = []string{"aarch64"}
+	arm64Attributes = map[string][2]int{
 		"aarch64_vector_pcs":  {0, 0}, // the callee preserves other registers
 		"arm_sve_vector_bits": {1, 1}, // the type gets a fixed vector length
 	}
-}
+	arm64VAListType = structCType(vaListTag)
+	arm64VAListDef  = vaListDef()
+	macVAListType   = ptrCType(leafCType(TypeChar))
+)
+
+func (arm64Front) pragmas() []string { return arm64Pragmas }
+
+func (arm64Front) attributes() map[string][2]int { return arm64Attributes }
 
 func (arm64Front) libc() *muslsrc.Port { return muslsrc.AArch64 }
 
@@ -57,9 +51,9 @@ func (arm64Front) frameRecord() (caller, ret int) { return 0, 8 }
 
 func (arm64Front) vaList() (*CType, *StructDef) {
 	if targetSystem.vaListPointer {
-		return ptrCType(leafCType(TypeChar)), nil
+		return macVAListType, nil
 	}
-	return structCType(vaListTag), vaListDef()
+	return arm64VAListType, arm64VAListDef
 }
 
 // AAPCS64 has the same limit for both.

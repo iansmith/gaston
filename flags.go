@@ -224,9 +224,8 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 			if new(fpState).set(rest) {
 				floatingOptions = append(floatingOptions, rest)
 			}
-			if known, refused := plainCharOption(rest); refused != "" {
-				return refuse(refused)
-			} else if known {
+			if isPlainCharOption(rest) {
+				o.plainChar = append(o.plainChar, plainCharArg{arg: arg, rest: rest})
 				return true, nil
 			}
 			if harmlessF.MatchString(rest) {
@@ -251,14 +250,27 @@ func (o *options) codeOption(arg, name string) (bool, error) {
 	return true, nil
 }
 
+type plainCharArg struct{ arg, rest string }
+
+var plainCharNames = []struct {
+	name   string
+	signed bool
+}{{"signed-char", true}, {"no-unsigned-char", true}, {"unsigned-char", false}, {"no-signed-char", false}}
+
+func isPlainCharOption(rest string) bool {
+	for _, o := range plainCharNames {
+		if strings.HasPrefix(rest, o.name) {
+			return true
+		}
+	}
+	return false
+}
+
 // plainCharOption takes the options that say whether plain char is signed, by
 // what follows the -f. This run then has a target with that fact. Where char is
 // fixed, what begins as an option for the other kind is refused, with the reason.
 func plainCharOption(rest string) (known bool, refused string) {
-	for _, o := range []struct {
-		name   string
-		signed bool
-	}{{"signed-char", true}, {"no-unsigned-char", true}, {"unsigned-char", false}, {"no-signed-char", false}} {
+	for _, o := range plainCharNames {
 		changes := o.signed != tgt.facts.charSigned
 		switch {
 		case changes && tgt.facts.charFixed:

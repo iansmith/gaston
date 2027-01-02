@@ -233,3 +233,81 @@ func (g *irGen) newFuncDebug(n *Node) *funcDebug {
 	return &funcDebug{name: writtenName(n.Name), made: made, decl: lineOf(n.Pos), end: lineOf(g.funcEnds[n].brace),
 		typ: n.Fn, body: body, open: []*debugBlock{body}}
 }
+
+// startLines begins the lines of f, whose prologue has just been generated at
+// byte offset at.
+func (d *funcDebug) startLines(f *codeFunc, at int) {
+	if d == nil {
+		return
+	}
+	f.lines = append(f.lines, codeLine{at: f.start, linePos: d.decl})
+	if d.entry == 0 {
+		d.startBody(f, at)
+	}
+}
+
+// startBody notes that a debugger stops at byte offset at for the function.
+func (d *funcDebug) startBody(f *codeFunc, at int) {
+	f.lines = append(f.lines, codeLine{at: at, linePos: d.decl, body: true})
+}
+
+// lineBefore notes the source line of quad i, whose code begins at byte offset
+// at. Of two lines at one place the second stands: no code is of the first.
+func (d *funcDebug) lineBefore(f *codeFunc, next *int, i, at int) {
+	if i > 0 && i == d.entry {
+		d.startBody(f, at)
+	}
+	lines := d.lines
+	for ; *next < len(lines) && lines[*next].quad <= i; *next++ {
+		pos := lines[*next].linePos
+		if last := &f.lines[len(f.lines)-1]; last.at == at {
+			last.linePos = pos
+		} else {
+			f.lines = append(f.lines, codeLine{at: at, linePos: pos})
+		}
+	}
+}
+
+// lineOfEnd puts the epilogue at byte offset at on the line of the closing
+// brace, as gcc does: a debugger that stops there shows the variables at the
+// end of the function. What the line of a return has no code for keeps its
+// place.
+func (d *funcDebug) lineOfEnd(f *codeFunc, at int) {
+	if d == nil || d.end.line == 0 {
+		return
+	}
+	if last := f.lines[len(f.lines)-1]; last.at != at && last.linePos != d.end {
+		f.lines = append(f.lines, codeLine{at: at, linePos: d.end})
+	}
+}
+
+// placeVars records where the variables of fn are in fr, given the byte offset
+// of each quad and the end of the function.
+func (d *funcDebug) placeVars(fn *IRFunc, fr *frame, quadAt []int, end int) {
+	if d == nil {
+		return
+	}
+	at := func(quad int) int {
+		if quad < len(quadAt) {
+			return quadAt[quad]
+		}
+		return end
+	}
+	place := func(v *debugVar) { v.off, v.placed = fr.offsets[v.made] }
+	for _, p := range d.params {
+		place(p)
+	}
+	d.body.each(func(b *debugBlock) {
+		b.start, b.end = at(b.from), at(b.to)
+		for _, v := range b.vars {
+			place(v) // one with static storage has no place here
+		}
+	})
+	d.sizes = map[string]int{}
+	for i := range fn.Locals {
+		if name := fn.Locals[i].Name; strings.HasPrefix(name, sizeVarPrefix) {
+			d.sizes[name] = fr.offsets[name]
+		}
+	}
+	d.chain, d.chained = fr.offsets[nestChain]
+}

@@ -59,7 +59,6 @@ type system struct {
 	variadicOnStack bool // the unnamed arguments of a variadic function are all on the stack
 	vaListPointer   bool // va_list is a pointer to the next of them, not AAPCS64's structure
 	packedStackArgs bool // an argument on the stack takes its own size and alignment, not 8 bytes
-	callerExtends   bool // the caller extends an argument that is narrower than int to 32 bits; gaston does for any target
 	x18Reserved     bool // X18 is the system's and holds nothing of the program's
 	wideInOddReg    bool // an argument of 16-byte alignment may start in an odd register
 	noTrampolines   bool // the stack is never executable, so no code can be put on it
@@ -89,7 +88,7 @@ var linuxSystem = &system{name: "Linux", format: formatELF, wchar: TypeUnsignedI
 var macosSystem = &system{
 	name: "macOS", macos: true, format: formatMachO, symbolPrefix: "_",
 	charSigned: true, wchar: TypeInt, longDouble64: true, unnamedBitsNoAlign: true, overAlignedBitsFit: true, packDropsBitAlign: true, msBitfields: true,
-	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, callerExtends: true, x18Reserved: true,
+	variadicOnStack: true, vaListPointer: true, packedStackArgs: true, x18Reserved: true,
 	wideInOddReg: true, noTrampolines: true, threadDescriptors: true, atexitDestructors: true, inlineAtomics: true,
 	alwaysPIC: true,
 }
@@ -202,8 +201,8 @@ func parseSystemName(name string) (sys *system, version *osVersion, musl bool, e
 		return nil, nil, false, fmt.Errorf("unknown target '%s': gaston makes programs for %s, "+
 			"%s and %s", name, tgt.triple(false), tgt.triple(true), macosTargetName)
 	}
-	if name == tgt.name || name == tgt.triple(true) || name == tgt.triple(false) {
-		return linuxSystem, nil, name == tgt.triple(true), nil
+	if name == tgt.name {
+		return linuxSystem, nil, false, nil
 	}
 	parts := strings.Split(name, "-")
 	if len(parts) < 2 {
@@ -494,14 +493,8 @@ func (s *system) macros() string {
 	// No type is aligned to more than 8 bytes without being told to.
 	define("__BIGGEST_ALIGNMENT__", "8")
 
-	// char is signed.
-	undef("__CHAR_UNSIGNED__")
-
-	// wchar_t and wint_t are int.
-	define("__WCHAR_TYPE__", "int")
+	// wint_t is int (plain char and wchar_t come from factMacros via tgt.forSystem).
 	define("__WINT_TYPE__", "int")
-	define("__WCHAR_MAX__", "0x7fffffff")
-	define("__WCHAR_MIN__", "(-__WCHAR_MAX__ - 1)")
 	define("__WINT_MAX__", "0x7fffffff")
 	define("__WINT_MIN__", "(-__WINT_MAX__ - 1)")
 

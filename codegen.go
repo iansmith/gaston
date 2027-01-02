@@ -63,7 +63,7 @@ func (g *functionLayout) locate(addr IRAddr, def TypeKind) location {
 		if !f.has(addr.Name) {
 			l.outer, f = g.outerFrame(addr.Name)
 			if f == nil {
-				panic(fmt.Sprintf("elfgen: no frame slot for %q in %s", addr.Name, g.fn.Name))
+				panic(fmt.Sprintf("codegen: no frame slot for %q in %s", addr.Name, g.fn.Name))
 			}
 		}
 		l.offset = f.offsets[addr.Name]
