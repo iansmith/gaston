@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -453,7 +452,8 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 		taken[reg], clobbered[reg], bound[i] = name, true, true
 		p.reg = reg % vectorBase
 	}
-	// Then those that have few to choose from, narrowest register class first.
+	// Then those that have few to choose from, using augmenting-path matching
+	// so overlapping narrow classes never starve one another.
 	var narrow []int
 	for i := range stmt.place {
 		p := &stmt.place[i]
@@ -461,18 +461,30 @@ func (st *symTable) checkAsm(n *Node, errs *[]string) {
 			narrow = append(narrow, i)
 		}
 	}
-	slices.SortStableFunc(narrow, func(a, b int) int {
-		return cmp.Compare(len(stmt.place[a].among), len(stmt.place[b].among))
-	})
-	for _, i := range narrow {
-		p := &stmt.place[i]
-		k := slices.IndexFunc(p.among, func(reg int) bool { return !clobbered[reg] })
-		if k < 0 {
+	owner := map[int]int{} // reg -> index in narrow
+	var assign func(ni int, seen map[int]bool) bool
+	assign = func(ni int, seen map[int]bool) bool {
+		for _, reg := range stmt.place[narrow[ni]].among {
+			if clobbered[reg] || seen[reg] {
+				continue
+			}
+			seen[reg] = true
+			if prev, used := owner[reg]; !used || assign(prev, seen) {
+				owner[reg] = ni
+				return true
+			}
+		}
+		return false
+	}
+	for ni := range narrow {
+		if !assign(ni, map[int]bool{}) {
 			stmt.failed = "asm operand has impossible constraints: there are not enough registers"
 			return
 		}
-		p.reg, bound[i] = p.among[k], true
-		clobbered[p.reg] = true
+	}
+	for reg, ni := range owner {
+		i := narrow[ni]
+		stmt.place[i].reg, bound[i], clobbered[reg] = reg, true, true
 	}
 	general, vector := tgt.asm.operands().choice()
 	next := 0
@@ -872,6 +884,11 @@ func parseConstraint(text string, isOutput bool, output func(name string) int) (
 				}
 				i = end - 1
 			default:
+				var sub asmAlt
+				tgt.asm.operands().constraintLetter(&sub, ch)
+				if sub.reg && sub.among == nil {
+					anyReg = true
+				}
 				tgt.asm.operands().constraintLetter(&a, ch)
 			}
 		}

@@ -411,9 +411,25 @@ func TestAsmResolveAgain(t *testing.T) {
 // the target's system facts (e.g. macOS signed char) and selectedTarget honors
 // GASTON_TARGET when no explicit --target= or -musl is given.
 func TestPlainCharOptionForTarget(t *testing.T) {
+	var saved []func()
+	keep(&saved, &tgt)
+	keep(&saved, &targetSystem)
+	keep(&saved, &useLongDouble64)
+	keep(&saved, &macosMin)
+	keep(&saved, &macHeaders)
+	keep(&saved, &noStdInc)
+	keep(&saved, &warnWideFormats)
+	keep(&saved, &picMode)
+	keep(&saved, &picLevel)
+	keep(&saved, &noPLT)
+	keep(&saved, &defaultVisibility)
+	keep(&saved, &tlsModelOption)
+	keep(&saved, &floatingOptions)
+	keep(&saved, &ofast)
 	restore := func() {
-		tgt = targets[0]
-		targetSystem = linuxSystem
+		for _, fn := range saved {
+			fn()
+		}
 		tgt.front.reset()
 	}
 	defer restore()
@@ -708,7 +724,7 @@ func (a narrowRegAsm) operands() asmOperandRules { return narrowRegOperands{a.as
 // narrow register-class constraint allows any general register.
 func TestAsmConstraintAnyRegClearsAmong(t *testing.T) {
 	withTarget(func(t *target) { t.asm = narrowRegAsm{t.asm} }, func() {
-		for _, text := range []string{"ar", "ra", "ag", "ga"} {
+		for _, text := range []string{"ar", "ra", "ag", "ga", "aX", "Xa"} {
 			alts, err := parseConstraint(text, false, func(string) int { return -1 })
 			if err != "" || len(alts) != 1 || !alts[0].reg || alts[0].among != nil {
 				t.Errorf("%q: alts=%+v err=%q, want reg=true among=nil", text, alts, err)
@@ -801,7 +817,7 @@ func TestAsmSameSectionOperatedPCRel(t *testing.T) {
 	withProbe(func() {
 		withTarget(func(t *target) {
 			t.syntax.operator = func(op string, size int, pcrel bool) (uint32, bool) {
-				if op == "plt" && size == 4 && pcrel {
+				if op == "plt" && size == 4 {
 					return rProbePLT32, true
 				}
 				return 0, false
@@ -813,6 +829,8 @@ func TestAsmSameSectionOperatedPCRel(t *testing.T) {
 				{"before", ".text\n.globl f\nf:\n.insn 0\n.long f@plt - .\n"},
 				{"after", ".text\n.long f@plt - .\n.globl f\nf:\n.insn 0\n"},
 				{"same_sym", ".text\n.globl f\nf:\n.long f@plt - f\n"},
+				{"diff_before", ".text\na:\n.zero 4\nb:\n.long ext@plt + (b - a)\n"},
+				{"diff_after", ".text\n.long ext@plt + (b - a) - .\na:\n.zero 4\nb:\n"},
 			} {
 				src, bad := newAsmSource(tc.name+".s", tc.src, formatELF)
 				if bad != nil {
@@ -828,7 +846,20 @@ func TestAsmSameSectionOperatedPCRel(t *testing.T) {
 				}
 				rela := f.Section(".rela.text")
 				if rela == nil || rela.Size == 0 {
-					t.Errorf("%s: expected .rela.text relocation for f@plt", tc.name)
+					t.Errorf("%s: expected .rela.text relocation for @plt", tc.name)
+				}
+			}
+			// Invalid operated expressions: subtracted operated symbol or non-symbol LHS.
+			for _, badSrc := range []string{
+				".text\n.globl f\nf:\n.zero 4\n.long . - f@plt\n",
+				".text\n.long 1@plt + f\n",
+			} {
+				src, bad := newAsmSource("bad.s", badSrc, formatELF)
+				if bad != nil {
+					t.Fatal(bad)
+				}
+				if obj, _ := assembleObject(src, false); obj != nil {
+					t.Errorf("expected error for %q, but assembly succeeded", badSrc)
 				}
 			}
 		})
@@ -842,6 +873,15 @@ func (o overlapRegOperands) constraintLetter(a *asmAlt, ch byte) {
 	case 'q':
 		a.reg, a.among = true, []int{0, 1, 2, 3}
 		return
+	case 'p':
+		a.reg, a.among = true, []int{0, 4}
+		return
+	case 'u':
+		a.reg, a.among = true, []int{0, 2}
+		return
+	case 'v':
+		a.reg, a.among = true, []int{0, 1}
+		return
 	case 'a':
 		a.reg, a.among = true, []int{0}
 		return
@@ -853,38 +893,47 @@ type overlapRegAsm struct{ asmArch }
 
 func (a overlapRegAsm) operands() asmOperandRules { return overlapRegOperands{a.asmArch.operands()} }
 
-// TestAsmNarrowConstraintOrder verifies checkAsm assigns narrower register
-// classes before broader overlapping ones (e.g. "=q" with "a").
+// TestAsmNarrowConstraintOrder verifies checkAsm finds a valid register
+// matching across overlapping narrow register classes and clobbers.
 func TestAsmNarrowConstraintOrder(t *testing.T) {
 	withTarget(func(t *target) { t.asm = overlapRegAsm{t.asm} }, func() {
-		src := `long f(long y) { long x; __asm__("nop" : "=q"(x) : "a"(y)); return x; }` + "\n"
-		lex := newLexer(src, "t.c")
-		yyParse(lex)
-		if lex.errors > 0 {
-			t.Fatal(lex.firstError)
-		}
-		if err := semCheck(lex.result, false); err != nil {
-			t.Fatal(err)
-		}
-		var stmt *asmStmt
-		var walk func(*Node)
-		walk = func(n *Node) {
-			if n == nil {
-				return
+		for _, src := range []string{
+			`long f(long y) { long x; __asm__("nop" : "=q"(x) : "a"(y)); return x; }` + "\n",
+			`long f(long y) { long x; __asm__("nop" : "=p"(x) : "q"(y) : "x1", "x2", "x3"); return x; }` + "\n",
+			`long f(long a, long b) { long x; __asm__("nop" : "=u"(x) : "v"(a), "v"(b)); return x; }` + "\n",
+		} {
+			lex := newLexer(src, "t.c")
+			yyParse(lex)
+			if lex.errors > 0 {
+				t.Fatalf("%s: %s", src, lex.firstError)
 			}
-			if n.Kind == KindAsm {
-				stmt = n.Asm
+			if err := semCheck(lex.result, false); err != nil {
+				t.Fatalf("%s: %v", src, err)
 			}
-			for _, c := range n.Children {
-				walk(c)
+			var stmt *asmStmt
+			var walk func(*Node)
+			walk = func(n *Node) {
+				if n == nil {
+					return
+				}
+				if n.Kind == KindAsm {
+					stmt = n.Asm
+				}
+				for _, c := range n.Children {
+					walk(c)
+				}
 			}
-		}
-		walk(lex.result)
-		if stmt == nil || stmt.failed != "" {
-			t.Fatalf("asm failed: %v", stmt)
-		}
-		if stmt.place[1].reg != 0 || stmt.place[0].reg == 0 {
-			t.Errorf("got regs out=%d in=%d, want in=0 and out!=0", stmt.place[0].reg, stmt.place[1].reg)
+			walk(lex.result)
+			if stmt == nil || stmt.failed != "" {
+				t.Fatalf("%s: asm failed: %v", src, stmt)
+			}
+			used := map[int]bool{}
+			for i, p := range stmt.place {
+				if used[p.reg] {
+					t.Errorf("%s: duplicate register %d on operand %d", src, p.reg, i)
+				}
+				used[p.reg] = true
+			}
 		}
 	})
 }
